@@ -28,9 +28,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::time::{system_timestamp, TimestampExt};
 use rusqlite::{ffi, Connection};
-
-use crate::time::system_now;
 
 type LongHold = Box<dyn Fn(Duration, &str) + Send>;
 /// A hold in progress: when it began, and rows written per table.
@@ -72,7 +71,7 @@ impl Watch {
         if held.is_some() {
             return;
         }
-        let since = system_now().timestamp_millis();
+        let since = system_timestamp().timestamp_millis();
         let line = format!("{} {since} {}", std::process::id(), command());
         // Never through a link (da-bv58i): one planted since the open is
         // refused there, and here only leaves the record unwritten.
@@ -192,7 +191,11 @@ pub fn lock_holder(db_path: &Path) -> Option<String> {
     if cfg!(target_os = "linux") && !Path::new(&format!("/proc/{pid}")).exists() {
         return None;
     }
-    let held = system_now().timestamp_millis().saturating_sub(since).max(0) as f64 / 1000.0;
+    let held = system_timestamp()
+        .timestamp_millis()
+        .saturating_sub(since)
+        .max(0) as f64
+        / 1000.0;
     Some(format!("`{command}` (pid {pid}) for {held:.1} s"))
 }
 
@@ -253,7 +256,7 @@ mod tests {
         assert!(!record(&path).exists());
     }
 
-    /// A hold's age is the machine's time, `system_now`, at both ends.
+    /// A hold's age is the machine's time, `system_timestamp`, at both ends.
     #[test]
     fn a_holds_age_is_read_from_the_system_clock() {
         let dir = tempfile::tempdir().unwrap();

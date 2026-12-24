@@ -610,8 +610,8 @@ fn load_timeline(
     {
         let at = Some(at);
         begun.extend(db.list_timeline(&ListParams {
-            start_utc: at,
-            end_utc: at,
+            start_utc: at.map(timestamp),
+            end_utc: at.map(timestamp),
             ..params.clone()
         })?);
     }
@@ -651,8 +651,8 @@ fn timeline_params(field: &str, from: Option<DateTime<Utc>>, until: DateTime<Utc
     ListParams {
         fields: vec![field.to_string()],
         metric: TimeMetric::At,
-        start_utc: from,
-        end_utc: from.map(|_| until),
+        start_utc: from.map(timestamp),
+        end_utc: from.map(|_| until).map(timestamp),
         ..Default::default()
     }
 }
@@ -700,10 +700,10 @@ fn state_spans(
             // stretch after it is left unattributed (da-phoe).
             state: c.governing.and(state_label(Some(&c.state))),
             class: classify(Some(&c.state)),
-            from: c.at,
+            from: utc(c.at),
             client: String::new(),
         };
-        (span, c.row.id.clone(), c.row.occur)
+        (span, c.row.id.clone(), c.row.occur.map(utc))
     };
     let Some(from) = from else {
         let history = FieldStateRows::load_transitions(db.conn(), field)?;
@@ -715,9 +715,14 @@ fn state_spans(
         true => DateTime::<Utc>::from_timestamp(253_402_300_799, 0).expect("9999-12-31"),
         false => until,
     };
-    let window = FieldStateRows::load_transitions_between(db.conn(), field, from, until)?;
+    let window = FieldStateRows::load_transitions_between(
+        db.conn(),
+        field,
+        timestamp(from),
+        timestamp(until),
+    )?;
     Ok(window
-        .changes_between(from, until)
+        .changes_between(timestamp(from), timestamp(until))
         .into_iter()
         .map(span)
         .collect())
@@ -1403,7 +1408,11 @@ fn window_zones(
 ) -> Result<ZoneTimeline> {
     match args.time.timezone.as_deref() {
         Some(spec) => Ok(ZoneTimeline::single(Zone::named(&resolve_timezone(spec)?)?)),
-        None => Ok(db.zone_timeline_between(Zone::host(), Some(since), until)?),
+        None => Ok(db.zone_timeline_between(
+            Zone::host(),
+            Some(timestamp(since)),
+            until.map(timestamp),
+        )?),
     }
 }
 
@@ -2632,7 +2641,7 @@ mod tests {
             entry_builder("work")
                 .verb(Verb::Switch)
                 .state(serde_json::json!(state))
-                .time_start_utc(utc(t))
+                .time_start_utc(timestamp(utc(t)))
                 .insert(&db);
         }
         let args = StatsArgs {

@@ -8,7 +8,8 @@ use super::support::has_column;
 use super::*;
 use crate::db::Db;
 use crate::error::DatumError;
-use crate::time::utc_now;
+use crate::time::now_timestamp;
+use jiff::SignedDuration;
 
 #[test]
 fn fresh_db_stamps_current_schema_version() {
@@ -856,15 +857,7 @@ fn db_with_hashable_rows() -> Db {
     use crate::time::DatumTime;
 
     let db = Db::open_in_memory().unwrap();
-    let at = |s: &str| {
-        DatumTime::from_utc_and_tz(
-            chrono::DateTime::parse_from_rfc3339(s)
-                .unwrap()
-                .with_timezone(&chrono::Utc),
-            "UTC",
-        )
-        .unwrap()
-    };
+    let at = |s: &str| DatumTime::from_utc_and_tz(s.parse().unwrap(), "UTC").unwrap();
 
     let point = crate::entry::Entry::new(
         "coffee",
@@ -994,15 +987,7 @@ fn soft_delete_and_undelete_keep_the_content_hash_in_step() {
         Verb::Point,
         None,
         None,
-        Some(
-            DatumTime::from_utc_and_tz(
-                chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
-                    .unwrap()
-                    .with_timezone(&chrono::Utc),
-                "UTC",
-            )
-            .unwrap(),
-        ),
+        Some(DatumTime::from_utc_and_tz("2026-01-02T03:04:05Z".parse().unwrap(), "UTC").unwrap()),
         None,
         "dev",
     );
@@ -1036,13 +1021,8 @@ fn legacy_file_db(path: &std::path::Path, version: u32) {
         None,
         None,
         Some(
-            crate::time::DatumTime::from_utc_and_tz(
-                chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
-                    .unwrap()
-                    .with_timezone(&chrono::Utc),
-                "UTC",
-            )
-            .unwrap(),
+            crate::time::DatumTime::from_utc_and_tz("2026-01-02T03:04:05Z".parse().unwrap(), "UTC")
+                .unwrap(),
         ),
         None,
         "dev",
@@ -1170,10 +1150,10 @@ fn a_link_planted_at_the_snapshot_name_is_never_written_through() {
     let elsewhere = tempfile::tempdir().unwrap();
     let path = dir.path().join("datum.db");
     legacy_file_db(&path, 30);
-    let now = utc_now();
+    let now = now_timestamp();
     let mut planted = Vec::new();
     for s in 0..30 {
-        let stamp = (now + chrono::Duration::seconds(s)).format("%Y%m%dT%H%M%SZ");
+        let stamp = (now + SignedDuration::from_secs(s)).strftime("%Y%m%dT%H%M%SZ");
         let link = dir.path().join(format!(
             "datum.db.pre-v30-to-v{CURRENT_SCHEMA_VERSION}-{stamp}.bak"
         ));

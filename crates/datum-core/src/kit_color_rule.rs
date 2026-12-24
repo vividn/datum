@@ -21,12 +21,12 @@
 //! wins; subsequent rules are ignored (so authors order most-specific
 //! first).
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::tz::Offset;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::Value as JsonValue;
 
-use crate::time::chrono_compat::{civil, read_as_utc};
-
 use crate::error::{DatumError, Result};
+use crate::time::{parse_rfc3339, TimestampExt};
 
 /// One parsed `color_rules = [{ when = "...", color = "..." }]` entry, with
 /// its `background` and `bold` (da-9ce48).
@@ -469,10 +469,10 @@ enum Val {
     Null,
     Number(f64),
     String(String),
-    DateTime(DateTime<Utc>),
+    DateTime(Timestamp),
 }
 
-fn atom_to_val(atom: &Atom, row: &dyn RowLookup, now: DateTime<Utc>) -> Val {
+fn atom_to_val(atom: &Atom, row: &dyn RowLookup, now: Timestamp) -> Val {
     match atom {
         Atom::Ident(col) => {
             let cell = row.cell(col);
@@ -496,12 +496,12 @@ fn atom_to_val(atom: &Atom, row: &dyn RowLookup, now: DateTime<Utc>) -> Val {
                 DateAnchor::Today => midnight_today(now),
             };
             let dur = match unit {
-                DateUnit::Days => Duration::days(*amount),
-                DateUnit::Hours => Duration::hours(*amount),
-                DateUnit::Minutes => Duration::minutes(*amount),
-                DateUnit::Seconds => Duration::seconds(*amount),
+                DateUnit::Days => SignedDuration::from_hours(amount.saturating_mul(24)),
+                DateUnit::Hours => SignedDuration::from_hours(*amount),
+                DateUnit::Minutes => SignedDuration::from_mins(*amount),
+                DateUnit::Seconds => SignedDuration::from_secs(*amount),
             };
-            Val::DateTime(if *plus { base + dur } else { base - dur })
+            Val::DateTime(base.plus(if *plus { dur } else { -dur }))
         }
     }
 }
@@ -518,8 +518,8 @@ fn json_to_val(v: &JsonValue) -> Val {
             // Strings that look like RFC3339 timestamps coerce to DateTime
             // so a column like `next_due_raw` storing ISO text compares
             // against `now`/`today` correctly.
-            if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
-                Val::DateTime(dt.with_timezone(&Utc))
+            if let Ok(dt) = parse_rfc3339(s) {
+                Val::DateTime(dt)
             } else if let Ok(n) = s.parse::<f64>() {
                 Val::Number(n)
             } else {
@@ -530,8 +530,9 @@ fn json_to_val(v: &JsonValue) -> Val {
     }
 }
 
-fn midnight_today(now: DateTime<Utc>) -> DateTime<Utc> {
-    read_as_utc(civil(&now).start_of_day())
+fn midnight_today(now: Timestamp) -> Timestamp {
+    let midnight = Offset::UTC.to_datetime(now).start_of_day();
+    Offset::UTC.to_timestamp(midnight).unwrap_or(now)
 }
 
 fn cmp_vals(a: &Val, op: CmpOp, b: &Val) -> bool {
@@ -580,7 +581,7 @@ impl<'a> RowLookup for std::collections::HashMap<&'a str, &'a JsonValue> {
 ///
 /// `&&` and `||` have equal precedence and fold strictly left-to-right
 /// (see module docs): `a || b && c` is `(a || b) && c`.
-pub fn eval_expr(expr: &Expr, row: &dyn RowLookup, now: DateTime<Utc>) -> bool {
+pub fn eval_expr(expr: &Expr, row: &dyn RowLookup, now: Timestamp) -> bool {
     let mut acc = eval_term(&expr.head, row, now);
     for (op, term) in &expr.tail {
         let v = eval_term(term, row, now);
@@ -592,7 +593,7 @@ pub fn eval_expr(expr: &Expr, row: &dyn RowLookup, now: DateTime<Utc>) -> bool {
     acc
 }
 
-fn eval_term(term: &Term, row: &dyn RowLookup, now: DateTime<Utc>) -> bool {
+fn eval_term(term: &Term, row: &dyn RowLookup, now: Timestamp) -> bool {
     let l = atom_to_val(&term.left, row, now);
     let r = atom_to_val(&term.right, row, now);
     cmp_vals(&l, term.op, &r)
@@ -602,7 +603,7 @@ fn eval_term(term: &Term, row: &dyn RowLookup, now: DateTime<Utc>) -> bool {
 pub fn pick_rule<'a>(
     rules: &'a [ColorRule],
     row: &dyn RowLookup,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<&'a ColorRule> {
     rules.iter().find(|r| eval_expr(&r.when, row, now))
 }
@@ -610,20 +611,19 @@ pub fn pick_rule<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use serde_json::json;
     use std::collections::HashMap;
 
     fn pick_color<'a>(
         rules: &'a [ColorRule],
         row: &dyn RowLookup,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Option<&'a str> {
         pick_rule(rules, row, now).and_then(|r| r.color.as_deref())
     }
 
-    fn now_fixed() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 4, 30, 12, 0, 0).unwrap()
+    fn now_fixed() -> Timestamp {
+        "2026-04-30T12:00:00Z".parse::<Timestamp>().unwrap()
     }
 
     #[test]

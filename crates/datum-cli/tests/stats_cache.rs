@@ -8,6 +8,7 @@
 //! stats` names a cached day that does not agree.
 
 use crate::common;
+use datum_core::time::chrono_compat::timestamp;
 
 use std::io::Write;
 use std::process::Stdio;
@@ -61,8 +62,8 @@ fn seed(db: &Db) {
             entry_builder("activity")
                 .verb(Verb::Block)
                 .state(json!("run"))
-                .time_start_utc(t - Duration::minutes(40))
-                .time_end_utc(t)
+                .time_start_utc(timestamp(t - Duration::minutes(40)))
+                .time_end_utc(timestamp(t))
                 .insert(db);
         } else {
             let state = match states[r as usize % 4] {
@@ -70,12 +71,14 @@ fn seed(db: &Db) {
                 s => json!(s),
             };
             let builder = entry_builder("activity").verb(Verb::Switch).state(state);
-            builder.time_start_utc(t).insert(db);
+            builder.time_start_utc(timestamp(t)).insert(db);
         }
     }
     let mut t = start;
     while step(&mut t, 30).0 {
-        entry_builder("coffee").time_start_utc(t).insert(db);
+        entry_builder("coffee")
+            .time_start_utc(timestamp(t))
+            .insert(db);
     }
     let mut t = start;
     loop {
@@ -86,13 +89,13 @@ fn seed(db: &Db) {
         let state =
             [json!("happy"), json!("sad"), json!(false), json!("false")][r as usize % 4].clone();
         let builder = entry_builder("mood").verb(Verb::Switch).state(state);
-        builder.time_start_utc(t).insert(db);
+        builder.time_start_utc(timestamp(t)).insert(db);
     }
     // One in the future, which no closed day holds.
     entry_builder("activity")
         .verb(Verb::Switch)
         .state(json!("coding"))
-        .time_start_utc(end + Duration::days(2))
+        .time_start_utc(timestamp(end + Duration::days(2)))
         .insert(db);
 }
 
@@ -191,8 +194,8 @@ fn hid_near(db: &Db, field: &str, at: &str) -> String {
     let rows = db
         .list_entries(&ListParams {
             fields: vec![field.into()],
-            start_utc: Some(at),
-            end_utc: Some(at + Duration::days(3)),
+            start_utc: Some(timestamp(at)),
+            end_utc: Some(timestamp(at + Duration::days(3))),
             ..Default::default()
         })
         .unwrap();

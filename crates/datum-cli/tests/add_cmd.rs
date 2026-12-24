@@ -207,7 +207,7 @@ fn blank_fieldless_with_metadata_skipped_no_analog() {
     assert!(!e.client_id.is_empty(), "client_id populated by default");
     assert_ne!(
         e.create_time,
-        chrono::DateTime::UNIX_EPOCH,
+        jiff::Timestamp::UNIX_EPOCH,
         "created_at populated by default",
     );
 }
@@ -263,7 +263,7 @@ fn no_metadata_suppresses_timestamps() {
     assert!(!has.client_id.is_empty(), "default path keeps client_id");
     assert_ne!(
         has.create_time,
-        chrono::DateTime::UNIX_EPOCH,
+        jiff::Timestamp::UNIX_EPOCH,
         "default path sets created_at to now()",
     );
 
@@ -272,12 +272,12 @@ fn no_metadata_suppresses_timestamps() {
     assert_eq!(none.client_id, "", "-M clears client_id");
     assert_eq!(
         none.create_time,
-        chrono::DateTime::UNIX_EPOCH,
+        jiff::Timestamp::UNIX_EPOCH,
         "-M zeros created_at",
     );
     assert_eq!(
         none.modify_time,
-        chrono::DateTime::UNIX_EPOCH,
+        jiff::Timestamp::UNIX_EPOCH,
         "-M zeros modified_at",
     );
 
@@ -289,7 +289,7 @@ fn no_metadata_suppresses_timestamps() {
     .expect("note --no-metadata");
     let long = db.get_entry("noMetaLong:noMetaLong").unwrap();
     assert_eq!(long.client_id, "");
-    assert_eq!(long.create_time, chrono::DateTime::UNIX_EPOCH);
+    assert_eq!(long.create_time, jiff::Timestamp::UNIX_EPOCH);
 }
 
 // ─── TS #13: "tells the user if the document already exists identical data" ──

@@ -4,7 +4,8 @@ use anyhow::Result;
 use chrono::Utc;
 use datum_core::db::{Db, NowFilter};
 use datum_core::time::DatumTime;
-use datum_parse::time::utc_now;
+use datum_parse::time::chrono_compat::timestamp;
+use datum_parse::time::{now_timestamp, utc_now};
 
 use crate::args::{NowArgs, ShowFlag};
 use crate::render::{render_pending_integrity_warning, render_snapshot};
@@ -51,7 +52,7 @@ fn now_once(args: &NowArgs, db: &Db) -> Result<()> {
     let filter = NowFilter {
         include_tracked_false: args.show_tracked || args.show_all || named,
         include_ignored: args.show_all || named,
-        snapshot_time,
+        snapshot_time: snapshot_time.map(timestamp),
         fields: args.fields.clone(),
     };
     for field in &args.fields {
@@ -93,7 +94,7 @@ fn now_once(args: &NowArgs, db: &Db) -> Result<()> {
         // Discriminate "nothing tracked at all" and "everything ignored"
         // — the onboarding hints — from "tracked but holding no state"
         // (an occur field, da-k1q9o), which is `render_snapshot`'s sentinel.
-        let tracked = db.get_tracked_fields(utc_now())?;
+        let tracked = db.get_tracked_fields(now_timestamp())?;
         if tracked.is_empty() {
             println!("No tracked fields. Use `datum track <field>` or log with `moment`/`on`.");
             return Ok(());

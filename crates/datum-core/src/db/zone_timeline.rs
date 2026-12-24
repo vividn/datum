@@ -8,13 +8,12 @@
 //! That is why this loads once and there is no batch API: after this query
 //! there is no I/O left to amortize.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::OptionalExtension;
 
 use crate::entry::Entry;
 use crate::error::Result;
-use crate::time::chrono_compat::timestamp;
-use crate::time::{Zone, ZoneTimeline};
+use crate::time::{parse_utc, TimestampExt, Zone, ZoneTimeline};
 use crate::timezone_field::Declared;
 
 use super::row_mapper::row_to_entry;
@@ -97,11 +96,7 @@ impl Db {
     ///
     /// `since` bounds the read: the timeline is exact from there on, and
     /// before it extends the zone in effect at `since` backwards.
-    pub fn zone_timeline(
-        &self,
-        fallback: Zone,
-        since: Option<DateTime<Utc>>,
-    ) -> Result<ZoneTimeline> {
+    pub fn zone_timeline(&self, fallback: Zone, since: Option<Timestamp>) -> Result<ZoneTimeline> {
         self.zone_timeline_between(fallback, since, None)
     }
 
@@ -111,8 +106,8 @@ impl Db {
     pub fn zone_timeline_between(
         &self,
         fallback: Zone,
-        since: Option<DateTime<Utc>>,
-        until: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
+        until: Option<Timestamp>,
     ) -> Result<ZoneTimeline> {
         let since = since.map(|t| t.to_rfc3339()).unwrap_or_default();
         let until = until.map_or_else(|| "~".to_string(), |t| t.to_rfc3339());
@@ -121,11 +116,11 @@ impl Db {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
 
-        let mut observations: Vec<(jiff::Timestamp, Zone)> = Vec::new();
+        let mut observations: Vec<(Timestamp, Zone)> = Vec::new();
         for row in rows {
             let (occur, tz_name) = row?;
-            if let (Ok(at), Ok(zone)) = (occur.parse::<DateTime<Utc>>(), Zone::named(&tz_name)) {
-                observations.push((timestamp(at), zone));
+            if let (Ok(at), Ok(zone)) = (parse_utc(&occur), Zone::named(&tz_name)) {
+                observations.push((at, zone));
             }
         }
         Ok(ZoneTimeline::new(observations, fallback))
@@ -177,7 +172,7 @@ impl Db {
     /// The named zones of the [`NEIGHBOURS`] entries nearest before `at`
     /// and of those nearest after it, the rows [`ZONE_CHANGES_SQL`] reads,
     /// for [`agreed_zone`] (da-h8dvi).
-    pub fn zones_around(&self, at: DateTime<Utc>) -> Result<(Vec<String>, Vec<String>)> {
+    pub fn zones_around(&self, at: Timestamp) -> Result<(Vec<String>, Vec<String>)> {
         let side = |cmp: &str, order: &str| -> Result<Vec<String>> {
             let sql = format!(
                 "SELECT at_tz FROM entries
@@ -198,7 +193,7 @@ impl Db {
 
     /// The rows [`Db::zones_around`] reads, whole, nearest first: what
     /// `datum check tz` shows around a row it names (da-3zq6g).
-    pub fn entries_around(&self, at: DateTime<Utc>) -> Result<(Vec<Entry>, Vec<Entry>)> {
+    pub fn entries_around(&self, at: Timestamp) -> Result<(Vec<Entry>, Vec<Entry>)> {
         let side = |cmp: &str, order: &str| -> Result<Vec<Entry>> {
             let sql = format!(
                 "SELECT * FROM entries

@@ -12,6 +12,7 @@ use datum_core::{
     entry::Entry,
     field_spec::{resolve_positions, FieldSpec, ResolvedPosition},
 };
+use datum_parse::time::chrono_compat::timestamp;
 
 use crate::render::RenderContext;
 
@@ -54,8 +55,8 @@ pub(crate) fn live_window_params(fetch_start: DateTime<Utc>, end: DateTime<Utc>)
     ListParams {
         fields: Vec::new(),
         metric: TimeMetric::At,
-        start_utc: Some(fetch_start),
-        end_utc: Some(end),
+        start_utc: Some(timestamp(fetch_start)),
+        end_utc: Some(timestamp(end)),
         limit: None,
         head: false,
         reverse: false,
@@ -182,7 +183,7 @@ mod tests {
         let entries: Vec<Entry> = (0..4)
             .map(|i| {
                 entry_builder("mood")
-                    .time_start_utc(base + chrono::Duration::minutes(i))
+                    .time_start_utc(timestamp(base + chrono::Duration::minutes(i)))
                     .insert(&db)
             })
             .collect();
@@ -211,12 +212,14 @@ mod tests {
     fn table_contexts_mark_a_row_with_supersedees() {
         let db = fresh_db();
         let base: chrono::DateTime<Utc> = "2026-05-01T12:00:00Z".parse().unwrap();
-        let winner = entry_builder("mood").time_start_utc(base).insert(&db);
+        let winner = entry_builder("mood")
+            .time_start_utc(timestamp(base))
+            .insert(&db);
         let bystander = entry_builder("mood")
-            .time_start_utc(base + chrono::Duration::minutes(5))
+            .time_start_utc(timestamp(base + chrono::Duration::minutes(5)))
             .insert(&db);
         let loser = entry_builder("mood")
-            .time_start_utc(base + chrono::Duration::minutes(9))
+            .time_start_utc(timestamp(base + chrono::Duration::minutes(9)))
             .insert(&db);
         db.conn()
             .execute(
@@ -245,7 +248,7 @@ mod tests {
         let mut entries: Vec<Entry> = (0..6)
             .map(|i| {
                 entry_builder(if i % 2 == 0 { "mood" } else { "work" })
-                    .time_start_utc(base + chrono::Duration::minutes(i))
+                    .time_start_utc(timestamp(base + chrono::Duration::minutes(i)))
                     .insert(&db)
             })
             .collect();
@@ -253,7 +256,7 @@ mod tests {
         // exercised rather than assumed.
         entries.push(
             entry_builder("aaa")
-                .time_start_utc(base + chrono::Duration::minutes(5))
+                .time_start_utc(timestamp(base + chrono::Duration::minutes(5)))
                 .insert(&db),
         );
         assert_eq!(

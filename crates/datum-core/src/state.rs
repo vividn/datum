@@ -12,7 +12,7 @@
 //! State changes come from entries with verbs: switch, start, stop, occur.
 //! `note` entries never affect state.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{params, Connection};
 use serde_json::{Map, Value};
 use std::fmt;
@@ -22,6 +22,7 @@ use crate::entry::{Entry, Verb};
 use crate::error::DatumError;
 use crate::error::Result;
 use crate::shape::IGNORED_STATE_VALUE;
+use crate::time::TimestampExt;
 
 /// Active state type. `Value::Null` represents the "untracked" state.
 pub type ActiveState = Value;
@@ -335,9 +336,9 @@ pub struct StateRow {
     pub id: String,
     pub verb: Verb,
     pub state: Option<Value>,
-    pub occur: Option<DateTime<Utc>>,
+    pub occur: Option<Timestamp>,
     /// Where its influence begins ([`Entry::leading_edge_utc`]).
-    pub begins: Option<DateTime<Utc>>,
+    pub begins: Option<Timestamp>,
     pub dur: Option<Dur>,
     pub following_state: Option<Value>,
 }
@@ -348,7 +349,7 @@ impl StateRow {
             id: e.hid.to_string(),
             verb: e.verb,
             state: e.state.clone(),
-            occur: e.at.as_ref().map(|t| t.utc()),
+            occur: e.at.as_ref().map(|t| t.timestamp()),
             begins: e.leading_edge_utc(),
             dur: e.dur.clone(),
             following_state: e.following_state.clone(),
@@ -360,7 +361,7 @@ impl StateRow {
     /// MOMENT is a span of zero, so it ends where it stands: that is where
     /// a first log's point-switch hands over to the `following_state` it
     /// declares (da-gvcen). `None` for no `dur` or an unknown one.
-    fn trailing_edge(&self) -> Option<DateTime<Utc>> {
+    fn trailing_edge(&self) -> Option<Timestamp> {
         let occur = self.occur?;
         let dur = self.dur.as_ref()?;
         (dur.is_moment() || dur.as_seconds().is_some()).then_some(occur)
@@ -368,7 +369,7 @@ impl StateRow {
 
     /// Where this row's influence begins: `occur - dur` for a block,
     /// `occur` for a point or an open block.
-    pub fn leading_edge(&self) -> Option<DateTime<Utc>> {
+    pub fn leading_edge(&self) -> Option<Timestamp> {
         self.begins
     }
 
@@ -395,7 +396,7 @@ impl StateRow {
     /// Wall-clock `now` reads rows dated ahead of it (da-e47ap). So does a
     /// zero-span block: it occupies no time, so it interrupts nothing
     /// (da-lknz3).
-    pub fn hands_field_back(&self, at: DateTime<Utc>) -> bool {
+    pub fn hands_field_back(&self, at: Timestamp) -> bool {
         if self.spans_nothing() {
             return true;
         }
@@ -450,7 +451,7 @@ impl StateRow {
     /// When this row's effective state at `at` took effect: its trailing
     /// edge once a compound switch has crossed it, otherwise its leading
     /// edge — `occur - dur` for a block, `occur` for anything else.
-    fn effective_since(&self, at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    fn effective_since(&self, at: Timestamp) -> Option<Timestamp> {
         if crate::shape::opens_secondary_switch_region(self.verb) && self.following_state.is_some()
         {
             if let Some(trailing) = self.trailing_edge() {
@@ -468,7 +469,7 @@ pub struct Effective {
     pub state: Value,
     /// When the field entered `state` — the resume boundary when a block
     /// handed it back, otherwise the governing row's own event time.
-    pub since: Option<DateTime<Utc>>,
+    pub since: Option<Timestamp>,
     /// Index into the input rows of the row that established `state`.
     /// `None` when every row handed the field back and nothing preceded
     /// them: the field holds no state at all.
@@ -500,10 +501,7 @@ pub struct Effective {
 /// row at or before `at` always outranks every older one, which is what
 /// lets a reader fetch one row and look deeper only when it hands back.
 /// `governing` still indexes `rows` as given.
-pub fn resolve_effective<R: std::borrow::Borrow<StateRow>>(
-    rows: &[R],
-    at: DateTime<Utc>,
-) -> Effective {
+pub fn resolve_effective<R: std::borrow::Borrow<StateRow>>(rows: &[R], at: Timestamp) -> Effective {
     let row = |i: usize| rows[i].borrow();
     let mut order: Vec<usize> = (0..rows.len()).collect();
     order.sort_by(|a, b| {
@@ -514,7 +512,7 @@ pub fn resolve_effective<R: std::borrow::Borrow<StateRow>>(
     });
     // The NEWEST completed block fixes when the resumed span began;
     // older ones ended before it and are already covered.
-    let mut resumed_at: Option<DateTime<Utc>> = None;
+    let mut resumed_at: Option<Timestamp> = None;
     let mut dots: Vec<usize> = Vec::new();
     for i in order {
         let r = row(i);
@@ -581,7 +579,7 @@ impl Effective {
 /// Read ONE row's state at `at`, honouring `following_state` for
 /// block-switch / point-switch once the moment has crossed the trailing
 /// edge (da-2i8g). Otherwise the row's own `state` is the state.
-fn effective_state(row: &StateRow, at: DateTime<Utc>) -> Value {
+fn effective_state(row: &StateRow, at: Timestamp) -> Value {
     // `following_state` takes over past the trailing edge for exactly the
     // verbs that open a secondary switch region — shape.rs owns the set.
     if crate::shape::opens_secondary_switch_region(row.verb) {
@@ -632,7 +630,7 @@ thread_local! {
 /// One change in a field's state, as [`FieldStateRows::changes`] lists it.
 pub struct StateChange<'a> {
     /// When the new state took effect.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// The state from `at` on — [`resolve_effective`]'s answer there.
     pub state: Value,
     /// The row whose edge this is: the one that set the state, or the
@@ -652,7 +650,7 @@ impl FieldStateRows {
     pub fn from_entries<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Self {
         let mut timed: Vec<&Entry> = entries.into_iter().filter(|e| e.at.is_some()).collect();
         timed.sort_by_cached_key(|e| {
-            std::cmp::Reverse((e.at.as_ref().map(|t| t.utc()), e.slug.to_string()))
+            std::cmp::Reverse((e.at.as_ref().map(|t| t.timestamp()), e.slug.to_string()))
         });
         Self::new(timed.into_iter().map(StateRow::from_entry).collect())
     }
@@ -719,8 +717,8 @@ impl FieldStateRows {
     pub fn load_between(
         conn: &Connection,
         field: &str,
-        from: DateTime<Utc>,
-        until: DateTime<Utc>,
+        from: Timestamp,
+        until: Timestamp,
     ) -> Result<Self> {
         Self::load_rows_between(conn, field, from, until, false)
     }
@@ -730,8 +728,8 @@ impl FieldStateRows {
     pub fn load_transitions_between(
         conn: &Connection,
         field: &str,
-        from: DateTime<Utc>,
-        until: DateTime<Utc>,
+        from: Timestamp,
+        until: Timestamp,
     ) -> Result<Self> {
         Self::load_rows_between(conn, field, from, until, true)
     }
@@ -739,8 +737,8 @@ impl FieldStateRows {
     fn load_rows_between(
         conn: &Connection,
         field: &str,
-        from: DateTime<Utc>,
-        until: DateTime<Utc>,
+        from: Timestamp,
+        until: Timestamp,
         transitions_only: bool,
     ) -> Result<Self> {
         let declarations = match transitions_only {
@@ -776,7 +774,7 @@ impl FieldStateRows {
         let before = format!("AND at < ?2 AND {DECIDES_STATE_SQL}");
         let mut depth = 1;
         let mut older = read(&before, &last(depth), &[&lo])?;
-        let deep = |r: &StateRow| r.hands_field_back(DateTime::<Utc>::MAX_UTC);
+        let deep = |r: &StateRow| r.hands_field_back(Timestamp::MAX);
         if rows.iter().chain(&older).any(deep) {
             depth = RESUME_LOOKBACK;
             older = read(&before, &last(depth), &[&lo])?;
@@ -796,7 +794,7 @@ impl FieldStateRows {
         let earliest = rows
             .iter()
             .filter_map(StateRow::leading_edge)
-            .fold(from, DateTime::min)
+            .fold(from, Timestamp::min)
             .to_rfc3339();
         if dotted {
             let dots = format!("AND at < ?2 AND at >= ?3 AND {OCCUR_DOT_SQL}");
@@ -831,7 +829,7 @@ impl FieldStateRows {
     /// left out as though it were not in the table. Mirrors
     /// [`crate::db::Db::batch_governing_at`]'s two SQL reads row for row;
     /// [`Self::resolve`] adds the dot an IGNORED needs.
-    fn window(&self, at: DateTime<Utc>, exclude: Option<&str>) -> Vec<&StateRow> {
+    fn window(&self, at: Timestamp, exclude: Option<&str>) -> Vec<&StateRow> {
         let kept = |r: &&StateRow| exclude != Some(r.id.as_str());
         let walked = |_: &&StateRow| {
             #[cfg(test)]
@@ -864,7 +862,7 @@ impl FieldStateRows {
     /// written (so detection run on a just-inserted row sees the state as
     /// it was without it). `None` when the field holds no state there —
     /// no row yet, or the rows say `Null`.
-    pub fn at(&self, at: DateTime<Utc>, exclude: Option<&str>) -> Option<Value> {
+    pub fn at(&self, at: Timestamp, exclude: Option<&str>) -> Option<Value> {
         Some(self.resolve(at, exclude).1.state).filter(|s| !s.is_null())
     }
 
@@ -872,7 +870,7 @@ impl FieldStateRows {
     /// first occur dot after the answer took effect when an occur moves
     /// that answer ([`Effective::an_occur_tracks`]). `governing` indexes
     /// the returned rows.
-    fn resolve(&self, at: DateTime<Utc>, exclude: Option<&str>) -> (Vec<&StateRow>, Effective) {
+    fn resolve(&self, at: Timestamp, exclude: Option<&str>) -> (Vec<&StateRow>, Effective) {
         let mut window = self.window(at, exclude);
         let eff = resolve_effective(&window, at);
         if !eff.an_occur_tracks() {
@@ -906,11 +904,7 @@ impl FieldStateRows {
     /// ([`Self::load_between`]): the state in effect at `from`, as a
     /// change AT `from` (none when no row decides one), then every change
     /// after it up to `until`.
-    pub fn changes_between(
-        &self,
-        from: DateTime<Utc>,
-        until: DateTime<Utc>,
-    ) -> Vec<StateChange<'_>> {
+    pub fn changes_between(&self, from: Timestamp, until: Timestamp) -> Vec<StateChange<'_>> {
         self.changes_within(Some(from), Some(until), false)
     }
 
@@ -920,16 +914,16 @@ impl FieldStateRows {
     /// span and a press there selects it (da_eelfpnf3).
     pub fn changes_between_by_row(
         &self,
-        from: DateTime<Utc>,
-        until: DateTime<Utc>,
+        from: Timestamp,
+        until: Timestamp,
     ) -> Vec<StateChange<'_>> {
         self.changes_within(Some(from), Some(until), true)
     }
 
     fn changes_within(
         &self,
-        from: Option<DateTime<Utc>>,
-        until: Option<DateTime<Utc>>,
+        from: Option<Timestamp>,
+        until: Option<Timestamp>,
         by_row: bool,
     ) -> Vec<StateChange<'_>> {
         let mut out: Vec<StateChange<'_>> = Vec::new();
@@ -944,7 +938,7 @@ impl FieldStateRows {
                 });
             }
         }
-        let mut edges: Vec<(DateTime<Utc>, &StateRow)> = Vec::new();
+        let mut edges: Vec<(Timestamp, &StateRow)> = Vec::new();
         for r in self.rows.iter().rev().chain(&self.dots) {
             edges.extend(r.leading_edge().map(|t| (t, r)));
             edges.extend(
@@ -1326,7 +1320,7 @@ mod tests {
         e
     }
 
-    fn t(s: &str) -> DateTime<Utc> {
+    fn t(s: &str) -> Timestamp {
         s.parse().unwrap()
     }
 
@@ -1622,7 +1616,7 @@ mod tests {
             let base = t("2026-04-01T00:00:00Z");
             let entries: Vec<Entry> = (0..n)
                 .map(|i| {
-                    let at = (base + chrono::Duration::minutes(i as i64)).to_rfc3339();
+                    let at = (base + jiff::SignedDuration::from_mins(i as i64)).to_rfc3339();
                     let state = json!(if i % 2 == 0 { "on" } else { "off" });
                     row("f", Verb::Switch, Some(state), &at, None, None)
                 })

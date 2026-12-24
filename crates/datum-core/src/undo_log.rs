@@ -31,14 +31,14 @@
 
 use std::cell::Cell;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::entry::Entry;
 use crate::error::Result;
 use crate::history::ChangeKind;
 use crate::ids::Hid;
-use crate::time::system_now;
+use crate::time::{parse_rfc3339, system_timestamp, TimestampExt};
 
 thread_local! {
     /// The running command's action: `None` outside a scope, `Some(None)`
@@ -107,7 +107,7 @@ pub(crate) fn current(conn: &Connection, kind: ChangeKind) -> Result<Option<i64>
     conn.execute("DELETE FROM undo_actions WHERE undone = 1", [])?;
     conn.execute(
         "INSERT INTO undo_actions (time) VALUES (?1)",
-        [system_now().to_rfc3339()],
+        [system_timestamp().to_rfc3339()],
     )?;
     let id = conn.last_insert_rowid();
     ACTION.set(Some(Some(id)));
@@ -156,7 +156,7 @@ pub struct Member {
 #[derive(Debug, Clone)]
 pub struct Action {
     pub id: i64,
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
     pub members: Vec<Member>,
     pub skipped: Vec<Hid>,
 }
@@ -339,9 +339,7 @@ fn load(conn: &Connection, filter: &str) -> Result<Option<Action>> {
         first: 1,
         last: 0,
     }));
-    let time = DateTime::parse_from_rfc3339(&time)
-        .map(|t| t.with_timezone(&Utc))
-        .unwrap_or_else(|_| system_now());
+    let time = parse_rfc3339(&time).unwrap_or_else(|_| system_timestamp());
     Ok(Some(Action {
         id,
         time,

@@ -16,6 +16,7 @@ use crate::db::Db;
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
 use crate::state::{normalize_state, FieldStateRows};
+use crate::time::TimestampExt;
 
 pub struct StateChangeView;
 
@@ -83,16 +84,16 @@ mod tests {
     use super::*;
     use crate::entry::Verb;
     use crate::test_util::{entry_builder, fresh_db};
-    use chrono::{Duration, TimeZone, Utc};
+    use jiff::{SignedDuration, Timestamp};
 
     #[test]
     fn state_change_view_emits_transitions() {
         let db = fresh_db();
 
-        let t0 = Utc.with_ymd_and_hms(2026, 4, 20, 8, 0, 0).unwrap();
-        let t1 = t0 + Duration::minutes(30);
-        let t2 = t0 + Duration::hours(2);
-        let t3 = t0 + Duration::hours(3);
+        let t0 = "2026-04-20T08:00:00Z".parse::<Timestamp>().unwrap();
+        let t1 = t0 + SignedDuration::from_mins(30);
+        let t2 = t0 + SignedDuration::from_hours(2);
+        let t3 = t0 + SignedDuration::from_hours(3);
 
         entry_builder("mood")
             .verb(Verb::Switch)
@@ -116,7 +117,7 @@ mod tests {
         entry_builder("workout")
             .state(json!(true))
             .time_start_utc(t1)
-            .time_end_utc(t1 + Duration::minutes(45))
+            .time_end_utc(t1 + SignedDuration::from_mins(45))
             .insert(&db);
 
         let rows = StateChangeView.query(&db, &ViewParams::default()).unwrap();
@@ -148,12 +149,12 @@ mod tests {
     #[test]
     fn state_change_view_emits_no_row_for_a_repeat() {
         let db = fresh_db();
-        let t0 = Utc.with_ymd_and_hms(2026, 4, 20, 9, 0, 0).unwrap();
+        let t0 = "2026-04-20T09:00:00Z".parse::<Timestamp>().unwrap();
         for (mins, state) in [(0, "happy"), (10, "happy"), (20, "sad")] {
             entry_builder("mood")
                 .verb(Verb::Switch)
                 .state(json!(state))
-                .time_start_utc(t0 + Duration::minutes(mins))
+                .time_start_utc(t0 + SignedDuration::from_mins(mins))
                 .insert(&db);
         }
         let rows = StateChangeView.query(&db, &ViewParams::default()).unwrap();
@@ -170,7 +171,7 @@ mod tests {
     #[test]
     fn state_change_view_skips_tombstoned() {
         let db = fresh_db();
-        let t0 = Utc.with_ymd_and_hms(2026, 4, 20, 9, 0, 0).unwrap();
+        let t0 = "2026-04-20T09:00:00Z".parse::<Timestamp>().unwrap();
 
         let ghost = entry_builder("mood")
             .verb(Verb::Switch)
@@ -186,7 +187,7 @@ mod tests {
     #[test]
     fn state_change_pushes_field_filter() {
         let db = fresh_db();
-        let t0 = Utc.with_ymd_and_hms(2026, 4, 20, 9, 0, 0).unwrap();
+        let t0 = "2026-04-20T09:00:00Z".parse::<Timestamp>().unwrap();
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("focused"))
@@ -195,7 +196,7 @@ mod tests {
         entry_builder("workout")
             .state(json!(true))
             .time_start_utc(t0)
-            .time_end_utc(t0 + Duration::minutes(30))
+            .time_end_utc(t0 + SignedDuration::from_mins(30))
             .insert(&db);
 
         let params = ViewParams {

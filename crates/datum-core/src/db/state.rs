@@ -1,11 +1,14 @@
 //! State-bearing queries: `state_at`, `batch_state_at`, the `now`-view
 //! projection, and per-state color reads/writes.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value as JsonValue;
 
+use super::row_mapper::build_datum_time;
 use crate::error::{DatumError, Result};
 use crate::field_spec::FieldSpec;
+use crate::time::chrono_compat::timestamp;
+use crate::time::{parse_utc, TimestampExt};
 
 use super::types::{
     time_expr, TimeMetric, TrackedField, STATE_ORDER_NEWEST_FIRST, STATE_ORDER_OLDEST_FIRST,
@@ -49,7 +52,7 @@ impl Db {
     /// (da-m1l8). `Ok(Some(JsonValue::String("IGNORED")))` is the explicit
     /// ignore sentinel; any other value (including `Null` from a "track,
     /// no current state" entry) means the field is tracked.
-    pub fn state_at(&self, field: &str, t: DateTime<Utc>) -> Result<Option<JsonValue>> {
+    pub fn state_at(&self, field: &str, t: Timestamp) -> Result<Option<JsonValue>> {
         Ok(self.batch_state_at(&[field], t)?.remove(field))
     }
 
@@ -63,7 +66,7 @@ impl Db {
     pub fn batch_state_at(
         &self,
         fields: &[&str],
-        t: DateTime<Utc>,
+        t: Timestamp,
     ) -> Result<std::collections::HashMap<String, JsonValue>> {
         Ok(self
             .batch_governing_at(fields, t)?
@@ -84,7 +87,7 @@ impl Db {
     pub fn batch_governing_at(
         &self,
         fields: &[&str],
-        t: DateTime<Utc>,
+        t: Timestamp,
     ) -> Result<std::collections::HashMap<String, (JsonValue, Option<String>)>> {
         governing_at(&self.conn, fields, t)
     }
@@ -126,7 +129,7 @@ impl Db {
         &self,
         field: &str,
         n: usize,
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> Result<Option<JsonValue>> {
         if n == 0 {
             return Ok(None);
@@ -161,7 +164,7 @@ impl Db {
     /// Project the entry log into a [`TrackedField`] list for the `now`
     /// view. A field appears here iff it has at least one live entry or a
     /// declared spec; its `ignored` flag derives from [`Db::state_at`] at
-    /// `at` — pass `utc_now()` for the live view, or a time-travel anchor
+    /// `at` — pass `now_timestamp()` for the live view, or a time-travel anchor
     /// (da-n0dr) so scope membership matches the per-field states at that
     /// moment. Per-field color is read from the matching [`FieldSpec`]
     /// when one exists. Ordered alphabetically by field name.
@@ -176,9 +179,9 @@ impl Db {
     /// The one thing absence still decides is MEMBERSHIP (da-n0dr): a
     /// field none of whose rows had happened by `at` did not exist in the
     /// world as of `at`, and is left out of the list rather than
-    /// classified either way. At `at = utc_now()` — every caller but
+    /// classified either way. At `at = now_timestamp()` — every caller but
     /// `now`'s time travel — that excludes nothing.
-    pub fn get_tracked_fields(&self, at: DateTime<Utc>) -> Result<Vec<TrackedField>> {
+    pub fn get_tracked_fields(&self, at: Timestamp) -> Result<Vec<TrackedField>> {
         let logged: std::collections::BTreeSet<String> =
             self.distinct_fields()?.into_iter().collect();
         let mut names = logged.clone();
@@ -227,7 +230,7 @@ impl Db {
     fn fields_seen_by(
         &self,
         fields: &[&str],
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> Result<std::collections::HashSet<String>> {
         let mut out = std::collections::HashSet::new();
         if fields.is_empty() {
@@ -285,7 +288,7 @@ impl Db {
 pub(crate) fn governing_at(
     conn: &rusqlite::Connection,
     fields: &[&str],
-    t: DateTime<Utc>,
+    t: Timestamp,
 ) -> Result<std::collections::HashMap<String, (JsonValue, Option<String>)>> {
     // One row per field answers the common case — and is the whole
     // of the pre-da-phoe cost. A field whose newest row is a block
@@ -331,8 +334,8 @@ pub(crate) fn governing_at(
 fn first_dot_row_after(
     conn: &rusqlite::Connection,
     field: &str,
-    after: Option<DateTime<Utc>>,
-    at: DateTime<Utc>,
+    after: Option<Timestamp>,
+    at: Timestamp,
 ) -> Result<Option<crate::state::StateRow>> {
     use rusqlite::OptionalExtension;
     let after = after.map(|t| t.to_rfc3339()).unwrap_or_default();
@@ -370,7 +373,7 @@ fn first_dot_row_after(
 fn state_rows_at(
     conn: &rusqlite::Connection,
     fields: &[&str],
-    t: DateTime<Utc>,
+    t: Timestamp,
     deep: bool,
 ) -> Result<std::collections::HashMap<String, Vec<crate::state::StateRow>>> {
     let mut out: std::collections::HashMap<String, Vec<crate::state::StateRow>> =
@@ -406,7 +409,7 @@ fn state_rows_at(
 fn append_spanning_blocks(
     conn: &rusqlite::Connection,
     fields: &[&str],
-    t: DateTime<Utc>,
+    t: Timestamp,
     out: &mut std::collections::HashMap<String, Vec<crate::state::StateRow>>,
 ) -> Result<()> {
     let cutoff = t.to_rfc3339();
@@ -493,8 +496,8 @@ pub(crate) type StateColumns = (
     String,
     Option<String>,
     crate::entry::Verb,
-    Option<DateTime<Utc>>,
-    Option<DateTime<Utc>>,
+    Option<Timestamp>,
+    Option<Timestamp>,
     Option<crate::dur::Dur>,
     Option<String>,
     String,
@@ -506,9 +509,8 @@ pub(crate) fn read_state_columns(row: &rusqlite::Row) -> rusqlite::Result<StateC
     let verb: crate::entry::Verb = row.get::<_, String>(2)?.parse().map_err(|e: String| {
         rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, e.into())
     })?;
-    let occur_utc: Option<DateTime<Utc>> = row
-        .get::<_, Option<String>>(3)?
-        .and_then(|s| s.parse().ok());
+    let occur: Option<String> = row.get(3)?;
+    let occur_utc = occur.as_deref().and_then(|s| parse_utc(s).ok());
     let dur: Option<crate::dur::Dur> = row
         .get::<_, Option<String>>(4)?
         .as_deref()
@@ -516,14 +518,9 @@ pub(crate) fn read_state_columns(row: &rusqlite::Row) -> rusqlite::Result<StateC
     let following: Option<String> = row.get(5)?;
     let id: String = row.get(6)?;
     let begins = match (occur_utc, dur.as_ref().map(|d| &d.span)) {
-        (Some(at), Some(crate::dur::DurSpan::Of(d))) => {
-            let (offset, tz) = (
-                row.get::<_, Option<i32>>(7)?,
-                row.get::<_, Option<String>>(8)?,
-            );
-            let at = crate::time::DatumTime::from_stored(at, offset.unwrap_or(0), tz.as_deref())
-                .with_uncertainty(row.get(9)?);
-            Some(at.plus(-*d))
+        (Some(_), Some(crate::dur::DurSpan::Of(d))) => {
+            build_datum_time(occur, row.get(7)?, row.get(8)?, row.get(9)?)
+                .map(|at| timestamp(at.plus(-*d)))
         }
         _ => occur_utc,
     };
@@ -559,22 +556,23 @@ mod tests {
     use super::*;
     use crate::entry::{Entry, Verb};
     use crate::shape::IGNORED_STATE_VALUE;
+    use crate::time::chrono_compat::utc;
     use crate::time::DatumTime;
-    use chrono::TimeZone;
+    use jiff::SignedDuration;
     use serde_json::json;
 
     fn at(secs_offset: i64) -> DatumTime {
-        let base: DateTime<Utc> = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+        let base: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
         DatumTime::from_stored(
-            base + chrono::Duration::seconds(secs_offset),
+            utc(base + SignedDuration::from_secs(secs_offset)),
             0,
             Some("UTC"),
         )
     }
 
     /// Ordinal-walk anchor comfortably past every event the tests push.
-    fn probe() -> DateTime<Utc> {
-        at(1_000_000).utc()
+    fn probe() -> Timestamp {
+        at(1_000_000).timestamp()
     }
 
     fn push_switch(db: &Db, field: &str, state: serde_json::Value, secs_offset: i64) {
@@ -742,7 +740,7 @@ mod tests {
             "d1",
         );
         db.insert_entry(&block).unwrap();
-        let t = at(1_800).utc();
+        let t = at(1_800).timestamp();
         assert_eq!(db.state_at("body", t).unwrap(), Some(json!("long")));
         let whole = crate::state::FieldStateRows::load(&db.conn, "body").unwrap();
         assert_eq!(whole.at(t, None), Some(json!("long")));
@@ -883,7 +881,7 @@ mod tests {
         let fields = ["alpha", "beta", "gamma", "delta"];
         for field in fields {
             for offset in [0, 100, 150, 250, 300, 400] {
-                let t = at(offset).utc();
+                let t = at(offset).timestamp();
                 let single = db.state_at(field, t).unwrap();
                 let batch = db.batch_state_at(&[field], t).unwrap();
                 assert_eq!(
@@ -894,7 +892,7 @@ mod tests {
             }
         }
         // Multi-field batch agrees with per-field state_at too.
-        let t = at(400).utc();
+        let t = at(400).timestamp();
         let batch = db.batch_state_at(&fields, t).unwrap();
         for field in fields {
             assert_eq!(db.state_at(field, t).unwrap(), batch.get(field).cloned());
@@ -911,7 +909,7 @@ mod tests {
         push_switch(&db, "mood", json!("happy"), 100);
         push_timeless_note(&db, "mood"); // newest row, timeless
         push_timeless_note(&db, "solo"); // field's ONLY row
-        let probe = at(200).utc();
+        let probe = at(200).timestamp();
 
         // state_at / batch_state_at
         assert_eq!(db.state_at("mood", probe).unwrap(), Some(json!("happy")));
@@ -1100,7 +1098,10 @@ mod tests {
                 );
                 e.following_state = following.clone();
                 db.insert_entry(&e).unwrap();
-                edges.extend([at(*end).utc(), at(end - secs.unwrap_or(0)).utc()]);
+                edges.extend([
+                    at(*end).timestamp(),
+                    at(end - secs.unwrap_or(0)).timestamp(),
+                ]);
                 written.push(e);
             }
             let cache = crate::state::FieldStateRows::load(&db.conn, field).unwrap();
@@ -1108,8 +1109,8 @@ mod tests {
             // span and read its two ends there as though it were not written.
             for e in &written {
                 let hid = Some(e.hid.as_str());
-                let lo = e.leading_edge_utc().unwrap() - chrono::Duration::microseconds(1);
-                let hi = e.at.as_ref().unwrap().utc();
+                let lo = e.leading_edge_utc().unwrap() - SignedDuration::from_micros(1);
+                let hi = e.at.as_ref().unwrap().timestamp();
                 let span =
                     crate::state::FieldStateRows::load_between(&db.conn, field, lo, hi).unwrap();
                 for probe in [lo, hi] {
@@ -1117,7 +1118,7 @@ mod tests {
                 }
             }
             for edge in edges {
-                for probe in [-1, 0, 1].map(|us| edge + chrono::Duration::microseconds(us)) {
+                for probe in [-1, 0, 1].map(|us| edge + SignedDuration::from_micros(us)) {
                     let sql = db.state_at(field, probe).unwrap().filter(|v| !v.is_null());
                     assert_eq!(cache.at(probe, None), sql, "{field} at {probe}");
                     // da-795cy: the timelines load only their window, and
@@ -1126,11 +1127,11 @@ mod tests {
                         &db.conn,
                         field,
                         probe,
-                        probe + chrono::Duration::seconds(150),
+                        probe + SignedDuration::from_secs(150),
                     )
                     .unwrap();
                     let changes = |rows: &crate::state::FieldStateRows| {
-                        rows.changes_between(probe, probe + chrono::Duration::seconds(150))
+                        rows.changes_between(probe, probe + SignedDuration::from_secs(150))
                             .iter()
                             .map(|c| (c.at, c.state.clone(), c.row.id.clone()))
                             .collect::<Vec<_>>()
@@ -1140,7 +1141,7 @@ mod tests {
             }
         }
         // And the answers are the right ones where the oracles used to split.
-        let state = |f: &str, secs: i64| db.state_at(f, at(secs).utc()).unwrap();
+        let state = |f: &str, secs: i64| db.state_at(f, at(secs).timestamp()).unwrap();
         assert_eq!(
             state("timed", 450),
             Some(json!("s1")),
@@ -1200,7 +1201,7 @@ mod tests {
         db.insert_entry(&winner).unwrap();
         db.insert_entry(&loser).unwrap();
 
-        let probe = at(200).utc();
+        let probe = at(200).timestamp();
         assert_eq!(
             db.state_at("mood", probe).unwrap(),
             Some(json!("zzz")),
@@ -1279,20 +1280,22 @@ mod tests {
 
         // Inside the block → primary state.
         assert_eq!(
-            db.state_at("body", at(100 + 900).utc()).unwrap(),
+            db.state_at("body", at(100 + 900).timestamp()).unwrap(),
             Some(json!("sit"))
         );
         // At the trailing edge and beyond → following_state.
         assert_eq!(
-            db.state_at("body", at(100 + 1800).utc()).unwrap(),
+            db.state_at("body", at(100 + 1800).timestamp()).unwrap(),
             Some(json!("vertical"))
         );
         assert_eq!(
-            db.state_at("body", at(100 + 3600).utc()).unwrap(),
+            db.state_at("body", at(100 + 3600).timestamp()).unwrap(),
             Some(json!("vertical"))
         );
         // The batch oracle applies the same rule.
-        let batch = db.batch_state_at(&["body"], at(100 + 3600).utc()).unwrap();
+        let batch = db
+            .batch_state_at(&["body"], at(100 + 3600).timestamp())
+            .unwrap();
         assert_eq!(batch.get("body"), Some(&json!("vertical")));
     }
 
@@ -1303,9 +1306,9 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         push_compound_switch(&db, "mood", json!("startled"), 0, json!("calm"), 100);
 
-        assert_eq!(db.state_at("mood", at(50).utc()).unwrap(), None);
+        assert_eq!(db.state_at("mood", at(50).timestamp()).unwrap(), None);
         assert_eq!(
-            db.state_at("mood", at(100).utc()).unwrap(),
+            db.state_at("mood", at(100).timestamp()).unwrap(),
             Some(json!("calm"))
         );
     }
@@ -1318,7 +1321,7 @@ mod tests {
         push_compound_switch(&db, "body", json!("sit"), 1800, json!("vertical"), 1900);
         push_switch(&db, "body", json!("lying"), 100 + 3600);
         assert_eq!(
-            db.state_at("body", at(100 + 7200).utc()).unwrap(),
+            db.state_at("body", at(100 + 7200).timestamp()).unwrap(),
             Some(json!("lying"))
         );
     }
@@ -1352,7 +1355,7 @@ mod tests {
         push_switch(&db, "work", json!("datum"), 100);
         push_block(&db, "work", json!(false), 720, 1720);
 
-        let state = |offset: i64| db.state_at("work", at(offset).utc()).unwrap();
+        let state = |offset: i64| db.state_at("work", at(offset).timestamp()).unwrap();
         assert_eq!(state(50), None, "before anything was logged");
         assert_eq!(state(500), Some(json!("datum")), "before the block");
         assert_eq!(state(1000), Some(json!(false)), "the block's leading edge");
@@ -1379,12 +1382,12 @@ mod tests {
         push_block(&db, "work", json!(false), 720, 1720);
         push_block(&db, "work", json!(false), 600, 3600);
         assert_eq!(
-            db.state_at("work", at(3300).utc()).unwrap(),
+            db.state_at("work", at(3300).timestamp()).unwrap(),
             Some(json!(false)),
             "inside the second block"
         );
         assert_eq!(
-            db.state_at("work", at(50_000).utc()).unwrap(),
+            db.state_at("work", at(50_000).timestamp()).unwrap(),
             Some(json!("datum")),
             "past both"
         );
@@ -1401,13 +1404,13 @@ mod tests {
         push_switch(&db, "work", json!("datum"), 500);
         push_block(&db, "work", json!(false), 720, 1720);
         assert_eq!(
-            db.state_at("work", at(2000).utc()).unwrap(),
+            db.state_at("work", at(2000).timestamp()).unwrap(),
             Some(json!("datum")),
             "resumes the state the block interrupted"
         );
         push_switch(&db, "work", json!("lunch"), 3000);
         assert_eq!(
-            db.state_at("work", at(50_000).utc()).unwrap(),
+            db.state_at("work", at(50_000).timestamp()).unwrap(),
             Some(json!("lunch")),
             "a later switch supersedes the resumed state"
         );
@@ -1423,16 +1426,16 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         push_block(&db, "work", json!(false), 720, 1720);
         assert_eq!(
-            db.state_at("work", at(1700).utc()).unwrap(),
+            db.state_at("work", at(1700).timestamp()).unwrap(),
             Some(json!(false)),
             "inside the block"
         );
         assert_eq!(
-            db.state_at("work", at(2000).utc()).unwrap(),
+            db.state_at("work", at(2000).timestamp()).unwrap(),
             Some(JsonValue::Null),
             "past it: no prior state to resume"
         );
-        let fields = db.get_tracked_fields(at(2000).utc()).unwrap();
+        let fields = db.get_tracked_fields(at(2000).timestamp()).unwrap();
         let work = fields.iter().find(|f| f.field == "work").unwrap();
         assert!(!work.ignored, "a `Null` resume is tracked, not ignored");
     }
@@ -1446,7 +1449,7 @@ mod tests {
         push_switch(&db, "work", json!("datum"), 100);
         push_compound_switch(&db, "work", json!(false), 720, json!("email"), 1720);
         assert_eq!(
-            db.state_at("work", at(50_000).utc()).unwrap(),
+            db.state_at("work", at(50_000).timestamp()).unwrap(),
             Some(json!("email")),
             "a stated following_state is not a resume"
         );
@@ -1466,7 +1469,7 @@ mod tests {
             1900,
         );
         let flag_at = |offset: i64| {
-            let fields = db.get_tracked_fields(at(offset).utc()).unwrap();
+            let fields = db.get_tracked_fields(at(offset).timestamp()).unwrap();
             fields
                 .into_iter()
                 .find(|f| f.field == "body")
@@ -1489,7 +1492,7 @@ mod tests {
         push_switch(&db, "body", json!("lying"), 50);
         push_compound_switch(&db, "body", json!("sit"), 1800, json!("vertical"), 1900);
 
-        let after = at(100 + 3600).utc();
+        let after = at(100 + 3600).timestamp();
         assert_eq!(
             db.resolve_state_back("body", 1, after).unwrap(),
             Some(json!("sit")),
@@ -1511,7 +1514,7 @@ mod tests {
         push_switch(&db, "body", json!("lying"), 50);
         push_compound_switch(&db, "body", json!("sit"), 1800, json!("vertical"), 1900);
 
-        let mid = at(100 + 900).utc();
+        let mid = at(100 + 900).timestamp();
         assert_eq!(
             db.resolve_state_back("body", 1, mid).unwrap(),
             Some(json!("lying")),

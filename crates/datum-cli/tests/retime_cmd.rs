@@ -9,6 +9,7 @@
 //! to every resolved entry.
 
 use crate::common;
+use datum_parse::time::chrono_compat::timestamp;
 
 use chrono::{DateTime, Utc};
 use common::run_cli;
@@ -315,11 +316,11 @@ fn retime_comma_underscore_shifts_all() {
     let db = fresh_db();
     // `__` (older) and `_` (most recent) by at.
     let older = entry_builder("coffee")
-        .time_start_utc(utc("2024-01-01T08:00:00Z"))
+        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
         .state(json!(1))
         .insert(&db);
     let newer = entry_builder("mood")
-        .time_start_utc(utc("2024-01-01T09:00:00Z"))
+        .time_start_utc(timestamp(utc("2024-01-01T09:00:00Z")))
         .state(json!("ok"))
         .insert(&db);
 
@@ -339,11 +340,11 @@ fn retime_comma_underscore_shifts_all() {
 fn retime_comma_hid_prefixes_shift_both() {
     let db = fresh_db();
     let a = entry_builder("coffee")
-        .time_start_utc(utc("2024-01-01T08:00:00Z"))
+        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
         .state(json!(1))
         .insert(&db);
     let b = entry_builder("mood")
-        .time_start_utc(utc("2024-01-01T09:00:00Z"))
+        .time_start_utc(timestamp(utc("2024-01-01T09:00:00Z")))
         .state(json!("ok"))
         .insert(&db);
 
@@ -362,7 +363,7 @@ fn retime_comma_hid_prefixes_shift_both() {
 fn retime_single_quickid_unchanged() {
     let db = fresh_db();
     let only = entry_builder("coffee")
-        .time_start_utc(utc("2024-01-01T08:00:00Z"))
+        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
         .state(json!(1))
         .insert(&db);
 
@@ -378,7 +379,7 @@ fn retime_single_quickid_unchanged() {
 fn retime_comma_with_missing_token_errors() {
     let db = fresh_db();
     let a = entry_builder("coffee")
-        .time_start_utc(utc("2024-01-01T08:00:00Z"))
+        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
         .state(json!(1))
         .insert(&db);
 
@@ -399,7 +400,7 @@ fn retime_comma_with_missing_token_errors() {
 fn retime_bulk_filter_matching_nothing_errors() {
     let db = fresh_db();
     entry_builder("coffee")
-        .time_start_utc(utc("2024-01-01T08:00:00Z"))
+        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
         .state(json!(1))
         .insert(&db);
 
@@ -422,7 +423,7 @@ fn retime_lone_unsigned_number_not_found_hints_signed_shift() {
     // A fixed hid: a random one begins with `30` one run in 1296, and then
     // `retime 30` finds it by prefix (da-jd7vp).
     let mut e = entry_builder("coffee")
-        .time_start_utc(utc("2024-01-01T08:00:00Z"))
+        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
         .state(json!(1))
         .build();
     e.hid = datum_core::ids::Hid("a00000000000".into());
@@ -467,7 +468,7 @@ fn retime_lone_unsigned_number_not_found_hints_signed_shift() {
 fn retime_no_timestamp_makes_a_start_a_note() {
     let db = fresh_db();
     let start = entry_builder("work")
-        .time_start_utc(utc("2024-01-01T08:00:00Z"))
+        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
         .state(json!(true))
         .insert(&db);
 

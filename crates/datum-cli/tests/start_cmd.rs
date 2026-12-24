@@ -14,6 +14,7 @@
 //! Each Rust test maps 1-to-1 to a TS case; headers identify the source it.
 
 use crate::common;
+use datum_core::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::entry::Verb;
@@ -39,7 +40,7 @@ fn start_creates_open_block_with_no_time_end() {
     assert!(entry.dur.is_none(), "moment-shape must not set dur");
 
     let state = db
-        .get_active_state("dance", entry.at.as_ref().unwrap().utc())
+        .get_active_state("dance", timestamp(entry.at.as_ref().unwrap().utc()))
         .unwrap();
     assert_eq!(state, json!(true), "start compiles to state=true at at");
 }
@@ -82,12 +83,13 @@ fn start_after_switch_preserves_prior_state() {
     let just_before_start = start_ts - chrono::Duration::seconds(1);
     assert!(just_before_start > switch_ts);
     assert_eq!(
-        db.get_active_state("machine", just_before_start).unwrap(),
+        db.get_active_state("machine", timestamp(just_before_start))
+            .unwrap(),
         json!("preparing"),
     );
     // At the start time, the Start verb takes over as `true`.
     assert_eq!(
-        db.get_active_state("machine", start_ts).unwrap(),
+        db.get_active_state("machine", timestamp(start_ts)).unwrap(),
         json!(true),
     );
 }
@@ -201,7 +203,9 @@ fn start_moment_records_point_dot() {
     );
     // ...and it must NOT register as an open block (verb=point, not switch).
     assert!(
-        db.find_open_block("meeting", ts.utc()).unwrap().is_none(),
+        db.find_open_block("meeting", ts.timestamp())
+            .unwrap()
+            .is_none(),
         "a -m start is a dot, not an open block",
     );
 }
@@ -448,12 +452,23 @@ fn a_full_days_duration_spans_calendar_days() {
             "P1D",
             "{field}"
         );
-        assert_eq!(e.computed_start_utc(), Some(from), "{field}");
-        assert_eq!(e.elapsed(), chrono::Duration::hours(hours), "{field}");
+        assert_eq!(e.computed_start_utc(), Some(timestamp(from)), "{field}");
+        assert_eq!(
+            e.elapsed(),
+            jiff::SignedDuration::from_hours(hours),
+            "{field}"
+        );
         // The state read from the columns begins there too.
         let second = chrono::Duration::seconds(1);
-        assert_eq!(db.state_at(field, from - second).unwrap(), None, "{field}");
-        assert!(db.state_at(field, from).unwrap().is_some(), "{field}");
+        assert_eq!(
+            db.state_at(field, timestamp(from - second)).unwrap(),
+            None,
+            "{field}"
+        );
+        assert!(
+            db.state_at(field, timestamp(from)).unwrap().is_some(),
+            "{field}"
+        );
     }
 }
 

@@ -35,6 +35,7 @@ use datum_core::dur::Dur;
 use datum_core::entry::Verb;
 use datum_core::visible::visible;
 use datum_core::{entry::Entry, field_spec::SpecRegistry, time::DatumTime};
+use datum_parse::time::chrono_compat::utc;
 use datum_parse::time::utc_now;
 use datum_parse::time::{format_human_duration, DurationPrecision};
 use serde_json::Value as JsonValue;
@@ -374,13 +375,13 @@ pub(crate) fn extract_with_context_at(
         .as_ref()
         .map(|t| self::action::format_timestamp_ref(t, now, at_uncertainty, reference_offset));
     let create = Some(self::action::format_timestamp_ref(
-        &self::action::synthesize_local_datumtime(entry.create_time),
+        &self::action::synthesize_local_datumtime(utc(entry.create_time)),
         now,
         None,
         reference_offset,
     ));
     let modify = Some(self::action::format_timestamp_ref(
-        &self::action::synthesize_local_datumtime(entry.modify_time),
+        &self::action::synthesize_local_datumtime(utc(entry.modify_time)),
         now,
         None,
         reference_offset,
@@ -389,7 +390,7 @@ pub(crate) fn extract_with_context_at(
         Some(format_grey_prefix(
             "c",
             self::action::format_timestamp_ref(
-                &self::action::synthesize_local_datumtime(entry.create_time),
+                &self::action::synthesize_local_datumtime(utc(entry.create_time)),
                 now,
                 None,
                 reference_offset,
@@ -1127,11 +1128,11 @@ fn build_rows(
                     if e.at.is_some() {
                         at_vote
                     } else {
-                        Some(host_vote(e.create_time))
+                        Some(host_vote(utc(e.create_time)))
                     }
                 }
-                TimeMetricCol::Create => Some(host_vote(e.create_time)),
-                TimeMetricCol::Modify => Some(host_vote(e.modify_time)),
+                TimeMetricCol::Create => Some(host_vote(utc(e.create_time))),
+                TimeMetricCol::Modify => Some(host_vote(utc(e.modify_time))),
                 TimeMetricCol::None => None,
             };
             if let Some((off, ts)) = vote {
@@ -1171,9 +1172,13 @@ fn build_rows(
         let shown = match args.metric {
             TimeMetricCol::At => e.at.clone(),
             TimeMetricCol::Hybrid => (e.at.clone())
-                .or_else(|| Some(self::action::synthesize_local_datumtime(e.create_time))),
-            TimeMetricCol::Create => Some(self::action::synthesize_local_datumtime(e.create_time)),
-            TimeMetricCol::Modify => Some(self::action::synthesize_local_datumtime(e.modify_time)),
+                .or_else(|| Some(self::action::synthesize_local_datumtime(utc(e.create_time)))),
+            TimeMetricCol::Create => {
+                Some(self::action::synthesize_local_datumtime(utc(e.create_time)))
+            }
+            TimeMetricCol::Modify => {
+                Some(self::action::synthesize_local_datumtime(utc(e.modify_time)))
+            }
             TimeMetricCol::None => None,
         };
         let day_only = e.at.is_some()
@@ -2048,10 +2053,10 @@ pub fn render_snapshot(
                 // treatment — same time-column rules legacy
                 // render_now_view applied to its `stopped` bucket.
                 Some(e) => {
-                    let local_t = in_now_zone(t, &now_dt);
+                    let local_t = in_now_zone(utc(t), &now_dt);
                     format_now_time(&local_t, &now_dt, now, false, &e.verb, e.at_uncertainty())
                 }
-                None => format_now_time_utc(t, &now_dt, now),
+                None => format_now_time_utc(utc(t), &now_dt, now),
             },
         };
         tracked_false.push(NowRow {

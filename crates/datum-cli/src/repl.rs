@@ -342,7 +342,8 @@ fn stamp(entry: &datum_core::entry::Entry) -> String {
         Some(at) => at.local_time().format("%H:%M:%S").to_string(),
         None => {
             let here = datum_parse::DatumTime::now().local_time();
-            let made = entry.create_time.with_timezone(here.offset());
+            let made = datum_core::time::chrono_compat::utc(entry.create_time)
+                .with_timezone(here.offset());
             made.format("%H:%M:%S").to_string()
         }
     }

@@ -9,13 +9,14 @@
 use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
-use chrono::{DateTime, SecondsFormat, Utc};
 use datum_core::db::Db;
 use datum_core::field_spec::{verb_from_log, FieldSpec, PresentationSpec};
 use datum_core::shape::{is_finished_state, is_hidden_state, is_status_state};
 use datum_core::timezone_field::{state_zone, TIMEZONE_FIELD};
 use datum_core::visible::visible;
-use datum_parse::time::utc_now;
+use datum_parse::time::rfc3339::millis_text;
+use datum_parse::time::{now_timestamp, TimestampExt};
+use jiff::Timestamp;
 use serde_json::{json, Value as JsonValue};
 
 use crate::args::{DbAliasResolver, FieldsArgs, ShowFlag};
@@ -31,10 +32,10 @@ pub fn fields(args: FieldsArgs, db: &Db) -> Result<()> {
         compute_named_fields(db, &args.fields)?
     };
     if args.by_frecency {
-        by_frecency(&mut listing, &db.field_frecency(utc_now())?);
+        by_frecency(&mut listing, &db.field_frecency(now_timestamp())?);
     }
     if args.by_recency {
-        by_recency(&mut listing, &db.field_recency(utc_now())?);
+        by_recency(&mut listing, &db.field_recency(now_timestamp())?);
     }
     if args.show == ShowFlag::None {
         return Ok(());
@@ -75,14 +76,14 @@ fn by_frecency(listing: &mut JsonValue, frecency: &HashMap<String, f64>) {
 /// ([`Db::field_recency`], null where the field has none) and the rows go
 /// most recently used first — stable, so equals and the unused keep their
 /// alphabetical order. datum.day's collect widget orders each row by it.
-fn by_recency(listing: &mut JsonValue, last: &HashMap<String, DateTime<Utc>>) {
+fn by_recency(listing: &mut JsonValue, last: &HashMap<String, Timestamp>) {
     let Some(rows) = listing.as_array_mut() else {
         return;
     };
     let at = |row: &JsonValue| row["field"].as_str().and_then(|f| last.get(f)).copied();
     rows.sort_by_key(|row| std::cmp::Reverse(at(row)));
     for row in rows.iter_mut() {
-        row["last_used"] = json!(at(row).map(|t| t.to_rfc3339_opts(SecondsFormat::Millis, true)));
+        row["last_used"] = json!(at(row).map(|t| millis_text(t.timestamp_millis())));
     }
 }
 
@@ -238,7 +239,7 @@ fn listing(db: &Db, by_field: &BTreeMap<String, Vec<JsonValue>>) -> Result<JsonV
     let names: Vec<&str> = by_field.keys().map(String::as_str).collect();
     let specs = db.load_registry_for(&names)?.fields;
     let positions = field_positions(db, &specs, &names)?;
-    let latest = db.batch_state_at(&names, utc_now())?;
+    let latest = db.batch_state_at(&names, now_timestamp())?;
     Ok(JsonValue::Array(
         by_field
             .iter()
@@ -349,6 +350,8 @@ mod tests {
     use datum_core::entry::Verb;
     use datum_core::field_spec::{FieldSpec, PresentationSpec, DEFAULT_FIELD_HEIGHT};
     use datum_core::test_util::{entry_builder, fresh_db};
+    use datum_core::time::chrono_compat::timestamp;
+    use datum_core::time::utc_now;
 
     /// da-1lnf: the plain listing leads with a header, so the second
     /// column reads as the SET of states the field has been logged with.
@@ -495,8 +498,8 @@ mod tests {
         let used = |field: &str, days: &[i64]| {
             for (i, d) in days.iter().enumerate() {
                 let at = now - chrono::Duration::days(*d) - chrono::Duration::minutes(i as i64);
-                let mut e = entry_builder(field).time_start_utc(at).build();
-                e.create_time = at;
+                let mut e = entry_builder(field).time_start_utc(timestamp(at)).build();
+                e.create_time = timestamp(at);
                 db.insert_entry(&e).unwrap();
             }
         };
@@ -506,7 +509,7 @@ mod tests {
             .unwrap();
 
         let mut listing = compute_fields(&db).unwrap();
-        by_frecency(&mut listing, &db.field_frecency(now).unwrap());
+        by_frecency(&mut listing, &db.field_frecency(timestamp(now)).unwrap());
         let rows: Vec<(&str, f64)> = listing
             .as_array()
             .unwrap()
@@ -528,12 +531,12 @@ mod tests {
     fn sort_by_recency_puts_the_last_used_first() {
         let db = fresh_db();
         // A whole millisecond: `last_used` says no finer.
-        let now = DateTime::from_timestamp_millis(utc_now().timestamp_millis()).unwrap();
+        let now = chrono::DateTime::from_timestamp_millis(utc_now().timestamp_millis()).unwrap();
         let used = |field: &str, minutes: &[i64]| {
             for m in minutes {
                 let at = now - chrono::Duration::minutes(*m);
-                let mut e = entry_builder(field).time_start_utc(at).build();
-                e.create_time = at;
+                let mut e = entry_builder(field).time_start_utc(timestamp(at)).build();
+                e.create_time = timestamp(at);
                 db.insert_entry(&e).unwrap();
             }
         };
@@ -543,7 +546,7 @@ mod tests {
             .unwrap();
 
         let mut listing = compute_fields(&db).unwrap();
-        by_recency(&mut listing, &db.field_recency(now).unwrap());
+        by_recency(&mut listing, &db.field_recency(timestamp(now)).unwrap());
         let rows: Vec<&str> = listing
             .as_array()
             .unwrap()
@@ -554,7 +557,7 @@ mod tests {
         let last = |i: usize| {
             listing[i]["last_used"]
                 .as_str()
-                .map(|s| s.parse::<DateTime<Utc>>().unwrap())
+                .map(|s| s.parse::<chrono::DateTime<chrono::Utc>>().unwrap())
         };
         assert_eq!(
             last(0).map(|t| t.timestamp_millis()),

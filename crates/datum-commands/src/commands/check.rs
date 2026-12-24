@@ -1132,7 +1132,7 @@ fn collect_pending_flags(db: &Db, entries: &[Entry]) -> Result<Vec<Issue>> {
         .cloned()
         .collect();
     flagged.sort_by_cached_key(|e| {
-        let at = e.at.as_ref().map_or(e.create_time, |t| t.utc());
+        let at = e.at.as_ref().map_or(e.create_time, |t| t.timestamp());
         (at, e.slug.to_string())
     });
     if flagged.is_empty() {

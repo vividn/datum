@@ -24,6 +24,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use datum_core::db::Db;
 use datum_core::entry::{Entry, Verb};
 use datum_core::time::DatumTime;
+use datum_parse::time::chrono_compat::timestamp;
 use datum_parse::time::utc_now;
 
 /// The instant every read below is anchored to. Fixed so the two stores
@@ -152,7 +153,7 @@ fn the_cost_of_a_normal_read_does_not_grow_with_the_history() {
                 db.current_now(&datum_core::db::NowFilter {
                     include_tracked_false: true,
                     include_ignored: true,
-                    snapshot_time: Some(at),
+                    snapshot_time: Some(timestamp(at)),
                     fields: Vec::new(),
                 })
                 .unwrap();
@@ -163,7 +164,7 @@ fn the_cost_of_a_normal_read_does_not_grow_with_the_history() {
             Box::new(|db: &Db| {
                 let names = db.distinct_fields().unwrap();
                 let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                db.batch_state_at(&refs, at).unwrap();
+                db.batch_state_at(&refs, timestamp(at)).unwrap();
             }),
         ),
         (

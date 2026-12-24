@@ -20,7 +20,7 @@ use crate::entry::{Entry, Verb};
 use crate::error::{DatumError, Result};
 use crate::history::ChangeKind;
 use crate::migrations::{read_schema_version, CURRENT_SCHEMA_VERSION};
-use crate::time::system_now;
+use crate::time::{system_timestamp, TimestampExt};
 
 const KEY: &str = "sync_rejoin";
 
@@ -162,7 +162,7 @@ impl Db {
         }
         // Put back in the purge's own transaction: a copy killed before it
         // commits is the file as it was, and after, a member rejoining.
-        let at = system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let at = system_timestamp().to_rfc3339_secs();
         self.recreate_schema_with(|tx| {
             for t in KEPT {
                 tx.execute_batch(&format!(
@@ -405,7 +405,7 @@ impl Db {
             // no-follow too: `path` is no link by now.
             db.conn
                 .execute("ATTACH DATABASE ?1 AS old", [path.to_string_lossy()])?;
-            let at = system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let at = system_timestamp().to_rfc3339_secs();
             crate::db::write::whole(&db.conn, |tx| {
                 for t in KEPT {
                     let common: Vec<String> = tx
@@ -437,7 +437,7 @@ impl Db {
             })?;
             db.conn.execute("DETACH DATABASE old", [])?;
         }
-        let stamp = system_now().format("%Y%m%dT%H%M%SZ");
+        let stamp = system_timestamp().strftime("%Y%m%dT%H%M%SZ");
         for ext in ["-wal", "-shm"] {
             let _ = std::fs::remove_file(beside(ext));
         }
@@ -465,7 +465,7 @@ impl Db {
                 _ => lines.push(vec![op.clone()]),
             }
         }
-        let now = system_now().to_rfc3339();
+        let now = system_timestamp().to_rfc3339();
         for ops in lines {
             let line = json!({"id": crate::entry::new_hid().to_string(), "at": now, "ops": ops, "last": null});
             crate::db::spool::append_line(&spool, line.to_string().as_bytes())?;

@@ -9,12 +9,12 @@
 //! following_state, verb) shape. Sub-bead 1 stub — sub-bead 3 wires
 //! verb-derivation into the insert side.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value as JsonValue;
 
 use crate::dur::Dur;
 use crate::entry::{Entry, Verb};
-use crate::time::DatumTime;
+use crate::time::{parse_utc, DatumTime};
 
 /// Row → `Entry` adapter for callers that build their own queries over the
 /// `entries` table, outside the normal `Db` API surface.
@@ -104,8 +104,8 @@ pub(super) fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
         };
     }
     let json = |s: Option<String>| -> Option<JsonValue> { serde_json::from_str(&s?).ok() };
-    let utc = |s: String| -> rusqlite::Result<DateTime<Utc>> {
-        s.parse().map_err(|e: chrono::ParseError| {
+    let utc = |s: String| -> rusqlite::Result<Timestamp> {
+        parse_utc(&s).map_err(|e| {
             rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
         })
     };
@@ -145,7 +145,7 @@ pub(super) fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
         create_time: utc(get!(create_time)?)?,
         modify_time: utc(get!(modify_time)?)?,
         client_id: get!(client_id)?,
-        deleted_at: get!(deleted_at: Option<String>).and_then(|s| s.parse().ok()),
+        deleted_at: get!(deleted_at: Option<String>).and_then(|s| parse_utc(&s).ok()),
         // Tolerant `get` for the same reason `dur_uncertainty` above is:
         // the migration runner materializes rows through this mapper
         // mid-walk, against a schema that predates the column (da-uxgv
@@ -174,12 +174,11 @@ pub(super) fn build_datum_time(
     uncertainty: Option<String>,
 ) -> Option<DatumTime> {
     let utc_str = utc_str?;
-    let utc: DateTime<Utc> = utc_str.parse().ok()?;
     // A NULL `at_tz` means the zone is unknown — never "UTC" (da-vfbq) — and a
     // NULL `at_uncertainty` that we were not told how precisely the time is
     // known, which is not a claim that it is exact (da-b8rs).
     Some(
-        DatumTime::from_stored(utc, offset.unwrap_or(0), tz.as_deref())
+        DatumTime::from_stored(utc_str.parse().ok()?, offset.unwrap_or(0), tz.as_deref())
             .with_uncertainty(uncertainty),
     )
 }

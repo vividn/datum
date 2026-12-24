@@ -5,8 +5,7 @@
 //! in their own modules in the original TS tree and will be ported in
 //! follow-up beads.
 
-use crate::time::system_now;
-
+use crate::time::{system_timestamp, TimestampExt};
 pub mod resolve;
 pub mod types;
 
@@ -19,7 +18,7 @@ pub use types::{Hid, Slug};
 /// A new ULID, 26 characters of Crockford base32: 48 bits of Unix
 /// milliseconds over 80 random ones, so ids sort by when they were made.
 pub fn new_ulid() -> String {
-    let millis = system_now().timestamp_millis() as u64;
+    let millis = system_timestamp().timestamp_millis() as u64;
     encode_ulid(millis, rand::random())
 }
 
@@ -45,13 +44,13 @@ pub const QUICK_ORDINAL_CAP: usize = 99;
 #[cfg(test)]
 mod ulid_tests {
     use super::{encode_ulid, new_ulid};
-    use crate::time::system_now;
+    use crate::time::{system_timestamp, TimestampExt};
 
     #[test]
     fn a_new_ulid_has_the_shape_and_says_when() {
-        let before = system_now().timestamp_millis();
+        let before = system_timestamp().timestamp_millis();
         let (a, b) = (new_ulid(), new_ulid());
-        let after = system_now().timestamp_millis();
+        let after = system_timestamp().timestamp_millis();
         assert_ne!(a, b);
         assert_eq!(a.len(), 26);
         const CROCKFORD: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";

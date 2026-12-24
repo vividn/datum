@@ -100,7 +100,7 @@ fn listed(field: &str) -> String {
 /// `field`'s status now, what a spec's block says beside it: ignored,
 /// finished (da-udkd3) or tracked.
 fn status_now(db: &Db, field: &str) -> Result<&'static str> {
-    Ok(match db.state_at(field, DatumTime::now().utc())? {
+    Ok(match db.state_at(field, DatumTime::now().timestamp())? {
         Some(s) if is_ignored_state(&s) => "ignored",
         Some(s) if datum_core::shape::is_finished_state(&s) => "finished",
         _ => "tracked",
@@ -535,7 +535,7 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
         Some(track_entry(&spec.field, spec.verb, now, &client_id()?))
     } else if args.ignore
         && !db
-            .state_at(&spec.field, now.utc())?
+            .state_at(&spec.field, now.timestamp())?
             .is_some_and(|s| is_ignored_state(&s))
     {
         Some(super::track::ignored_entry(&spec.field, now, client_id()?))
@@ -1367,7 +1367,7 @@ fn diff(
 mod tests {
     use super::*;
     use datum_core::db::Db;
-    use datum_parse::time::utc_now;
+    use datum_core::time::now_timestamp;
     use serde_json::json;
 
     #[test]
@@ -1408,7 +1408,7 @@ mod tests {
         assert!(states.contains(&"happy".to_string()) && states.contains(&"sad".to_string()));
         // da-2sr, da-2pbvd: --track on `setup` leaves the field tracked; the
         // spec itself carries no tracked/ignored bits.
-        let mood_tracked = db.get_tracked_fields(utc_now()).unwrap();
+        let mood_tracked = db.get_tracked_fields(now_timestamp()).unwrap();
         let mood_row = mood_tracked.iter().find(|f| f.field == "mood").unwrap();
         assert!(!mood_row.ignored);
 

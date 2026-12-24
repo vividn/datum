@@ -10,16 +10,18 @@
 //! index-backed via `entries_field_start` when the caller pushes a field
 //! filter down through `--key`/`--startkey`.
 
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
 use rusqlite::params_from_iter;
 use serde_json::{json, Value as JsonValue};
 
+use super::duration_sum::stored_at;
 use super::{
     apply_limit, cmp_json, field_filter_from_params, filter_by_key, reduce_count, View, ViewParams,
     ViewRow,
 };
 use crate::db::Db;
 use crate::error::{DatumError, Result};
+use crate::time::ymd;
 
 pub struct TimingView;
 
@@ -62,14 +64,12 @@ impl View for TimingView {
         )?;
         for r in mapped {
             let (slug, field, start_iso, start_offset, dur_iso) = r.map_err(DatumError::Db)?;
-            let start: DateTime<Utc> = start_iso.parse().map_err(|e: chrono::ParseError| {
-                DatumError::Other(format!("bad at in entries row: {e}"))
-            })?;
-            let local_date = local_date_for(&start, start_offset.unwrap_or(0));
+            let start = stored_at(&start_iso, start_offset.unwrap_or(0))?;
+            let local_date = ymd(start.civil().date());
             let (end_value, dur_value) =
                 match dur_iso.as_deref().and_then(crate::entry::compat_dur_secs) {
                     Some(secs) => {
-                        let end = start + chrono::Duration::seconds(secs);
+                        let end = start.plus(SignedDuration::from_secs(secs));
                         let ms = secs.saturating_mul(1000);
                         (json!(end.to_rfc3339()), json!(ms))
                     }
@@ -78,7 +78,7 @@ impl View for TimingView {
             rows.push(ViewRow {
                 key: json!([field, local_date]),
                 value: json!({
-                    "start": start.to_rfc3339(),
+                    "start": start.utc().to_rfc3339(),
                     "end": end_value,
                     "duration_ms": dur_value,
                 }),
@@ -97,32 +97,26 @@ impl View for TimingView {
     }
 }
 
-/// Local-date string (`YYYY-MM-DD`) from a UTC timestamp + offset minutes.
-fn local_date_for(utc: &DateTime<Utc>, offset_minutes: i32) -> String {
-    let offset = chrono::FixedOffset::east_opt(offset_minutes * 60)
-        .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
-    utc.with_timezone(&offset).format("%Y-%m-%d").to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::entry::Verb;
     use crate::test_util::{entry_builder, fresh_db};
-    use chrono::TimeZone;
+    use crate::time::TimestampExt;
+    use jiff::Timestamp;
 
     #[test]
     fn timing_view_emits_entries_with_durations() {
         let db = fresh_db();
 
-        let start = Utc.with_ymd_and_hms(2026, 4, 20, 9, 0, 0).unwrap();
-        let end = Utc.with_ymd_and_hms(2026, 4, 20, 9, 30, 0).unwrap();
+        let start = "2026-04-20T09:00:00Z".parse::<Timestamp>().unwrap();
+        let end = "2026-04-20T09:30:00Z".parse::<Timestamp>().unwrap();
         let workout = entry_builder("workout")
             .time_start_utc(start)
             .time_end_utc(end)
             .insert(&db);
 
-        let coffee_at = Utc.with_ymd_and_hms(2026, 4, 20, 8, 15, 0).unwrap();
+        let coffee_at = "2026-04-20T08:15:00Z".parse::<Timestamp>().unwrap();
         let coffee = entry_builder("coffee")
             .state(json!(1))
             .time_start_utc(coffee_at)
@@ -130,7 +124,7 @@ mod tests {
 
         // Tombstoned entry: skipped by SQL (deleted_at IS NULL).
         let ghost = entry_builder("coffee")
-            .time_start_utc(Utc.with_ymd_and_hms(2026, 4, 20, 7, 0, 0).unwrap())
+            .time_start_utc("2026-04-20T07:00:00Z".parse::<Timestamp>().unwrap())
             .insert(&db);
         db.soft_delete_entry(&ghost.slug).unwrap();
 
@@ -157,10 +151,10 @@ mod tests {
     #[test]
     fn timing_view_reduce_counts_entries() {
         let db = fresh_db();
-        let day = Utc.with_ymd_and_hms(2026, 4, 20, 8, 0, 0).unwrap();
+        let day = "2026-04-20T08:00:00Z".parse::<Timestamp>().unwrap();
         for offset in 0..3 {
             entry_builder("coffee")
-                .time_start_utc(day + chrono::Duration::minutes(offset as i64 * 30))
+                .time_start_utc(day + SignedDuration::from_mins(offset as i64 * 30))
                 .insert(&db);
         }
         entry_builder("mood")
@@ -192,7 +186,7 @@ mod tests {
     #[test]
     fn timing_view_pushes_field_filter_to_sql() {
         let db = fresh_db();
-        let day = Utc.with_ymd_and_hms(2026, 4, 20, 8, 0, 0).unwrap();
+        let day = "2026-04-20T08:00:00Z".parse::<Timestamp>().unwrap();
         entry_builder("coffee").time_start_utc(day).insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
@@ -212,10 +206,10 @@ mod tests {
     #[test]
     fn timing_view_respects_limit() {
         let db = fresh_db();
-        let day = Utc.with_ymd_and_hms(2026, 4, 20, 8, 0, 0).unwrap();
+        let day = "2026-04-20T08:00:00Z".parse::<Timestamp>().unwrap();
         for i in 0..5 {
             entry_builder("coffee")
-                .time_start_utc(day + chrono::Duration::minutes(i as i64 * 5))
+                .time_start_utc(day + SignedDuration::from_mins(i as i64 * 5))
                 .insert(&db);
         }
         let params = ViewParams {

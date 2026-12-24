@@ -14,6 +14,7 @@ use datum_core::{
     state::{normalize_state, FieldStateRows, StateValue},
     time::DatumTime,
 };
+use datum_parse::time::chrono_compat::utc;
 use serde_json::Value as JsonValue;
 
 use crate::render::action::{compress_offset_minutes, format_timestamp_ref};
@@ -98,7 +99,7 @@ pub fn compute_blocks(entries: &[Entry], filter: &JsonValue) -> Vec<StateBlock> 
         .into_iter()
         .map(|c| {
             (
-                c.at,
+                utc(c.at),
                 by_hid[c.row.id.as_str()],
                 normalize_state(&c.state).to_json(),
             )
@@ -308,6 +309,7 @@ mod tests {
     use chrono::{Duration, TimeZone};
     use datum_core::entry::Verb;
     use datum_core::test_util::{entry_builder, fresh_db};
+    use datum_core::time::chrono_compat::timestamp;
     use serde_json::json;
 
     fn t(mins: i64) -> DateTime<Utc> {
@@ -333,22 +335,22 @@ mod tests {
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(t(0))
+            .time_start_utc(timestamp(t(0)))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("sad"))
-            .time_start_utc(t(30))
+            .time_start_utc(timestamp(t(30)))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(t(60))
+            .time_start_utc(timestamp(t(60)))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("sad"))
-            .time_start_utc(t(90))
+            .time_start_utc(timestamp(t(90)))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("mood", None).unwrap();
@@ -366,7 +368,7 @@ mod tests {
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(t(0))
+            .time_start_utc(timestamp(t(0)))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("mood", None).unwrap();
@@ -381,7 +383,7 @@ mod tests {
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("sad"))
-            .time_start_utc(t(0))
+            .time_start_utc(timestamp(t(0)))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("mood", None).unwrap();
@@ -396,17 +398,17 @@ mod tests {
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(t(0))
+            .time_start_utc(timestamp(t(0)))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(t(30))
+            .time_start_utc(timestamp(t(30)))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("sad"))
-            .time_start_utc(t(60))
+            .time_start_utc(timestamp(t(60)))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("mood", None).unwrap();
@@ -422,12 +424,12 @@ mod tests {
         entry_builder("body")
             .verb(Verb::Switch)
             .state(json!(["vertical", "sit"]))
-            .time_start_utc(t(0))
+            .time_start_utc(timestamp(t(0)))
             .insert(&db);
         entry_builder("body")
             .verb(Verb::Switch)
             .state(json!("vertical"))
-            .time_start_utc(t(30))
+            .time_start_utc(timestamp(t(30)))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("body", None).unwrap();
@@ -477,9 +479,9 @@ mod tests {
         let mut lunch = entry_builder("activity")
             .verb(Verb::Switch)
             .state(json!("lunch"))
-            .time_start_utc(t(60))
+            .time_start_utc(timestamp(t(60)))
             .build();
-        lunch.create_time = bs.create_time + Duration::seconds(1);
+        lunch.create_time = bs.create_time + jiff::SignedDuration::from_secs(1);
         let entries = vec![bs.clone(), lunch];
 
         // "end" is a normalize_state keyword (→ false); go through
@@ -514,12 +516,12 @@ mod tests {
             entry_builder("mood")
                 .verb(Verb::Switch)
                 .state(json!("happy"))
-                .time_start_utc(t(start))
+                .time_start_utc(timestamp(t(start)))
                 .insert(&db);
             entry_builder("mood")
                 .verb(Verb::Switch)
                 .state(json!("sad"))
-                .time_start_utc(t(gap_state))
+                .time_start_utc(timestamp(t(gap_state)))
                 .insert(&db);
         }
 

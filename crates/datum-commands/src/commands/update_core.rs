@@ -12,6 +12,7 @@ use datum_core::{
     time::DatumTime,
 };
 use datum_parse::combine::{combine, Combine, Conflict};
+use datum_parse::time::chrono_compat::utc;
 use serde_json::Value as JsonValue;
 
 use crate::{
@@ -248,7 +249,7 @@ pub fn update_batch_from_args(
         }
         let base = e.at.clone().unwrap_or_else(|| {
             let now = DatumTime::now();
-            now.at_utc(e.create_time).unwrap_or(now)
+            now.at_utc(utc(e.create_time)).unwrap_or(now)
         });
         let spec = specs[&e.field].as_ref();
         let parse = |later: &_| {

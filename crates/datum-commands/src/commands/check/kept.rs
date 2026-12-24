@@ -226,27 +226,27 @@ mod tests {
             (
                 "slugs",
                 2,
-                "c4b4a5e033cda293ab2e0b2f05cf26232b2a77a0ec84e5fc819822770e90e7fd",
+                "54f59d34ea410ac51a765cdf5ed0215dd1f5419189fb5cd801128f2b60e074e0",
             ),
             (
                 "integrity",
                 2,
-                "e3326d355975e9142dd1c84838b13f14494910b14709d9ab436247d5cb2072f4",
+                "6e75245f070414b6d292ec14bc1c3ae440e0873142bf01908bd9b953ce184ded",
             ),
             (
                 "integrity_finished",
                 1,
-                "2ee5a86391dd1a01bf38d3711ec695aaf90071c7ac173132dd151e020ac00768",
+                "480ad2cbd5849b4af7333b4206e25cf7b15704fb5276ff9597a034ec0d856b33",
             ),
             (
                 "flags",
                 1,
-                "5b6f3f8e2e8bd94d4a5d837720dd5daa0b33f16cb78d4d44bfddb40f11a6377b",
+                "08e004c59b53625252cb0196766d9ea7664287dfd079cd4ff33f43ff22914c14",
             ),
             (
                 "tz",
                 2,
-                "578e00a124a55638a9ec3e71e69891c31a866d74f94c80ad17594e3c00fd6205",
+                "fbadbdbf35176d3de87d8545928f1f9135074de6bf5dde9f83460c80958f4c4a",
             ),
             (
                 "refs",
@@ -256,7 +256,7 @@ mod tests {
             (
                 "stats",
                 1,
-                "54a6e4f07fe6055b01f9edca93694b947850d2d2276516ca1f12c458d68e9145",
+                "63bb47a7588a9e39a8ee455f04067b577098871d22921164e76e0319d782802b",
             ),
             (
                 "sync",

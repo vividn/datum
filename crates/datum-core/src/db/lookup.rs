@@ -2,12 +2,13 @@
 //! state-bearing reads that pivot off a single field at a point in time
 //! (`get_active_state`, `find_open_block`, `latest_entry_for_now`).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value as JsonValue;
 
 use crate::entry::Entry;
 use crate::error::{DatumError, PrefixCandidate, Result};
+use crate::time::TimestampExt;
 
 use super::row_mapper::row_to_entry;
 use super::types::{
@@ -120,7 +121,7 @@ impl Db {
     /// Return the active state of `field` at time `at`, or `Value::Null` if
     /// the field holds none there. [`Db::state_at`] with the absence
     /// folded into `Null` — the one oracle, not a second one (da-u5l1o).
-    pub fn get_active_state(&self, field: &str, at: DateTime<Utc>) -> Result<JsonValue> {
+    pub fn get_active_state(&self, field: &str, at: Timestamp) -> Result<JsonValue> {
         Ok(self.state_at(field, at)?.unwrap_or(JsonValue::Null))
     }
 
@@ -130,7 +131,7 @@ impl Db {
     ///
     /// Returns `None` if the field's active state at `at` is `null` or off
     /// (`false` / TRACKED — nothing to close).
-    pub fn find_open_block(&self, field: &str, at: DateTime<Utc>) -> Result<Option<Entry>> {
+    pub fn find_open_block(&self, field: &str, at: Timestamp) -> Result<Option<Entry>> {
         let active = self.get_active_state(field, at)?;
         if active.is_null() || crate::shape::is_off_state(&active) {
             return Ok(None);
@@ -202,7 +203,7 @@ impl Db {
     pub fn latest_entry_for_now(
         &self,
         field: &str,
-        snapshot_time: Option<chrono::DateTime<chrono::Utc>>,
+        snapshot_time: Option<Timestamp>,
     ) -> Result<Option<Entry>> {
         Ok(self
             .entries_for_now(field, snapshot_time, 1, false)?
@@ -217,8 +218,8 @@ impl Db {
     pub(crate) fn first_dot_after(
         &self,
         field: &str,
-        after: Option<chrono::DateTime<chrono::Utc>>,
-        at: chrono::DateTime<chrono::Utc>,
+        after: Option<Timestamp>,
+        at: Timestamp,
     ) -> Result<Option<Entry>> {
         let after = after.map(|t| t.to_rfc3339()).unwrap_or_default();
         self.conn
@@ -245,7 +246,7 @@ impl Db {
     pub fn entries_for_now(
         &self,
         field: &str,
-        snapshot_time: Option<chrono::DateTime<chrono::Utc>>,
+        snapshot_time: Option<Timestamp>,
         limit: usize,
         deciding: bool,
     ) -> Result<Vec<Entry>> {
@@ -288,7 +289,7 @@ impl Db {
     /// [`crate::state::SPAN_LOOKAHEAD`] forward blocks are considered; the
     /// leading edge is re-derived in Rust because `dur` is an ISO-8601
     /// string SQL cannot subtract from a time.
-    fn blocks_spanning(&self, field: &str, t: chrono::DateTime<chrono::Utc>) -> Result<Vec<Entry>> {
+    fn blocks_spanning(&self, field: &str, t: Timestamp) -> Result<Vec<Entry>> {
         let expr = time_expr(TimeMetric::At);
         let sql = format!(
             "SELECT * FROM entries

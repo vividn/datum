@@ -4,7 +4,7 @@
 //! «a special switch field called timezone, where you can put in the IANA
 //! timezone … enforce that it is an IANA timezone, and sets it's timezone».
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::Connection;
 use serde_json::Value as JsonValue;
 
@@ -43,7 +43,7 @@ pub fn holds(state: &JsonValue) -> bool {
 /// What the field holds over time: each stretch's first instant and its zone,
 /// oldest first, `None` where it claims none (`IGNORED`). Before the first
 /// stretch it claims nothing either.
-pub struct Declared(Vec<(DateTime<Utc>, Option<String>)>);
+pub struct Declared(Vec<(Timestamp, Option<String>)>);
 
 impl Declared {
     pub fn load(conn: &Connection) -> Result<Self> {
@@ -55,7 +55,7 @@ impl Declared {
     }
 
     /// The zone the field holds at `at`.
-    pub fn at(&self, at: DateTime<Utc>) -> Option<&str> {
+    pub fn at(&self, at: Timestamp) -> Option<&str> {
         let holding = self.0.partition_point(|(from, _)| *from <= at);
         self.0.get(holding.checked_sub(1)?)?.1.as_deref()
     }
@@ -64,7 +64,7 @@ impl Declared {
     /// inside: the wall clock a line names belongs to the stretch whose own
     /// clock it reads inside it (da-mvt5i). Two can, where a move west
     /// repeated the hour, and the later is taken, the stretch being begun.
-    pub fn reading_itself(&self, read: impl Fn(&str) -> Option<DateTime<Utc>>) -> Option<&str> {
+    pub fn reading_itself(&self, read: impl Fn(&str) -> Option<Timestamp>) -> Option<&str> {
         let until = |i: usize| self.0.get(i + 1).map(|(at, _)| *at);
         (0..self.0.len()).rev().find_map(|i| {
             let (from, zone) = &self.0[i];
@@ -255,7 +255,7 @@ mod tests {
     fn the_spellings_are_zones_keeping_one_clock() {
         assert!(SPELLINGS.windows(2).all(|w| w[0].0 < w[1].0));
         let offset = |zone: &str, month: u32| {
-            let at = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2025, month, 1, 0, 0, 0);
+            let at = format!("2025-{month:02}-01T00:00:00Z").parse();
             DatumTime::from_utc_and_tz(at.unwrap(), zone)
                 .unwrap()
                 .offset_minutes()

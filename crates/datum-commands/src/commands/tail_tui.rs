@@ -563,6 +563,7 @@ fn restore_terminal() {
 mod tests {
     use super::*;
     use datum_core::test_util::{entry_builder, freeze_time, fresh_db};
+    use datum_core::time::chrono_compat::timestamp;
 
     fn slugs(n: usize) -> Vec<String> {
         (0..n).map(|i| format!("f:{i:04}")).collect()
@@ -607,7 +608,7 @@ mod tests {
             .insert(&db)];
         buffer.extend((0..8).map(|i| {
             entry_builder("mood")
-                .time_start_utc(today + chrono::Duration::minutes(i))
+                .time_start_utc(timestamp(today + chrono::Duration::minutes(i)))
                 .insert(&db)
         }));
 

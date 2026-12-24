@@ -3,6 +3,7 @@
 //! (da-6fvys), never `true` (da-5ifp).
 
 use crate::common;
+use datum_parse::time::chrono_compat::timestamp;
 
 use chrono::Utc;
 use common::run_cli;
@@ -13,7 +14,7 @@ use datum_core::db::{Db, NowFilter};
 use datum_core::shape::TRACKED_STATE_VALUE;
 use datum_core::test_util::{advance_time, fresh_db, set_time};
 use datum_core::time::DatumTime;
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, utc_now};
 use serde_json::{json, Value as JsonValue};
 
 /// The state of the newest entry on `field`, TRACK documents included —
@@ -134,7 +135,7 @@ fn track_unignores_an_ignored_field() {
     // What `datum ignore` writes, a minute back so the slugs differ.
     run_cli(&["switch", "mood", "IGNORED", "-t", "-1"], &db).unwrap();
     let ignored = |db: &Db| {
-        db.get_tracked_fields(utc_now())
+        db.get_tracked_fields(now_timestamp())
             .unwrap()
             .into_iter()
             .find(|t| t.field == "mood")
@@ -435,7 +436,8 @@ fn track_and_ignore_take_the_time_flags_of_a_log() {
 
     // Between the two the field is ignored, and from 09:00 on tracked.
     let state_at = |t: chrono::DateTime<chrono::FixedOffset>| {
-        db.state_at("coffee", t.with_timezone(&Utc)).unwrap()
+        db.state_at("coffee", timestamp(t.with_timezone(&Utc)))
+            .unwrap()
     };
     assert_eq!(
         state_at(ignored + Duration::hours(1)),
@@ -480,6 +482,6 @@ fn attend_ends_an_ignoring_and_starts_no_field() {
             assert!(db.load_spec(field).unwrap().is_none(), "{field}");
         }
     }
-    let fields = db.get_tracked_fields(DatumTime::now().utc()).unwrap();
+    let fields = db.get_tracked_fields(DatumTime::now().timestamp()).unwrap();
     assert!(fields.iter().all(|f| !f.ignored));
 }

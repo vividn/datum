@@ -1,13 +1,14 @@
 //! da-1mof — A6: Apply --last-state and --moment to start/end/switch.
 
 use crate::common;
+use datum_parse::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::action::Action;
 use datum_core::db::Db;
 use datum_core::entry::Verb;
 use datum_core::test_util::{fresh_db, spec_builder};
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, utc_now};
 
 #[test]
 fn stop_last_state_closes_most_recent_open_block() {
@@ -35,7 +36,10 @@ fn stop_last_state_closes_most_recent_open_block() {
 
     // After the stop, the active state is false (block closed).
     let active = db
-        .get_active_state("working", utc_now() + chrono::Duration::seconds(1))
+        .get_active_state(
+            "working",
+            timestamp(utc_now() + chrono::Duration::seconds(1)),
+        )
         .unwrap();
     assert_eq!(active, serde_json::json!(false));
 }
@@ -358,5 +362,8 @@ fn derived_alias_from_spec_routes_to_switch() {
 #[test]
 fn find_open_block_returns_none_when_no_state() {
     let db: Db = fresh_db();
-    assert!(db.find_open_block("nothing", utc_now()).unwrap().is_none());
+    assert!(db
+        .find_open_block("nothing", now_timestamp())
+        .unwrap()
+        .is_none());
 }

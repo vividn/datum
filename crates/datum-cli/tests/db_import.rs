@@ -13,6 +13,8 @@
 //! reality. We re-derive from the data triple instead.
 
 use crate::common;
+use datum_core::time::chrono_compat::timestamp;
+use datum_core::time::TimestampExt;
 
 use common::run_cli;
 use datum_core::derive_verb;
@@ -502,11 +504,13 @@ fn import_preserves_create_and_modify_times_and_marker() {
     let expect_create: chrono::DateTime<chrono::Utc> = create_iso.parse().unwrap();
     let expect_modify: chrono::DateTime<chrono::Utc> = modify_iso.parse().unwrap();
     assert_eq!(
-        e.create_time, expect_create,
+        e.create_time,
+        timestamp(expect_create),
         "create_time from meta.createTime"
     );
     assert_eq!(
-        e.modify_time, expect_modify,
+        e.modify_time,
+        timestamp(expect_modify),
         "modify_time from meta.modifyTime"
     );
     assert_ne!(
@@ -550,9 +554,10 @@ fn import_falls_back_to_create_time_when_modify_time_missing() {
 
     let e = &datum_core::test_util::logged_all(&db)[0];
     let expect_create: chrono::DateTime<chrono::Utc> = create_iso.parse().unwrap();
-    assert_eq!(e.create_time, expect_create);
+    assert_eq!(e.create_time, timestamp(expect_create));
     assert_eq!(
-        e.modify_time, expect_create,
+        e.modify_time,
+        timestamp(expect_create),
         "modify_time falls back to create_time, never to a fresh now()",
     );
 }

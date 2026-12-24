@@ -7,6 +7,7 @@
 //! CLI (`datum conflicts`) is covered in `conflicts_cmd.rs`.
 
 use crate::common;
+use datum_parse::time::chrono_compat::timestamp;
 
 use std::collections::HashMap;
 
@@ -15,7 +16,7 @@ use datum_cli::output::{render_pending_integrity_warning, render_snapshot, strip
 use datum_core::db::{NowFieldActive, NowSnapshot, TrackedField, NOW_SCHEMA_ID};
 use datum_core::integrity::{IntegrityKind, ListFilter, Resolution};
 use datum_core::test_util::fresh_db;
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
 use serde_json::Value as JsonValue;
 
 fn tracked(field: &str) -> TrackedField {
@@ -164,7 +165,7 @@ fn auto_resolver_closes_older_open_after_delay() {
     assert_eq!(pending.len(), 1, "pre-resolve: one pending conflict");
 
     // min_age_secs = 0 — conflict is eligible immediately.
-    let applied = db.auto_resolve_integrity(utc_now(), 0).unwrap();
+    let applied = db.auto_resolve_integrity(now_timestamp(), 0).unwrap();
     assert_eq!(applied.len(), 1, "auto-resolver applied once");
     assert_eq!(applied[0].kind, IntegrityKind::DoubleOpen);
 
@@ -248,7 +249,7 @@ fn auto_resolver_skips_if_kept_both() {
 
     // Auto-resolver runs — should find nothing eligible (resolution is
     // no longer NULL).
-    let applied = db.auto_resolve_integrity(utc_now(), 0).unwrap();
+    let applied = db.auto_resolve_integrity(now_timestamp(), 0).unwrap();
     assert!(applied.is_empty(), "resolved conflict must not be reopened");
 
     // And the older entry should STILL be ongoing (no end_time was
@@ -281,11 +282,11 @@ fn now_view_shows_overlap_warning() {
     let state = entry.state.clone().unwrap_or(JsonValue::Null);
     let snap = NowSnapshot {
         schema: NOW_SCHEMA_ID,
-        now: utc_now(),
+        now: now_timestamp(),
         active: vec![NowFieldActive {
             field: "workout".to_string(),
             state,
-            since,
+            since: since.map(timestamp),
             verb: entry.verb.to_string(),
             color: None,
             entry,

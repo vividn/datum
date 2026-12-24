@@ -198,7 +198,7 @@ fn around_blocks(db: &Db, found: &[Entry], notes: &[&str]) -> Result<String> {
     let mut blocks = Vec::new();
     for ((e, drawn), note) in found.iter().zip(field_and_state(db, found)).zip(notes) {
         let (mut before, after) = match e.at.as_ref() {
-            Some(at) => db.entries_around(at.utc())?,
+            Some(at) => db.entries_around(at.timestamp())?,
             None => Default::default(),
         };
         before.reverse();
@@ -245,7 +245,7 @@ pub(super) fn fix_declared(db: &Db, entries: &[Entry]) -> Result<FixReport> {
         &off,
         |(e, ..)| {
             // `off_declared` found it under a zone, so one is held there.
-            let held = e.at.as_ref().and_then(|t| declared.at(t.utc()));
+            let held = e.at.as_ref().and_then(|t| declared.at(t.timestamp()));
             let zone = held.context("the `timezone` field holds no zone at its instant")?;
             let hid = e.hid.to_string();
             let filter = RetimeFilter {
@@ -323,7 +323,7 @@ fn off_declared(db: &Db, entries: &[Entry]) -> Result<Vec<(Entry, String, String
         {
             continue;
         }
-        let (Some(declared), Some(own)) = (declared_zones.at(t.utc()), t.timezone()) else {
+        let (Some(declared), Some(own)) = (declared_zones.at(t.timestamp()), t.timezone()) else {
             continue;
         };
         if !timezone_field::same_zone(own, declared) {
@@ -386,7 +386,7 @@ fn off_zone(db: &Db, near: Option<&BTreeSet<String>>) -> Result<Vec<(Entry, Stri
     let declared = db.declared_zones()?;
     let mut found: Vec<(Entry, String, String)> = (db.entries_at_rowids(&ids)?.into_iter())
         .zip(off.into_values())
-        .filter(|(e, _)| (e.at.as_ref()).is_none_or(|t| declared.at(t.utc()).is_none()))
+        .filter(|(e, _)| (e.at.as_ref()).is_none_or(|t| declared.at(t.timestamp()).is_none()))
         .map(|(e, (own, around))| {
             (
                 e,

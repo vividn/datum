@@ -8,7 +8,7 @@ use crate::common::run_cli;
 use datum_core::db::Db;
 use datum_core::entry::SHORT_HID_LEN;
 use datum_core::test_util::fresh_db;
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
 
 /// The shortest start of `hid` of three or four characters that a log keeps
 /// as a field's name, if one is. A word read as a number or a literal is not
@@ -141,7 +141,7 @@ fn strict_board(ids: &[&str]) -> Db {
 #[test]
 fn a_write_where_creation_is_off_takes_the_one_field_it_starts() {
     let db = strict_board(&["k7f2a9b1", "a1b2c3d4", "a1b9c3d4"]);
-    let state = |db: &Db| db.state_at("issue__k7f2a9b1", utc_now()).unwrap();
+    let state = |db: &Db| db.state_at("issue__k7f2a9b1", now_timestamp()).unwrap();
     run_cli(&["switch", "issue__k7f", "done"], &db).unwrap();
     assert_eq!(state(&db), Some(serde_json::json!("done")));
     assert!(!db.field_exists("issue__k7f").unwrap());

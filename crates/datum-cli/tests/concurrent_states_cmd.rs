@@ -10,6 +10,7 @@
 //!   * last-state mismatch assertion handles array values order-insensitively
 
 use crate::common;
+use datum_core::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::integrity::{IntegrityKind, ListFilter};
@@ -168,7 +169,7 @@ fn array_state_is_queryable_over_timeline() {
     let entries = datum_core::test_util::logged_entries(&db, "project");
     let ts = entries[0].at.as_ref().unwrap().utc();
     assert_eq!(
-        db.get_active_state("project", ts).unwrap(),
+        db.get_active_state("project", timestamp(ts)).unwrap(),
         json!(["datum", "household"]),
         "array value flows through state compilation unchanged",
     );

@@ -34,6 +34,7 @@
 //! command-dispatch layer.
 
 use crate::common;
+use datum_parse::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::action::Action;
@@ -63,7 +64,7 @@ fn switch_creates_entry_with_state() {
         "bare switch (no duration, no --moment) does not derive time_end",
     );
     assert_eq!(
-        db.get_active_state("field", ts).unwrap(),
+        db.get_active_state("field", timestamp(ts)).unwrap(),
         json!("newState"),
         "state at time_start is the switched-to value",
     );
@@ -94,13 +95,14 @@ fn switch_prior_state_queryable_via_compilation() {
     let just_before_inside = inside_ts - chrono::Duration::seconds(1);
 
     assert_eq!(
-        db.get_active_state("environment", just_before_inside)
+        db.get_active_state("environment", timestamp(just_before_inside))
             .unwrap(),
         json!("outside"),
         "prior switch value governs strictly before the new switch",
     );
     assert_eq!(
-        db.get_active_state("environment", inside_ts).unwrap(),
+        db.get_active_state("environment", timestamp(inside_ts))
+            .unwrap(),
         json!("inside"),
         "new switch value takes over at its time_start",
     );
@@ -210,7 +212,7 @@ fn switch_state_null_is_ignored() {
 
     let vacuum_ts = vacuum.at.as_ref().unwrap().utc();
     assert_eq!(
-        db.get_active_state("vacuum", vacuum_ts).unwrap(),
+        db.get_active_state("vacuum", timestamp(vacuum_ts)).unwrap(),
         json!("IGNORED")
     );
 }
@@ -237,7 +239,7 @@ fn switch_without_state_promotes_to_true() {
     );
     let ts = entry.at.as_ref().unwrap().utc();
     assert_eq!(
-        db.get_active_state("eat", ts).unwrap(),
+        db.get_active_state("eat", timestamp(ts)).unwrap(),
         json!(true),
         "promoted state is observable at its time",
     );
@@ -270,14 +272,17 @@ fn switch_dur_creates_block_ending_at_occur() {
     // Midway through the block, state is "household".
     let mid = ts + chrono::Duration::minutes(5);
     assert_eq!(
-        db.get_active_state("project", mid).unwrap(),
+        db.get_active_state("project", timestamp(mid)).unwrap(),
         json!("household")
     );
     // At time_end the block hands the field back (da-611d, da-u5l1o):
     // nothing preceded it, so the field holds no state. Switching TO a
     // state past the block takes a BlockSwitch (state + dur +
     // following_state).
-    assert_eq!(db.get_active_state("project", te).unwrap(), json!(null));
+    assert_eq!(
+        db.get_active_state("project", timestamp(te)).unwrap(),
+        json!(null)
+    );
 }
 
 /// TS #9: "records a hole of time in the state when given a negative duration".
@@ -1061,7 +1066,10 @@ fn switch_off_is_false_and_the_literal_is_quoted_or_str_marked() {
             .unwrap();
         assert_eq!(off.state, Some(json!(false)), "{words:?}");
         let now = utc_now();
-        assert_eq!(db.get_active_state("light", now).unwrap(), json!(false));
+        assert_eq!(
+            db.get_active_state("light", timestamp(now)).unwrap(),
+            json!(false)
+        );
     }
     for literal in [r#""off""#, "str://off"] {
         let db = fresh_db();

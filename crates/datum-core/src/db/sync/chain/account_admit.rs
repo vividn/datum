@@ -33,7 +33,7 @@ use super::{
 };
 use crate::db::Db;
 use crate::error::{DatumError, Result};
-use crate::time::system_now;
+use crate::time::{system_timestamp, TimestampExt};
 
 /// Said when a copy whose own account admission the chain refuses is asked
 /// to write (da_6t1l0ltg): its passkey's key was removed as an admin.
@@ -138,7 +138,7 @@ impl Db {
         let mut record = json!({
             "type": "admit", "chain": chain.id, "endpoint": me,
             "label": label.as_deref().unwrap_or("signed in by passkey"),
-            "via": ACCOUNT, "created": system_now().to_rfc3339(),
+            "via": ACCOUNT, "created": system_timestamp().to_rfc3339(),
         });
         record["sig"] = sign_ed25519(&record, sign).into();
         match self.sync_chain_write(record, true) {

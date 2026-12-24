@@ -84,7 +84,7 @@ fn show_notes(field: &str, db: &Db) -> Result<()> {
             .state
             .as_ref()
             .map_or("(no text)".to_string(), render_state_for_flag);
-        let stamp = e.create_time.format("%Y-%m-%d %H:%M");
+        let stamp = e.create_time.strftime("%Y-%m-%d %H:%M");
         println!("{stamp}  {text}");
     }
     Ok(())

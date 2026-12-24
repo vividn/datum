@@ -7,8 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Duration, Utc};
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -16,7 +16,7 @@ use crate::db::sync::chain::Chain;
 use crate::db::sync::{digest, endpoint, hex, unhex};
 use crate::db::{Db, WriteBatch};
 use crate::error::{DatumError, Result};
-use crate::time::system_now;
+use crate::time::{parse_rfc3339, system_timestamp, TimestampExt};
 
 const DOMAIN: &str = "datum presence v1";
 const KEY: &str = "sync_presence";
@@ -37,13 +37,13 @@ fn live(chain: &Chain, by: &str) -> bool {
 }
 
 /// `line`'s signer and time, if it is a word `by` signed for `chain`.
-fn read(chain: &str, line: &str) -> Option<(String, DateTime<Utc>)> {
+fn read(chain: &str, line: &str) -> Option<(String, Timestamp)> {
     let v: Value = serde_json::from_str(line).ok()?;
     let (by, at) = (v["presence"].as_str()?, v["at"].as_str()?);
     let key = VerifyingKey::from_bytes(&unhex::<32>(by)?).ok()?;
     let sig = Signature::from_bytes(&unhex::<64>(v["sig"].as_str()?)?);
     key.verify_strict(&signed(chain, by, at), &sig).ok()?;
-    Some((by.to_owned(), DateTime::parse_from_rfc3339(at).ok()?.into()))
+    Some((by.to_owned(), parse_rfc3339(at).ok()?))
 }
 
 /// The words this copy holds, by their member.
@@ -68,7 +68,7 @@ impl Db {
             return Ok(Vec::new());
         }
         let ep = endpoint(&self.conn)?;
-        let at = system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let at = system_timestamp().to_rfc3339_secs();
         let sig = ep.key.sign(&signed(&chain.id, &ep.id, &at));
         let mine = json!({"presence": ep.id, "at": at, "sig": hex(&sig.to_bytes())});
         let held = held(&self.conn)?;
@@ -88,7 +88,7 @@ impl Db {
     pub fn sync_keep_presence(&self, lines: &str) -> Result<()> {
         let lines: Vec<String> = serde_json::from_str(lines)
             .map_err(|e| DatumError::Other(format!("not a list of lines: {e}")))?;
-        let ahead = system_now() + Duration::minutes(5);
+        let ahead = system_timestamp() + SignedDuration::from_mins(5);
         let mine = endpoint(&self.conn)?.id;
         self.compute_then_write(|view| {
             let chain = Chain::load(view.conn())?;
@@ -135,7 +135,7 @@ impl Db {
             .into_iter()
             .filter(|(by, _)| live(chain, by))
             .filter_map(|(_, l)| read(&chain.id, &l))
-            .map(|(by, at)| (by, at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)))
+            .map(|(by, at)| (by, at.to_rfc3339_secs()))
             .collect())
     }
 }

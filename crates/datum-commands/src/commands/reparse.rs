@@ -49,7 +49,8 @@ use datum_core::{
 };
 use datum_parse::alias::expand_into_sides;
 use datum_parse::input::TimeArgs;
-use datum_parse::time::utc_now;
+use datum_parse::time::chrono_compat::utc;
+use datum_parse::time::{now_timestamp, TimestampExt};
 use datum_parse::{parse_argv, ParseError};
 use serde_json::Value as JsonValue;
 
@@ -158,7 +159,7 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
             Some(at) => at,
             None => (rows.iter().find_map(|r| r.at.clone()))
                 .or_else(|| entry.at.clone())
-                .or_else(|| DatumTime::now().at_utc(entry.create_time).ok()),
+                .or_else(|| DatumTime::now().at_utc(utc(entry.create_time)).ok()),
         };
         row.field = shape.field;
         row.state = shape.state;
@@ -248,7 +249,7 @@ fn replay_side(
             (Some(_), None, Some(DurSpan::Of(d))) => t.at_utc(t.plus(-*d))?,
             _ => t.clone(),
         },
-        None => DatumTime::now().at_utc(entry.create_time)?,
+        None => DatumTime::now().at_utc(utc(entry.create_time))?,
     };
     // da-1ppce: a wall time a fall-back night repeats was answered when it
     // was logged, and the line does not say which: each key takes the
@@ -287,7 +288,7 @@ fn replay_side(
     } else if log_args.time.places() {
         Some(Some(build_time_from_flags(
             &log_args.time,
-            entry.create_time,
+            utc(entry.create_time),
         )?))
     } else {
         // An untimed record or remark takes no time from its line.
@@ -338,7 +339,7 @@ fn replay_side(
                     later,
                     ..log_args.time.clone()
                 };
-                build_time_from_flags(&time, entry.create_time)
+                build_time_from_flags(&time, utc(entry.create_time))
             };
             let second = read(true)?;
             if Some(second.utc()) == held {
@@ -349,7 +350,7 @@ fn replay_side(
         };
         let end = entry.at.as_ref().map(|t| t.utc());
         dur = Some(Dur::of(
-            at(e, end)?.since(&at(s, entry.computed_start_utc())?),
+            at(e, end)?.since(&at(s, entry.computed_start_utc().map(utc))?),
         ));
     }
     if matches!(action, Action::Occur) && dur.is_none() {
@@ -538,7 +539,7 @@ fn apply_fix(entry: &Entry, shape: &ReparsedShape, db: &Db) -> Result<()> {
     updated.following_state = shape.following_state.clone();
     updated.data = shape.data.clone();
     updated.parser_version = CURRENT_PARSER_VERSION;
-    updated.modify_time = utc_now();
+    updated.modify_time = now_timestamp();
     updated.content_hash = updated.expected_content_hash();
     updated
         .extra_metadata

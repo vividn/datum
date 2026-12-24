@@ -69,8 +69,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, TimeZone, Utc};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use jiff::Timestamp;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Map, Value};
@@ -86,7 +86,8 @@ use crate::field_spec::FieldSpec;
 use crate::history::{self, ChangeKind};
 use crate::ids::{Hid, Slug};
 use crate::migrations::{peek_schema_version, CURRENT_SCHEMA_VERSION};
-use crate::time::{system_now, utc_now};
+use crate::time::{chrono_compat::utc, rfc3339};
+use crate::time::{now_timestamp, parse_millis, system_timestamp, TimestampExt};
 
 pub mod account;
 mod admitting;
@@ -506,13 +507,12 @@ fn own_head(conn: &Connection) -> Result<(String, i64)> {
 const HLC_COUNTER_MAX: u32 = 9999;
 
 fn format_hlc(ms: i64, counter: u32) -> String {
-    let wall = Utc.timestamp_millis_opt(ms).single().unwrap_or_default();
-    format!("{}/{counter:04}", wall.format("%Y-%m-%dT%H:%M:%S%.3fZ"))
+    format!("{}/{counter:04}", rfc3339::millis_text(ms))
 }
 
 fn parse_hlc(s: &str) -> Option<(i64, u32)> {
     let (wall, counter) = s.split_once('/')?;
-    let ms = DateTime::parse_from_rfc3339(wall).ok()?.timestamp_millis();
+    let ms = parse_millis(wall).ok()?;
     let counter = counter.parse().ok()?;
     // Only the canonical spelling orders correctly as a string.
     (format_hlc(ms, counter) == s).then_some((ms, counter))
@@ -549,7 +549,7 @@ thread_local! {
 
 /// This copy's wall clock, in ms.
 fn now_ms() -> i64 {
-    let now = system_now().timestamp_millis();
+    let now = system_timestamp().timestamp_millis();
     #[cfg(test)]
     let now = now + SKEW.with(std::cell::Cell::get);
     now
@@ -1905,7 +1905,7 @@ pub(super) fn differences(a: &Entry, b: &Entry) -> Vec<String> {
 /// Where `e` stands among rows claiming one identity, the first keeping it
 /// ([`write_merged`]): a row a restore brought in after any that is not,
 /// then by creation, then by hid.
-pub(super) fn rank(conn: &Connection, e: &Entry) -> Result<(bool, DateTime<Utc>, String)> {
+pub(super) fn rank(conn: &Connection, e: &Entry) -> Result<(bool, Timestamp, String)> {
     Ok((restored(conn, &e.hid)?, e.create_time, e.hid.0.clone()))
 }
 
@@ -2355,7 +2355,7 @@ fn keep_what_was_here(conn: &Connection, chain: &Chain, w: &chain::Wipe) -> Resu
         let mut out = std::io::BufWriter::new(&file);
         let header = json!({
             "type": "daydumb_backup", "schema_version": CURRENT_SCHEMA_VERSION,
-            "backup_time": system_now().to_rfc3339(), "source_db": path, "entry_count": count,
+            "backup_time": system_timestamp().to_rfc3339(), "source_db": path, "entry_count": count,
         });
         writeln!(out, "{header}").map_err(io)?;
         let mut stmt = conn.prepare(&format!("SELECT * {live} ORDER BY slug"))?;
@@ -2979,8 +2979,8 @@ impl Db {
                         };
                         match gone {
                             true => {
-                                let at = pre.deleted_at.unwrap_or_else(utc_now);
-                                set.insert("deleted_at".into(), json!(at));
+                                let at = pre.deleted_at.unwrap_or_else(now_timestamp);
+                                set.insert("deleted_at".into(), json!(utc(at)));
                             }
                             false => unset.push(json!("deleted_at")),
                         }
@@ -3004,7 +3004,7 @@ impl Db {
             let mut r = Some(shown);
             fold_into(&mut r, &picked);
             let mut post = entry_from(r.unwrap_or_default())?;
-            post.modify_time = utc_now();
+            post.modify_time = now_timestamp();
             history::record(tx, &pre, ChangeKind::UserEdit)?;
             apply_entry_state(tx, &post)?;
             let post = fetch_by_hid(tx, hid)?.unwrap_or(post);
@@ -3440,7 +3440,7 @@ impl Db {
             filters.iter().map(|f| &f.fields).collect::<Vec<_>>(),
             filters
                 .iter()
-                .map(|f| (f.to_json(), f.window.map(window_from)))
+                .map(|f| (f.to_json(), f.window.map(|w| window_from(w).to_rfc3339())))
                 .collect::<Vec<_>>(),
         ])
         .to_string();

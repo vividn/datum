@@ -12,6 +12,7 @@ use crate::db::{
 };
 use crate::error::{DatumError, Result};
 use crate::kit::{CommandEntry, IndexEntry, ViewEntry};
+use crate::time::TimestampExt;
 
 /// Rewrite the stored `CREATE TABLE` SQL for `table_name`, swapping the
 /// `raw_input` column definition. Matches the trailing comma so the

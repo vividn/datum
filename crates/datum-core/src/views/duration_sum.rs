@@ -5,7 +5,6 @@
 //! down when the caller supplies an array key whose first element is a
 //! field name.
 
-use chrono::{DateTime, Utc};
 use rusqlite::params_from_iter;
 use serde_json::{json, Value as JsonValue};
 
@@ -15,6 +14,7 @@ use super::{
 };
 use crate::db::Db;
 use crate::error::{DatumError, Result};
+use crate::time::{ymd, DatumTime};
 
 pub struct DurationSumView;
 
@@ -54,14 +54,11 @@ impl View for DurationSumView {
         )?;
         for r in mapped {
             let (slug, field, start_iso, start_offset, dur_iso) = r.map_err(DatumError::Db)?;
-            let start: DateTime<Utc> = start_iso.parse().map_err(|e: chrono::ParseError| {
-                DatumError::Other(format!("bad at in entries row: {e}"))
-            })?;
             let Some(secs) = crate::entry::compat_dur_secs(&dur_iso) else {
                 continue;
             };
             let dur_ms = secs.saturating_mul(1000);
-            let local_date = local_date_for(&start, start_offset.unwrap_or(0));
+            let local_date = local_date_for(&start_iso, start_offset.unwrap_or(0))?;
             rows.push(ViewRow {
                 key: json!([field, local_date]),
                 value: json!(dur_ms),
@@ -79,12 +76,18 @@ impl View for DurationSumView {
     }
 }
 
-/// The `YYYY-MM-DD` day `utc` falls on at `offset_minutes` east of UTC —
+/// The `YYYY-MM-DD` day a stored `at` falls on at `offset_minutes` east of UTC —
 /// also what a kit view's `local_day()` answers (`db/view.rs`).
-pub(crate) fn local_date_for(utc: &DateTime<Utc>, offset_minutes: i32) -> String {
-    let offset = chrono::FixedOffset::east_opt(offset_minutes * 60)
-        .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
-    utc.with_timezone(&offset).format("%Y-%m-%d").to_string()
+pub(crate) fn local_date_for(at: &str, offset_minutes: i32) -> Result<String> {
+    stored_at(at, offset_minutes).map(|t| ymd(t.civil().date()))
+}
+
+/// A stored `at`, its zone unread.
+pub(super) fn stored_at(at: &str, offset_minutes: i32) -> Result<DatumTime> {
+    match at.parse() {
+        Ok(utc) => Ok(DatumTime::from_stored(utc, offset_minutes, None)),
+        Err(e) => Err(DatumError::Other(format!("bad at in entries row: {e}"))),
+    }
 }
 
 fn reduce_sum(rows: Vec<ViewRow>, params: &ViewParams) -> Vec<ViewRow> {
@@ -116,32 +119,32 @@ mod tests {
     use super::*;
     use crate::test_util::{entry_builder, fresh_db};
     use crate::views::{builtins, ViewParams};
-    use chrono::{Duration, TimeZone};
+    use jiff::{SignedDuration, Timestamp};
 
     #[test]
     fn duration_sum_view_reduces_by_field_and_day() {
         let db = fresh_db();
 
-        let morning = Utc.with_ymd_and_hms(2026, 4, 20, 9, 0, 0).unwrap();
-        let afternoon = Utc.with_ymd_and_hms(2026, 4, 20, 14, 0, 0).unwrap();
-        let next_day = Utc.with_ymd_and_hms(2026, 4, 21, 9, 0, 0).unwrap();
+        let morning = "2026-04-20T09:00:00Z".parse::<Timestamp>().unwrap();
+        let afternoon = "2026-04-20T14:00:00Z".parse::<Timestamp>().unwrap();
+        let next_day = "2026-04-21T09:00:00Z".parse::<Timestamp>().unwrap();
 
         entry_builder("workout")
             .time_start_utc(morning)
-            .time_end_utc(morning + Duration::minutes(30))
+            .time_end_utc(morning + SignedDuration::from_mins(30))
             .insert(&db);
         entry_builder("workout")
             .time_start_utc(afternoon)
-            .time_end_utc(afternoon + Duration::minutes(45))
+            .time_end_utc(afternoon + SignedDuration::from_mins(45))
             .insert(&db);
         entry_builder("workout")
             .time_start_utc(next_day)
-            .time_end_utc(next_day + Duration::minutes(60))
+            .time_end_utc(next_day + SignedDuration::from_mins(60))
             .insert(&db);
 
         entry_builder("reading")
             .time_start_utc(morning)
-            .time_end_utc(morning + Duration::minutes(20))
+            .time_end_utc(morning + SignedDuration::from_mins(20))
             .insert(&db);
 
         // Entry without dur: skipped by SQL.
@@ -203,14 +206,14 @@ mod tests {
     #[test]
     fn duration_sum_pushes_field_filter() {
         let db = fresh_db();
-        let t0 = Utc.with_ymd_and_hms(2026, 4, 20, 9, 0, 0).unwrap();
+        let t0 = "2026-04-20T09:00:00Z".parse::<Timestamp>().unwrap();
         entry_builder("workout")
             .time_start_utc(t0)
-            .time_end_utc(t0 + Duration::minutes(30))
+            .time_end_utc(t0 + SignedDuration::from_mins(30))
             .insert(&db);
         entry_builder("reading")
             .time_start_utc(t0)
-            .time_end_utc(t0 + Duration::minutes(20))
+            .time_end_utc(t0 + SignedDuration::from_mins(20))
             .insert(&db);
 
         let params = ViewParams {

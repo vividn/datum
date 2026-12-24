@@ -34,6 +34,7 @@ use datum_layout::dayview_svg::{
 };
 use datum_parse::cli::DayviewOrientation;
 use datum_parse::time::chrono_compat::{civil, read_as_utc, timestamp, utc};
+use datum_parse::time::TimestampExt;
 use datum_parse::time::{add_days, parse_date, ymd, DateArg, TimeCtx};
 use jiff::civil::{Date, DateTime};
 use jiff::SignedDuration;
@@ -127,7 +128,7 @@ fn dayview_periodic_refresh(
 /// da-y6qj) while it has none. The zone the days below are cut in, so
 /// today is the day the now-line is on.
 fn today(db: &Db, now: &DatumTime) -> Result<Date> {
-    let zones = db.zone_timeline(Zone::host(), Some(now.utc()))?;
+    let zones = db.zone_timeline(Zone::host(), Some(now.timestamp()))?;
     Ok(zones
         .zone_at(now.timestamp())
         .local_naive(now.timestamp())
@@ -316,7 +317,8 @@ fn draw_days(db: &Db, days: Vec<(u32, DayviewArgs)>) -> Result<Vec<(u32, String,
         let since = midnight(day(run[run.len() - 1]))? - Duration::days(3);
         let until = midnight(day(run[0]))? + Duration::days(3);
         let findings = std::rc::Rc::new(
-            datum_core::integrity::findings_between(db.conn(), since, until).unwrap_or_default(),
+            datum_core::integrity::findings_between(db.conn(), timestamp(since), timestamp(until))
+                .unwrap_or_default(),
         );
         read.extend(run.iter().map(|&back| (back, findings.clone())));
     }
@@ -393,7 +395,8 @@ fn layout_of(
     let midnight = |d: Date| read_as_utc(d.into());
     let since = midnight(day_dates[0]) - Duration::days(3);
     let until = midnight(end_date) + Duration::days(3);
-    let zones = db.zone_timeline_between(Zone::host(), Some(since), Some(until))?;
+    let zones =
+        db.zone_timeline_between(Zone::host(), Some(timestamp(since)), Some(timestamp(until)))?;
     // What `check integrity` finds in the window, bucketed below by the day
     // each flagged entry happened on (da-0lful). Empty result is fine; just
     // no error marks, and none around a sample (da-jc8ic).
@@ -401,7 +404,8 @@ fn layout_of(
         (Some(_), _) => Vec::new(),
         (None, Some(read)) => read.to_vec(),
         (None, None) => {
-            datum_core::integrity::findings_between(db.conn(), since, until).unwrap_or_default()
+            datum_core::integrity::findings_between(db.conn(), timestamp(since), timestamp(until))
+                .unwrap_or_default()
         }
     };
     let (sample, sample_day) = match args.sample.as_deref() {
@@ -863,7 +867,12 @@ fn build_day_fields(
         entries_for_field.sort_by_key(at_ms);
         let fallback_end_ms = day_end_ms.min(now_ms);
         let window = (fetch_start, day_end_utc + buffer);
-        let rows = FieldStateRows::load_between(db.conn(), &field, window.0, window.1)?;
+        let rows = FieldStateRows::load_between(
+            db.conn(),
+            &field,
+            timestamp(window.0),
+            timestamp(window.1),
+        )?;
         let regions = switch_regions(&rows, window, fallback_end_ms);
         let (mut blocks, mut points) = render_field_visuals(
             &entries_for_field,

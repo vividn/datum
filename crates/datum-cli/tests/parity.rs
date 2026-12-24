@@ -28,7 +28,7 @@ use chrono::{DateTime, Utc};
 use datum_core::db::Db;
 use datum_core::entry::Verb;
 use datum_core::test_util::entry_builder;
-use datum_parse::time::chrono_compat::read_as_utc;
+use datum_parse::time::chrono_compat::{read_as_utc, timestamp};
 use datum_parse::time::clock::{install, uninstall, MockClock};
 use datum_parse::time::{
     count_stacked_flag, parse_date, parse_time, DatumTime, Direction, TimeCtx,
@@ -425,31 +425,31 @@ fn populate_dayview_fixture_db(dir: &Path) -> PathBuf {
     entry_builder("coffee")
         .verb(Verb::Point)
         .state(serde_json::json!(1))
-        .time_start_utc(at(8, 0))
+        .time_start_utc(timestamp(at(8, 0)))
         .insert(&db);
 
     // workout block 09:00 → 10:00 UTC, switch verb with implicit-true state.
     entry_builder("workout")
         .verb(Verb::Switch)
         .state(serde_json::json!(true))
-        .time_start_utc(at(9, 0))
-        .time_end_utc(at(10, 0))
+        .time_start_utc(timestamp(at(9, 0)))
+        .time_end_utc(timestamp(at(10, 0)))
         .insert(&db);
 
     // project state "meeting" 10:00 → 12:00 UTC — exercises md5(state).
     entry_builder("project")
         .verb(Verb::Switch)
         .state(serde_json::json!("meeting"))
-        .time_start_utc(at(10, 0))
-        .time_end_utc(at(12, 0))
+        .time_start_utc(timestamp(at(10, 0)))
+        .time_end_utc(timestamp(at(12, 0)))
         .insert(&db);
 
     // project state "emails" 14:00 → 16:00 UTC — second block, different state.
     entry_builder("project")
         .verb(Verb::Switch)
         .state(serde_json::json!("emails"))
-        .time_start_utc(at(14, 0))
-        .time_end_utc(at(16, 0))
+        .time_start_utc(timestamp(at(14, 0)))
+        .time_end_utc(timestamp(at(16, 0)))
         .insert(&db);
 
     drop(db); // flush WAL / close cleanly before subprocess opens the file

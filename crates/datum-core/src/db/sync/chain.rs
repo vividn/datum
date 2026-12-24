@@ -173,7 +173,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::DateTime;
 use data_encoding::BASE64URL_NOPAD;
 use ed25519_dalek::{Signer, SigningKey};
 use rusqlite::{params, Connection};
@@ -186,7 +185,7 @@ use super::{
 };
 use crate::db::Db;
 use crate::error::{DatumError, Refusal, Result};
-use crate::time::system_now;
+use crate::time::{parse_millis, system_timestamp, TimestampExt};
 
 mod account_admit;
 mod account_door;
@@ -1017,7 +1016,7 @@ pub struct Grant {
 /// Whether `expires`, RFC 3339, is before the wall time of `hlc`.
 fn expired(hlc: &str, expires: &str) -> bool {
     let wall = parse_hlc(hlc).map(|(ms, _)| ms).unwrap_or(i64::MAX);
-    let at = DateTime::parse_from_rfc3339(expires).map(|t| t.timestamp_millis());
+    let at = parse_millis(expires);
     wall > at.unwrap_or(i64::MIN)
 }
 
@@ -1099,7 +1098,7 @@ impl Chain {
     /// expires (da-n0uj1.7).
     pub fn open_invite(&self, id: &str, secret: &str) -> Option<(Role, bool, &str)> {
         let i = self.invites.get(id).filter(|i| !i.used)?;
-        let now = system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let now = system_timestamp().to_rfc3339_secs();
         (i.expires.as_str() > now.as_str() && i.secret_hash == secret_hash(secret)).then_some((
             i.role,
             i.filter.is_some(),
@@ -2128,7 +2127,7 @@ impl Db {
             "endpoint": me, "client": self.sync_client_id()?,
             "label": label.map_or_else(|| assembled(user, host, db.as_deref()), String::from),
             "auto": label.is_none(), "kind": kind, "user": user, "host": host, "db": db,
-            "created": system_now().to_rfc3339(), "vault": self.vault_described()?,
+            "created": system_timestamp().to_rfc3339(), "vault": self.vault_described()?,
         });
         if let Some(secret) = device_secret() {
             let (key, sig) = bind_device(&secret, &chain, &me);
@@ -2175,14 +2174,14 @@ impl Db {
             let why = "invite already used".into();
             return Err(DatumError::Refused(Refusal::InviteUsed, why));
         }
-        if invite.expires <= system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true) {
+        if invite.expires <= system_timestamp().to_rfc3339_secs() {
             let why = format!("invite expired ({})", invite.expires);
             return Err(DatumError::Refused(Refusal::InviteExpired, why));
         }
         reader_holds(invite.role, label, holds)?;
         let record = json!({
             "type": "admit", "chain": chain.id, "endpoint": endpoint, "label": label,
-            "via": id, "secret": secret, "created": system_now().to_rfc3339(),
+            "via": id, "secret": secret, "created": system_timestamp().to_rfc3339(),
         });
         self.sync_chain_write(record, false)
     }
@@ -2229,7 +2228,7 @@ impl Db {
         if mine.left.is_none() {
             let record = json!({
                 "type": "leave", "chain": chain.id, "endpoint": me,
-                "created": system_now().to_rfc3339(),
+                "created": system_timestamp().to_rfc3339(),
             });
             self.sync_chain_write(record, true)?;
         }
@@ -2358,7 +2357,7 @@ impl Db {
         }
         let record = json!({
             "type": "erased", "chain": self.sync_chain()?.id, "endpoint": peer,
-            "created": system_now().to_rfc3339(),
+            "created": system_timestamp().to_rfc3339(),
         });
         self.sync_chain_write(record, true)
     }

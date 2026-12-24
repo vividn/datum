@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value as JsonValue};
 use crate::doc_ref::{data_refs, state_refs};
 use crate::entry::Entry;
 use crate::error::Result;
-use crate::time::utc_now;
+use crate::time::{now_timestamp, TimestampExt};
 
 use super::types::LIVE_SQL;
 use super::{is_meta_field, Db};
@@ -60,7 +60,7 @@ impl Db {
         if !comments.is_empty() {
             record.insert("comment".into(), comments.into());
         }
-        match self.state_at(field, utc_now())? {
+        match self.state_at(field, now_timestamp())? {
             Some(state) if !state.is_null() => record.insert("state".into(), state),
             _ => record.remove("state"),
         };
@@ -153,11 +153,13 @@ fn key_before_sql() -> String {
 /// transaction that writes it.
 pub fn key_before(conn: &Connection, e: &Entry, key: &str) -> Result<Option<JsonValue>> {
     // Compared as text: `to_rfc3339` is how both columns are written (`try_insert`).
-    let at = e.at.as_ref().map_or(e.create_time, |t| t.utc());
+    let at =
+        e.at.as_ref()
+            .map_or_else(|| e.create_time.to_rfc3339(), |t| t.utc().to_rfc3339());
     let rows = rows(
         conn,
         &key_before_sql(),
-        params![e.field, e.hid, at.to_rfc3339(), e.slug.0, key],
+        params![e.field, e.hid, at, e.slug.0, key],
     )?;
     Ok(rows
         .into_iter()
@@ -283,19 +285,20 @@ fn replay(conn: &Connection, field: &str, key: &str) -> Result<Option<KeyDrift>>
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
-    use chrono::{Duration, TimeZone};
+    use jiff::{SignedDuration, Timestamp};
     use serde_json::json;
 
     use super::*;
     use crate::dur::Dur;
     use crate::entry::Verb;
+    use crate::time::chrono_compat::utc;
     use crate::time::DatumTime;
 
     /// An occur of `issue` `minutes` past an hour, holding `data`.
     fn log(db: &Db, minutes: i64, data: JsonValue) -> Entry {
-        let utc = Utc.with_ymd_and_hms(2026, 10, 26, 9, 0, 0).unwrap() + Duration::minutes(minutes);
-        let time = DatumTime::from_stored(utc, 0, Some("UTC"));
+        let t = "2026-10-26T09:00:00Z".parse::<Timestamp>().unwrap()
+            + SignedDuration::from_mins(minutes);
+        let time = DatumTime::from_stored(utc(t), 0, Some("UTC"));
         let e = Entry::new(
             "issue",
             Verb::Point,

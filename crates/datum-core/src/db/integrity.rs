@@ -2,10 +2,9 @@
 //! `crate::integrity`; this module is the `Db`-facing API that wraps those
 //! free functions for callers that already hold a [`Db`] handle.
 
-use chrono::Utc;
-
 use crate::error::{DatumError, Result};
-use crate::time::utc_now;
+use crate::time::now_timestamp;
+use jiff::Timestamp;
 
 use super::Db;
 
@@ -56,7 +55,7 @@ impl Db {
                     }
                     crate::integrity::Resolution::KeepBoth => {}
                 }
-                crate::integrity::mark_resolved(tx, &warning.id, resolution, utc_now())?;
+                crate::integrity::mark_resolved(tx, &warning.id, resolution, now_timestamp())?;
                 Ok(warning)
             },
         )?;
@@ -104,7 +103,7 @@ impl Db {
     /// warning becomes eligible.
     pub fn auto_resolve_integrity(
         &self,
-        now: chrono::DateTime<Utc>,
+        now: Timestamp,
         min_age_secs: i64,
     ) -> Result<Vec<crate::integrity::IntegrityWarning>> {
         // The eligible warnings are found before the lock (da-8i7f0).

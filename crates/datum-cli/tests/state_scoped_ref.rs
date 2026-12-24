@@ -5,6 +5,7 @@
 //! state-scoped form names the run.
 
 use crate::common;
+use datum_parse::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::db::Db;
@@ -66,7 +67,7 @@ fn a_parallel_state_holding_it_matches() {
     let (run, _) = run_then_lift(&db);
     let both = entry_builder("body")
         .state(json!(["run", "stretch"]))
-        .time_start_utc(utc_now() + chrono::Duration::days(1))
+        .time_start_utc(timestamp(utc_now() + chrono::Duration::days(1)))
         .insert(&db);
     // A day ahead, so `_+1`; `_` is still the run (da-xxmhn).
     assert_eq!(get(&db, "body:run:_+1").hid, both.hid);

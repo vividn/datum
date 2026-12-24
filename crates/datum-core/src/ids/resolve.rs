@@ -137,7 +137,7 @@ pub fn resolve_quickid(db: &Db, pattern: &str) -> Result<Vec<Entry>> {
             return Err(DatumError::NoLastDocsRef);
         };
         if pattern == LAST_WITH_PROTECTION_TOKEN
-            && !within_protection_window(reference.time, crate::time::system_now())
+            && !within_protection_window(reference.time, crate::time::system_timestamp())
         {
             return Err(DatumError::LastDocsTooOld {
                 minutes: PROTECTION_WINDOW_MINUTES,
@@ -536,11 +536,12 @@ mod tests {
     //! `start_time → at` class of breakage surfaces.
     use super::*;
     use crate::test_util::{entry_builder, fresh_db};
-    use crate::time::utc_now;
-    use chrono::{DateTime, TimeZone, Utc};
+    use crate::time::now_timestamp;
+    use jiff::{SignedDuration, Timestamp};
 
-    fn at(year: i32, month: u32, day: u32, hour: u32, min: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, hour, min, 0)
+    fn at(year: i32, month: u32, day: u32, hour: u32, min: u32) -> Timestamp {
+        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}:00Z")
+            .parse()
             .unwrap()
     }
 
@@ -1197,7 +1198,7 @@ mod tests {
         let entries: Vec<Entry> = (0..QUICK_ORDINAL_CAP as i64 + 2)
             .map(|i| {
                 entry_builder("tick")
-                    .time_start_utc(base + chrono::Duration::minutes(i))
+                    .time_start_utc(base + SignedDuration::from_mins(i))
                     .insert(&db)
             })
             .collect();
@@ -1228,7 +1229,7 @@ mod tests {
             .into_iter()
             .map(|h| {
                 entry_builder(field)
-                    .time_start_utc(utc_now() + chrono::Duration::hours(h))
+                    .time_start_utc(now_timestamp() + SignedDuration::from_hours(h))
                     .insert(db)
             })
             .collect()
@@ -1292,7 +1293,7 @@ mod tests {
         let coffee = around_now(&db, "coffee");
         // Another field's future entry, nearer now than coffee's.
         entry_builder("mood")
-            .time_start_utc(utc_now() + chrono::Duration::minutes(5))
+            .time_start_utc(now_timestamp() + SignedDuration::from_mins(5))
             .insert(&db);
         let one = resolve_quickid_single(&db, "coffee:_+1").unwrap();
         assert_eq!(one.hid, coffee[2].hid);
@@ -1304,7 +1305,7 @@ mod tests {
         let at = |h: i64, state: &str| {
             entry_builder("body")
                 .state(serde_json::json!(state))
-                .time_start_utc(utc_now() + chrono::Duration::hours(h))
+                .time_start_utc(now_timestamp() + SignedDuration::from_hours(h))
                 .insert(&db)
         };
         at(-1, "run");

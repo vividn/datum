@@ -13,6 +13,7 @@ use datum_commands::render::{
     colors::strip_ansi, format_info_line_at, format_state_group, format_table_with,
     table_columns_with, RenderContext, TableArgs, TimeMetricCol,
 };
+use datum_core::time::chrono_compat::timestamp;
 use datum_core::{
     entry::{Entry, Verb},
     ids::QuickRef,
@@ -244,7 +245,7 @@ fn tail_row_without_at_uses_create_time_with_grey_c_prefix() {
     let mut e = entry_no_time("person", Verb::Point, Some(json!({"name": "john"})));
     // Pin create_time deterministically to today so the relative-day
     // prefix is suppressed and the row starts with the bare 'c' marker.
-    e.create_time = Utc.with_ymd_and_hms(2026, 4, 22, 9, 15, 0).unwrap();
+    e.create_time = timestamp(Utc.with_ymd_and_hms(2026, 4, 22, 9, 15, 0).unwrap());
 
     let line = strip_ansi(&format_info_line_at(
         &e,

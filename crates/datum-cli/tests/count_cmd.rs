@@ -5,6 +5,7 @@
 //! so argument parsing is exercised alongside the query logic.
 
 use crate::common;
+use datum_parse::time::chrono_compat::timestamp;
 
 use chrono::Duration;
 use common::run_cli;
@@ -12,7 +13,7 @@ use datum_cli::args::CountArgs;
 use datum_commands::commands::count::{compute_count, CountResult};
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, fresh_db};
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, utc_now};
 use serde_json::json;
 
 #[test]
@@ -175,11 +176,11 @@ fn count_since_bounds_the_window() {
     let recent = utc_now() - Duration::minutes(5);
     entry_builder("coffee")
         .state(json!(1))
-        .time_start_utc(old)
+        .time_start_utc(timestamp(old))
         .insert(&db);
     entry_builder("coffee")
         .state(json!(2))
-        .time_start_utc(recent)
+        .time_start_utc(timestamp(recent))
         .insert(&db);
 
     let result = compute_count(
@@ -199,11 +200,11 @@ fn count_since_accepts_rfc3339_datetime() {
     let cutoff = utc_now() - Duration::days(1);
     entry_builder("coffee")
         .state(json!(1))
-        .time_start_utc(utc_now() - Duration::days(2))
+        .time_start_utc(timestamp(utc_now() - Duration::days(2)))
         .insert(&db);
     entry_builder("coffee")
         .state(json!(2))
-        .time_start_utc(utc_now())
+        .time_start_utc(now_timestamp())
         .insert(&db);
 
     let result = compute_count(
@@ -226,7 +227,7 @@ fn count_group_by_field_carries_each_latest_at() {
     for at in [newer, older] {
         entry_builder("coffee")
             .state(json!(1))
-            .time_start_utc(at)
+            .time_start_utc(timestamp(at))
             .insert(&db);
     }
     run_cli(&["record", "book", "dune"], &db).unwrap();

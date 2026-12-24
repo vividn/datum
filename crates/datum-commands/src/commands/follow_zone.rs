@@ -10,6 +10,7 @@ use datum_core::{
     timezone_field::{same_zone, state_zone, TIMEZONE_FIELD},
 };
 use datum_parse::input::TimeArgs;
+use datum_parse::time::chrono_compat::timestamp;
 use datum_parse::time::utc_now;
 use datum_parse::ParseError;
 use serde_json::Value as JsonValue;
@@ -95,8 +96,8 @@ fn declared_by(
     }
     let declared = db.declared_zones()?;
     let zone = declared
-        .reading_itself(|zone| Some(read(Some(zone))?.utc()))
-        .or_else(|| declared.at(read(None)?.utc()));
+        .reading_itself(|zone| Some(timestamp(read(Some(zone))?.utc())))
+        .or_else(|| declared.at(timestamp(read(None)?.utc())));
     Ok(zone.map(str::to_string))
 }
 
@@ -206,7 +207,7 @@ fn neighbours_by(
         if at.utc() >= now {
             return None;
         }
-        let (before, after) = db.zones_around(at.utc()).ok()?;
+        let (before, after) = db.zones_around(at.timestamp()).ok()?;
         Some((
             agreed_zone(&before, &after)?.clone(),
             at.timezone().map(str::to_string),
@@ -351,7 +352,7 @@ pub fn follow_zone(db: &Db) -> Result<()> {
     let now = utc_now();
     let (Some(device), Some(stored)) = (
         device_zone(),
-        db.declared_zones()?.at(now).map(str::to_string),
+        db.declared_zones()?.at(timestamp(now)).map(str::to_string),
     ) else {
         return Ok(());
     };

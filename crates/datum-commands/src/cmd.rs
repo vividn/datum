@@ -706,6 +706,7 @@ mod tests {
     use crate::commands::update_core::{update_from_args, UpdateStrategy};
     use datum_core::action::Action;
     use datum_core::entry::Verb;
+    use datum_core::time::now_timestamp;
     use datum_parse::time::utc_now;
     use serde_json::Value as JsonValue;
 
@@ -740,7 +741,7 @@ mod tests {
         // via `-k amount=2`. Auto-track depends on the verb, not the data.
         let args = LogArgs::with_field("coffee");
         log_entry(Action::Occur, args, &db).unwrap();
-        let tracked = db.get_tracked_fields(utc_now()).unwrap();
+        let tracked = db.get_tracked_fields(now_timestamp()).unwrap();
         assert!(tracked.iter().any(|f| f.field == "coffee" && !f.ignored));
     }
 
@@ -750,7 +751,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let args = LogArgs::with_field("work");
         log_entry(Action::Start, args, &db).unwrap();
-        let tracked = db.get_tracked_fields(utc_now()).unwrap();
+        let tracked = db.get_tracked_fields(now_timestamp()).unwrap();
         assert!(tracked.iter().any(|f| f.field == "work" && !f.ignored));
     }
 
@@ -839,7 +840,7 @@ mod tests {
         // returns None. da-m1l8: nothing has said to ignore it, so it is
         // TRACKED — the same answer `datum fields --json` has always given
         // it. `now` still draws no row for it: there is no state to draw.
-        let tracked = db.get_tracked_fields(utc_now()).unwrap();
+        let tracked = db.get_tracked_fields(now_timestamp()).unwrap();
         let journal = tracked.iter().find(|f| f.field == "journal");
         assert!(journal.is_some(), "field should be present after any write");
         assert!(
@@ -878,7 +879,7 @@ mod tests {
 
         // da_d2hmrs7h: track wrote a spec for the colors and no row. The
         // derived projection sees mood as tracked.
-        let tracked = db.get_tracked_fields(utc_now()).unwrap();
+        let tracked = db.get_tracked_fields(now_timestamp()).unwrap();
         let mood = tracked.iter().find(|f| f.field == "mood").unwrap();
         assert!(!mood.ignored);
         assert_eq!(mood.color.as_deref(), Some("#ff6600"));
@@ -895,7 +896,7 @@ mod tests {
         // Ignore writes a switch IGNORED entry — the field's
         // first row — and leaves the spec (and its color) alone.
         run(&["ignore", "mood"]);
-        let tracked2 = db.get_tracked_fields(utc_now()).unwrap();
+        let tracked2 = db.get_tracked_fields(now_timestamp()).unwrap();
         let mood2 = tracked2.iter().find(|f| f.field == "mood").unwrap();
         assert!(mood2.ignored);
         // Color survives because it lives on FieldSpec, not in the entry log.
@@ -904,7 +905,7 @@ mod tests {
         advance_time("1m");
         // Re-track flips it back to tracked (most recent switch wins).
         run(&["track", "mood"]);
-        let tracked3 = db.get_tracked_fields(utc_now()).unwrap();
+        let tracked3 = db.get_tracked_fields(now_timestamp()).unwrap();
         assert!(!tracked3.iter().find(|f| f.field == "mood").unwrap().ignored);
     }
 

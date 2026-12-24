@@ -24,6 +24,7 @@ use datum_core::db::ConflictStrategy;
 use datum_parse::alias::{self as palias, AliasStep as ParseAliasStep, Resolver};
 use datum_parse::cli as pcli;
 use datum_parse::error::ParseError;
+use datum_parse::time::chrono_compat::utc;
 use serde_json::json;
 
 use crate::render::{OutputArgs, Show};
@@ -293,7 +294,9 @@ pub(crate) fn own_create_time(t: chrono::DateTime<chrono::Utc>) -> chrono::DateT
         let sides = slot.iter().flat_map(|(_, buf)| buf);
         let timeless = sides.filter(|(e, ..)| e.at.is_none());
         let last = timeless.map(|(e, ..)| e.create_time).max();
-        last.map_or(t, |last| t.max(last + chrono::Duration::milliseconds(1)))
+        last.map_or(t, |last| {
+            t.max(utc(last) + chrono::Duration::milliseconds(1))
+        })
     })
 }
 

@@ -29,8 +29,10 @@ use datum_core::{
     },
     time::{DatumTime, Zone},
 };
-use datum_parse::time::chrono_compat::{local_naive, timestamp};
+use datum_parse::time::chrono_compat::{local_naive, timestamp, utc};
+use datum_parse::time::TimestampExt;
 use datum_parse::time::{format_human_duration, ymd, DurationPrecision};
+use jiff::SignedDuration;
 use serde_json::Value as JsonValue;
 
 use super::characters::*;
@@ -336,12 +338,12 @@ pub fn probed_state_rows<'a>(
 ) -> FieldStateRows {
     let span = entries
         .into_iter()
-        .filter_map(|e| Some((e.leading_edge_utc()?, e.at.as_ref()?.utc())))
+        .filter_map(|e| Some((e.leading_edge_utc()?, e.at.as_ref()?.timestamp())))
         .reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)));
     let Some((lo, hi)) = span else {
         return FieldStateRows::default();
     };
-    let lo = lo - chrono::Duration::microseconds(1);
+    let lo = lo.plus(-SignedDuration::from_micros(1));
     FieldStateRows::load_between(db.conn(), field, lo, hi).unwrap_or_default()
 }
 
@@ -355,7 +357,7 @@ fn compute_lead_state(rows: Option<&FieldStateRows>, entry: &Entry) -> Option<Js
     // it walked in on sits just before `occur - dur`. `leading_edge_utc`
     // is `occur` for every shape that spans nothing.
     let at = entry.leading_edge_utc()?;
-    let probe = at - chrono::Duration::microseconds(1);
+    let probe = at.plus(-SignedDuration::from_micros(1));
     rows?.at(probe, Some(&entry.hid))
 }
 
@@ -373,7 +375,7 @@ fn compute_trail_state(rows: Option<&FieldStateRows>, entry: &Entry) -> Option<J
         // the duration ran up to it — so the trail probe needs no
         // arithmetic and no zone table at all.
         let end = entry.at.as_ref()?.utc();
-        return rows?.at(end, Some(&entry.hid));
+        return rows?.at(timestamp(end), Some(&entry.hid));
     }
     entry_self_trail_state(entry)
 }
@@ -397,7 +399,7 @@ fn compute_ongoing_state(rows: Option<&FieldStateRows>, entry: &Entry) -> Option
         return None;
     }
     let at = entry.at.as_ref()?.utc();
-    rows?.at(at, Some(&entry.hid))
+    rows?.at(timestamp(at), Some(&entry.hid))
 }
 
 // ─── State-transition group (§6 / §7) ────────────────────────────────────────
@@ -1121,7 +1123,7 @@ pub fn format_info_time_at(entry: &Entry, now: &DatumTime) -> String {
         // `time_hybrid` extractor (render/mod.rs). create_time is a
         // wall-clock instant, never date-only.
         None => {
-            let synth = synthesize_local_datumtime(entry.create_time);
+            let synth = synthesize_local_datumtime(utc(entry.create_time));
             format!(
                 "{}{}",
                 paint(GREY_FG, "c"),

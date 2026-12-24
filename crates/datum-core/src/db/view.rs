@@ -17,7 +17,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Number, Value as JsonValue};
@@ -25,7 +24,7 @@ use serde_json::{Map, Number, Value as JsonValue};
 use crate::dur::Dur;
 use crate::error::{DatumError, Result};
 use crate::kit::ViewEntry;
-use crate::time::DatumTime;
+use crate::time::{ymd, DatumTime};
 
 use super::definition::{definition_data, KIT_KEY, VIEW_FIELD};
 use super::Db;
@@ -381,7 +380,7 @@ fn register_dur_seconds(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
 /// `localtime` has no zone data (da-5fonh).
 fn register_local_today(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
     let now = DatumTime::now();
-    let today = crate::views::duration_sum::local_date_for(&now.utc(), now.offset_minutes());
+    let today = ymd(now.civil().date());
     conn.create_scalar_function(LOCAL_TODAY, 0, FunctionFlags::SQLITE_UTF8, move |_| {
         Ok(today.clone())
     })
@@ -400,13 +399,10 @@ fn register_local_day(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
             let Some(occur) = ctx.get::<Option<String>>(0)? else {
                 return Ok(None);
             };
-            let utc: DateTime<Utc> = occur
-                .parse()
-                .map_err(|e| rusqlite::Error::UserFunctionError(Box::new(e)))?;
             let offset = ctx.get::<Option<i32>>(1)?.unwrap_or(0);
-            Ok(Some(crate::views::duration_sum::local_date_for(
-                &utc, offset,
-            )))
+            let day = crate::views::duration_sum::local_date_for(&occur, offset)
+                .map_err(|e| rusqlite::Error::UserFunctionError(e.into()))?;
+            Ok(Some(day))
         },
     )
 }

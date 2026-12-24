@@ -11,7 +11,7 @@ use datum_core::{
     field_spec::SpecRegistry,
     time::{resolve_timezone, DatumTime, TimeCtx},
 };
-use datum_parse::time::chrono_compat::{local_naive, utc};
+use datum_parse::time::chrono_compat::{local_naive, timestamp, utc};
 
 use crate::args::{OutputFlagsExt, TailArgs};
 use crate::commands::follow_zone::lived_zone;
@@ -384,7 +384,8 @@ fn print_tail_table(entries: &[Entry], db: &Db, registry: Option<&SpecRegistry>,
     let Some(table) = format_table_with(entries, Some(&ctxs), Some(&now), registry, tbl) else {
         return;
     };
-    let ahead = |e: &Entry| e.at.as_ref().map_or(e.create_time, |t| t.utc()) > now.utc();
+    let ahead =
+        |e: &Entry| e.at.as_ref().map_or(e.create_time, |t| t.timestamp()) > now.timestamp();
     let by_when = matches!(tbl.metric, TimeMetricCol::At | TimeMetricCol::Hybrid);
     let flip = (1..entries.len()).find(|&i| ahead(&entries[i]) != ahead(&entries[i - 1]));
     let (Some(flip), true, None) = (flip, by_when, &tbl.output.format_string) else {
@@ -518,7 +519,9 @@ pub fn tail_entries_with_default_count(
     let place = |id: &String| -> Result<_> {
         let row = resolve_prefix_or_tombstone(db, id)?;
         let time = match params.metric {
-            TimeMetric::Hybrid | TimeMetric::At => row.at.map_or(row.create_time, |t| t.utc()),
+            TimeMetric::Hybrid | TimeMetric::At => {
+                row.at.map_or(row.create_time, |t| t.timestamp())
+            }
             TimeMetric::Create => row.create_time,
             TimeMetric::Modify => row.modify_time,
         };
@@ -580,8 +583,8 @@ pub fn tail_params(args: &TailArgs, db: &Db) -> Result<ListParams> {
     Ok(ListParams {
         fields: args.fields.clone(),
         metric,
-        start_utc,
-        end_utc,
+        start_utc: start_utc.map(timestamp),
+        end_utc: end_utc.map(timestamp),
         limit,
         head: args.oldest_first,
         reverse: args.reverse,

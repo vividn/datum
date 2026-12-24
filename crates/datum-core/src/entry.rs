@@ -7,7 +7,7 @@
 //! parsing that fills these columns from user input. Until sub-bead 3
 //! lands, `Entry::new` writes a stub `Verb::Point` for the verb column.
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rand::Rng;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value as JsonValue;
@@ -16,8 +16,9 @@ use datum_parse::entry_id;
 
 use crate::dur::{Dur, DurSpan};
 use crate::ids::{Hid, Slug};
-use crate::time::utc_now;
-use crate::time::DatumTime;
+use crate::time::chrono_compat::{timestamp, utc};
+use crate::time::rfc3339::serde_utc;
+use crate::time::{now_timestamp, DatumTime};
 
 /// The stored-shape classifier — re-exported from `datum-parse` so
 /// `entry::Verb` remains a valid path. Definition (and the truth table
@@ -148,8 +149,10 @@ pub struct Entry {
     pub location: Option<String>,
 
     // --- Bookkeeping ---
-    pub create_time: DateTime<Utc>,
-    pub modify_time: DateTime<Utc>,
+    #[serde(with = "serde_utc")]
+    pub create_time: Timestamp,
+    #[serde(with = "serde_utc")]
+    pub modify_time: Timestamp,
     pub client_id: String,
 
     // --- Template metadata (mirrors datum's meta.idStructure / meta.fieldStructure) ---
@@ -162,8 +165,8 @@ pub struct Entry {
     pub field_structure: Option<String>,
 
     /// Soft-delete tombstone. `None` = live row.
-    #[serde(default)]
-    pub deleted_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "serde_utc::option")]
+    pub deleted_at: Option<Timestamp>,
 
     /// da-uxgv: the hid of the row that beat this one for an identity the
     /// table can only give to one row — a `slug`, or a live `(field,
@@ -277,7 +280,7 @@ impl Entry {
     ) -> Self {
         let field = field.into();
         let client_id = client_id.into();
-        let now = utc_now();
+        let now = now_timestamp();
 
         let hid = new_hid();
 
@@ -461,7 +464,7 @@ impl Entry {
     /// anything that will *show* the start: it also re-derives the start's
     /// local offset from the entry's zone, which needs the IANA table and
     /// can fail on a zone name the table does not know.
-    pub fn computed_start_utc(&self) -> Option<DateTime<Utc>> {
+    pub fn computed_start_utc(&self) -> Option<Timestamp> {
         self.dur.as_ref()?.as_seconds()?;
         self.leading_edge_utc()
     }
@@ -471,20 +474,20 @@ impl Entry {
     /// Unlike `computed_start_utc` this answers for EVERY timed row, which
     /// is what the leading-edge probes and the switch-region walk need — a
     /// point's leading edge is its own instant.
-    pub fn leading_edge_utc(&self) -> Option<DateTime<Utc>> {
+    pub fn leading_edge_utc(&self) -> Option<Timestamp> {
         let occur = self.at.as_ref()?;
         Some(match self.dur.as_ref().map(|d| &d.span) {
-            Some(DurSpan::Of(d)) => occur.plus(-*d),
-            _ => occur.utc(),
+            Some(DurSpan::Of(d)) => timestamp(occur.plus(-*d)),
+            _ => occur.timestamp(),
         })
     }
 
     /// The time from the leading edge to `at`: a full day's 23 or 25 h
     /// across a DST change, and zero for a row that spans none.
-    pub fn elapsed(&self) -> chrono::Duration {
+    pub fn elapsed(&self) -> SignedDuration {
         match (self.at.as_ref(), self.leading_edge_utc()) {
-            (Some(at), Some(edge)) => at.utc() - edge,
-            _ => chrono::Duration::zero(),
+            (Some(at), Some(edge)) => at.timestamp() - edge,
+            _ => SignedDuration::ZERO,
         }
     }
 
@@ -495,7 +498,7 @@ impl Entry {
         let occur = self.at.as_ref()?;
         // The offset at the start, which a DST change can part from the end's.
         // Render-only path — drop to None on unknown-tz.
-        occur.at_utc(self.computed_start_utc()?).ok()
+        occur.at_utc(utc(self.computed_start_utc()?)).ok()
     }
 
     /// Coarse shape classifier derived from `dur`. Replaces the v=19
@@ -579,9 +582,14 @@ pub(crate) fn compat_dur_secs(s: &str) -> Option<i64> {
 /// Default slug for a directly-constructed entry, wrapped into [`Slug`].
 /// The rule itself is [`datum_parse::entry_id::build_slug`]; the CLI
 /// insert path overrides it with the field's `id_structure` template.
-pub fn build_slug(field: &str, time: Option<&DatumTime>, create_time: &DateTime<Utc>) -> Slug {
+pub fn build_slug(field: &str, time: Option<&DatumTime>, create_time: &Timestamp) -> Slug {
     let precision = time.and_then(|t| t.uncertainty.as_deref());
-    Slug(entry_id::build_slug(field, time, precision, create_time))
+    Slug(entry_id::build_slug(
+        field,
+        time,
+        precision,
+        &utc(*create_time),
+    ))
 }
 
 #[cfg(test)]
@@ -590,13 +598,7 @@ mod tests {
     use crate::time::DatumTime;
 
     fn fixed_time() -> DatumTime {
-        DatumTime::from_utc_and_tz(
-            chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
-                .unwrap()
-                .with_timezone(&Utc),
-            "UTC",
-        )
-        .unwrap()
+        DatumTime::from_utc_and_tz("2026-01-02T03:04:05Z".parse().unwrap(), "UTC").unwrap()
     }
 
     /// The SQL clause hides a row whose marker is JSON `true` or `1`, and
@@ -808,7 +810,7 @@ mod tests {
     fn deleted_ness_changes_the_content_hash() {
         let live = hashable_block();
         let mut dead = live.clone();
-        dead.deleted_at = Some(utc_now());
+        dead.deleted_at = Some(now_timestamp());
 
         assert_ne!(
             live.expected_content_hash(),
@@ -824,17 +826,9 @@ mod tests {
     fn deletion_instant_does_not_change_the_content_hash() {
         let live = hashable_block();
         let mut dead_early = live.clone();
-        dead_early.deleted_at = Some(
-            chrono::DateTime::parse_from_rfc3339("2026-01-02T04:00:00Z")
-                .unwrap()
-                .with_timezone(&Utc),
-        );
+        dead_early.deleted_at = Some("2026-01-02T04:00:00Z".parse().unwrap());
         let mut dead_late = live.clone();
-        dead_late.deleted_at = Some(
-            chrono::DateTime::parse_from_rfc3339("2026-06-30T23:59:59Z")
-                .unwrap()
-                .with_timezone(&Utc),
-        );
+        dead_late.deleted_at = Some("2026-06-30T23:59:59Z".parse().unwrap());
 
         assert_eq!(
             dead_early.expected_content_hash(),

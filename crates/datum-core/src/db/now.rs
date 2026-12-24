@@ -5,14 +5,15 @@
 //! is versioned via [`SCHEMA_ID`] so downstream consumers (web, mobile,
 //! voice) can lock against it.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
 use crate::entry::Entry;
 use crate::error::Result;
 use crate::state::{resolve_effective, Effective, StateRow, RESUME_LOOKBACK};
-use crate::time::utc_now;
+use crate::time::now_timestamp;
+use crate::time::rfc3339::serde_utc;
 
 use super::Db;
 use crate::shape::is_inactive_state;
@@ -33,7 +34,7 @@ pub struct NowFilter {
     /// each field was in at or before `t`. The returned snapshot's
     /// `now` field carries the anchor so renderers and `--json`
     /// consumers see a single stable timestamp.
-    pub snapshot_time: Option<DateTime<Utc>>,
+    pub snapshot_time: Option<Timestamp>,
     /// Only these fields. Empty = every field.
     pub fields: Vec<String>,
 }
@@ -43,8 +44,8 @@ pub struct NowFilter {
 pub struct NowFieldActive {
     pub field: String,
     pub state: JsonValue,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub since: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none", with = "serde_utc::option")]
+    pub since: Option<Timestamp>,
     pub verb: String,
     #[serde(skip)]
     pub color: Option<String>,
@@ -61,10 +62,10 @@ pub struct NowFieldActive {
 #[derive(Debug, Clone, Serialize)]
 pub struct NowFieldTrackedFalse {
     pub field: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub since: Option<DateTime<Utc>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_event: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none", with = "serde_utc::option")]
+    pub since: Option<Timestamp>,
+    #[serde(skip_serializing_if = "Option::is_none", with = "serde_utc::option")]
+    pub last_event: Option<Timestamp>,
     #[serde(skip)]
     pub color: Option<String>,
     #[serde(skip)]
@@ -76,8 +77,8 @@ pub struct NowFieldTrackedFalse {
 #[derive(Debug, Clone, Serialize)]
 pub struct NowFieldIgnored {
     pub field: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub since: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none", with = "serde_utc::option")]
+    pub since: Option<Timestamp>,
     #[serde(skip)]
     pub color: Option<String>,
 }
@@ -88,7 +89,8 @@ pub struct NowFieldIgnored {
 #[derive(Debug, Clone, Serialize)]
 pub struct NowSnapshot {
     pub schema: &'static str,
-    pub now: DateTime<Utc>,
+    #[serde(with = "serde_utc")]
+    pub now: Timestamp,
     pub active: Vec<NowFieldActive>,
     pub tracked_false: Vec<NowFieldTrackedFalse>,
     pub ignored: Vec<NowFieldIgnored>,
@@ -107,7 +109,7 @@ impl Db {
         // da-n0dr: the same anchor scopes the field list, so tracked/
         // ignored classification matches the per-field states at `now`
         // rather than mixing epochs with wall-clock membership.
-        let now = filter.snapshot_time.unwrap_or_else(utc_now);
+        let now = filter.snapshot_time.unwrap_or_else(now_timestamp);
         let mut tracked = self.get_tracked_fields(now)?;
         if !filter.fields.is_empty() {
             tracked.retain(|tf| filter.fields.contains(&tf.field));
@@ -206,7 +208,7 @@ impl Db {
         &self,
         field: &str,
         filter: &NowFilter,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(Option<Entry>, Vec<Entry>, Effective)> {
         let mut entries = self.entries_for_now(field, filter.snapshot_time, 1, false)?;
         let newest = entries.first().cloned();
@@ -231,8 +233,8 @@ impl Db {
     }
 }
 
-fn entry_event_time(e: &Entry) -> Option<DateTime<Utc>> {
-    e.at.as_ref().map(|t| t.utc())
+fn entry_event_time(e: &Entry) -> Option<Timestamp> {
+    e.at.as_ref().map(|t| t.timestamp())
 }
 
 /// Truthiness in the `datum now` sense: not inactive

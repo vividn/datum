@@ -12,7 +12,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::Value as JsonValue;
 
 use datum_parse::time::clock::{self, MockClock};
@@ -22,7 +22,8 @@ use crate::action::Action;
 use crate::db::Db;
 use crate::entry::{Entry, Verb};
 use crate::field_spec::{Alias, FieldSpec, SubfieldSpec};
-use crate::time::DatumTime;
+use crate::time::chrono_compat::{self, duration};
+use crate::time::{DatumTime, TimestampExt};
 
 thread_local! {
     /// The clock's last reading and the last default handed out, in ms, per
@@ -39,14 +40,14 @@ thread_local! {
 /// A clock set back (a mock at an earlier instant) starts over at now.
 fn next_default_time() -> DatumTime {
     let t = DatumTime::now();
-    let now = t.utc().timestamp_millis();
+    let now = t.timestamp().timestamp_millis();
     let out = LAST_DEFAULT_MS.with(|c| {
         let (seen, last) = c.get();
         let out = if now < seen { now } else { now.max(last + 1) };
         c.set((now, out));
         out
     });
-    t.at_utc(t.utc() + chrono::Duration::milliseconds(out - now))
+    t.at_utc(t.utc() + duration(SignedDuration::from_millis(out - now)))
         .unwrap()
 }
 
@@ -114,13 +115,21 @@ impl EntryBuilder {
         self
     }
 
-    pub fn time_start_utc(mut self, utc: DateTime<Utc>) -> Self {
-        self.start_time = Some(DatumTime::from_stored(utc, 0, Some("UTC")));
+    pub fn time_start_utc(mut self, utc: Timestamp) -> Self {
+        self.start_time = Some(DatumTime::from_stored(
+            chrono_compat::utc(utc),
+            0,
+            Some("UTC"),
+        ));
         self
     }
 
-    pub fn time_end_utc(mut self, utc: DateTime<Utc>) -> Self {
-        self.end_time = Some(DatumTime::from_stored(utc, 0, Some("UTC")));
+    pub fn time_end_utc(mut self, utc: Timestamp) -> Self {
+        self.end_time = Some(DatumTime::from_stored(
+            chrono_compat::utc(utc),
+            0,
+            Some("UTC"),
+        ));
         self
     }
 
@@ -402,7 +411,7 @@ pub fn freeze_time(s: &str) -> TimeGuard {
     set_time(s)
 }
 
-/// Pin the machine's time too, `clock::system_now`, which [`freeze_time`]
+/// Pin the machine's time too, `clock::system_timestamp`, which [`freeze_time`]
 /// leaves running as `script --now` does: for a sync's or a vault's stamps.
 pub fn freeze_system_time(s: &str) -> SystemTimeGuard {
     clock::pin_system(Some(parse_test_time(s).utc()));

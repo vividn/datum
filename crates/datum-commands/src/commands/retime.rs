@@ -14,6 +14,7 @@
 //!   `-y` moves it a calendar day and keeps its clock, `-qqq` 15 minutes.
 
 use anyhow::{Context, Result};
+use datum_core::time::chrono_compat::timestamp;
 use datum_core::{
     db::{Db, RetimeFilter},
     entry::Entry,
@@ -129,8 +130,8 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
         vec![RetimeFilter {
             slug_or_hid: slugs.first().map(Slug::as_str),
             field: args.field.as_deref(),
-            after_utc,
-            before_utc,
+            after_utc: after_utc.map(timestamp),
+            before_utc: before_utc.map(timestamp),
         }]
     } else {
         slugs
@@ -162,12 +163,7 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     if let Some(offset_str) = args.offset.as_deref() {
         let offset = datum_core::time::parse_duration(offset_str)
             .with_context(|| format!("Invalid --offset value '{offset_str}'"))?;
-        return shift(
-            db,
-            &filters,
-            datum_core::time::chrono_compat::duration(offset),
-            &output,
-        );
+        return shift(db, &filters, offset, &output);
     }
 
     // Path 2a — `-r/--relative` reads the time-args as a pure shift of
@@ -286,7 +282,7 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
 fn shift(
     db: &Db,
     filters: &[RetimeFilter],
-    offset: chrono::Duration,
+    offset: jiff::SignedDuration,
     output: &OutputArgs,
 ) -> Result<()> {
     let mut moved = Vec::new();

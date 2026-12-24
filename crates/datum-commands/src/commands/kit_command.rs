@@ -31,6 +31,7 @@ use datum_core::kit_color_rule::{self, ColorRule, RowLookup};
 use datum_core::visible::visible;
 use datum_parse::input::{handle_data_args, DataArgs, Show};
 use datum_parse::spec_keys::parse_key_decl;
+use datum_parse::time::chrono_compat::timestamp;
 use datum_parse::time::{format_human_duration, DatumTime, DurationPrecision};
 use serde_json::{Map, Value as JsonValue};
 use std::collections::HashMap;
@@ -650,7 +651,7 @@ fn row_paint(
         map.insert(c.as_str(), &raw[i]);
     }
     let lookup: &dyn RowLookup = &map;
-    let rule = kit_color_rule::pick_rule(rules, lookup, now)?;
+    let rule = kit_color_rule::pick_rule(rules, lookup, timestamp(now))?;
     let bg = rule.background.as_deref().map(background_for);
     let fg = rule
         .color

@@ -12,7 +12,8 @@ use super::{belongs_to, clock_ahead, filtered_lines, now_ms, row, row_to_entry, 
 use crate::db::Db;
 use crate::error::{DatumError, Result};
 use crate::migrations::CURRENT_SCHEMA_VERSION;
-use crate::time::system_now;
+use crate::time::rfc3339::millis_text;
+use crate::time::{system_timestamp, TimestampExt};
 
 /// One member, as `sync status` reports it.
 #[derive(Debug, Clone)]
@@ -158,7 +159,7 @@ impl Db {
         if unhex::<32>(endpoint).is_none() {
             return Err(DatumError::Other(format!("not an endpoint id: {endpoint}")));
         }
-        let now = system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let now = system_timestamp().to_rfc3339_secs();
         let vector = vector.map(serde_json::to_string).transpose()?;
         // A failure the row already says writes nothing (da-u1ul1): a peer
         // that is down is dialed again and again, failing alike each time,
@@ -632,9 +633,7 @@ impl Apart {
 
 /// `ms` since the epoch as an HLC's time: `2026-12-18T10:00:00.000Z`.
 pub fn ms_time(ms: i64) -> String {
-    chrono::DateTime::from_timestamp_millis(ms)
-        .unwrap_or_default()
-        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    millis_text(ms)
 }
 
 /// What a copy behind a member says: both versions, and how to upgrade.

@@ -11,12 +11,14 @@
 //! Rows without a templated slug (or whose template doesn't reference
 //! at) stay put — the helper's slug-changed check is the gate.
 
-use chrono::Duration;
+use jiff::SignedDuration;
 
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
 use crate::field_spec::DEFAULT_ID_DELIMITER;
 use crate::ids::Slug;
+use crate::time::chrono_compat::duration;
+use crate::time::TimestampExt;
 
 use super::row_mapper::row_to_entry;
 use super::types::{RetimeFilter, Retimed};
@@ -67,12 +69,16 @@ impl Db {
 
     /// Shift matching rows' `at` by `offset`. Atomic over the
     /// batch, same as [`Self::set_start_time`] (da-sunq).
-    pub fn update_times(&self, filter: &RetimeFilter, offset: Duration) -> Result<Vec<Retimed>> {
+    pub fn update_times(
+        &self,
+        filter: &RetimeFilter,
+        offset: SignedDuration,
+    ) -> Result<Vec<Retimed>> {
         self.retime_with(filter, |e| {
             if let Some(t) = e.at.as_mut() {
                 // The zone's offset there, so a cross-DST shift renders the
                 // intended wall clock. Propagates on unknown-tz.
-                *t = t.at_utc(t.utc() + offset)?;
+                *t = t.at_utc(t.utc() + duration(offset))?;
             }
             Ok(())
         })
@@ -219,11 +225,10 @@ mod tests {
     use crate::ids::Slug;
     use crate::time::DatumTime;
     use crate::time::Uncertainty;
-    use chrono::{DateTime, Utc};
+    use jiff::SignedDuration;
 
     fn seed_dt(rfc: &str) -> DatumTime {
-        let utc: DateTime<Utc> = rfc.parse().unwrap();
-        DatumTime::from_stored(utc, 0, Some("UTC"))
+        DatumTime::from_stored(rfc.parse().unwrap(), 0, Some("UTC"))
     }
 
     /// da-5ns.4: when `id_structure` references `%at%`, retiming
@@ -257,7 +262,8 @@ mod tests {
             slug_or_hid: Some(stamped_slug.as_str()),
             ..Default::default()
         };
-        db.update_times(&filter, Duration::minutes(30)).unwrap();
+        db.update_times(&filter, SignedDuration::from_mins(30))
+            .unwrap();
 
         let by_hid = db.get_entry(&hid).unwrap();
         assert_eq!(by_hid.slug.as_str(), "nap:2024-01-01T10:30:00.000Z");
@@ -361,7 +367,8 @@ mod tests {
             slug_or_hid: Some(loser.hid.as_str()),
             ..Default::default()
         };
-        db.update_times(&filter, Duration::minutes(30)).unwrap();
+        db.update_times(&filter, SignedDuration::from_mins(30))
+            .unwrap();
 
         let after = fetch_entry_any(db.conn(), loser.hid.as_str()).unwrap();
         assert_eq!(
@@ -370,8 +377,8 @@ mod tests {
             "the relationship must survive the retime",
         );
         assert_eq!(
-            after.at.as_ref().unwrap().utc(),
-            seed_dt("2024-01-01T09:30:00Z").utc(),
+            after.at.as_ref().unwrap().timestamp(),
+            seed_dt("2024-01-01T09:30:00Z").timestamp(),
             "the retime itself must still apply",
         );
         assert_eq!(
@@ -406,7 +413,8 @@ mod tests {
             slug_or_hid: Some(winner.hid.as_str()),
             ..Default::default()
         };
-        db.update_times(&filter, Duration::minutes(30)).unwrap();
+        db.update_times(&filter, SignedDuration::from_mins(30))
+            .unwrap();
 
         let after = fetch_entry_any(db.conn(), loser.hid.as_str()).unwrap();
         assert_eq!(
@@ -441,16 +449,18 @@ mod tests {
             slug_or_hid: Some(&e.hid),
             ..Default::default()
         };
-        let moved = db.update_times(&filter, Duration::hours(1)).unwrap();
+        let moved = db
+            .update_times(&filter, SignedDuration::from_hours(1))
+            .unwrap();
         assert_eq!(moved.len(), 1);
         assert_eq!(moved[0].entry.hid, e.hid);
         assert_eq!(
-            moved[0].before.at.as_ref().unwrap().utc(),
-            seed_dt("2024-01-01T08:00:00Z").utc()
+            moved[0].before.at.as_ref().unwrap().timestamp(),
+            seed_dt("2024-01-01T08:00:00Z").timestamp()
         );
         assert_eq!(
-            moved[0].entry.at.as_ref().unwrap().utc(),
-            seed_dt("2024-01-01T09:00:00Z").utc(),
+            moved[0].entry.at.as_ref().unwrap().timestamp(),
+            seed_dt("2024-01-01T09:00:00Z").timestamp(),
         );
 
         let target = seed_dt("2024-02-01T07:00:00Z");
@@ -459,11 +469,14 @@ mod tests {
             .unwrap();
         assert_eq!(moved.len(), 1);
         assert_eq!(
-            moved[0].before.at.as_ref().unwrap().utc(),
-            seed_dt("2024-01-01T09:00:00Z").utc(),
+            moved[0].before.at.as_ref().unwrap().timestamp(),
+            seed_dt("2024-01-01T09:00:00Z").timestamp(),
             "the absolute path reports where the row came from too",
         );
-        assert_eq!(moved[0].entry.at.as_ref().unwrap().utc(), target.utc());
+        assert_eq!(
+            moved[0].entry.at.as_ref().unwrap().timestamp(),
+            target.timestamp()
+        );
     }
 
     /// da-sunq: a mid-batch failure must roll back the whole batch.
@@ -513,8 +526,8 @@ mod tests {
         // was successfully shifted before the failure.
         let a_after = db.get_entry(&a.hid).unwrap();
         let b_after = db.get_entry(&b.hid).unwrap();
-        assert_eq!(a_after.at.as_ref().unwrap().utc(), t1.utc());
-        assert_eq!(b_after.at.as_ref().unwrap().utc(), t2.utc());
+        assert_eq!(a_after.at.as_ref().unwrap().timestamp(), t1.timestamp());
+        assert_eq!(b_after.at.as_ref().unwrap().timestamp(), t2.timestamp());
     }
 
     /// da-2fkr: the same batch, stateless. Two transactions retimed onto one
@@ -543,7 +556,10 @@ mod tests {
 
         for hid in [&a.hid, &b.hid] {
             let after = db.get_entry(hid).unwrap();
-            assert_eq!(after.at.as_ref().unwrap().utc(), new_start.utc());
+            assert_eq!(
+                after.at.as_ref().unwrap().timestamp(),
+                new_start.timestamp()
+            );
             assert!(after.deleted_at.is_none());
             assert_eq!(after.superseded_by, None);
         }
@@ -587,7 +603,7 @@ mod tests {
         let unset_after = db.get_entry(timeless_slug.as_str()).unwrap();
         assert!(unset_after.at.is_none());
         let timed_after = db.get_entry(&timed.hid).unwrap();
-        assert_eq!(timed_after.at.unwrap().utc(), new_start.utc());
+        assert_eq!(timed_after.at.unwrap().timestamp(), new_start.timestamp());
     }
 
     /// da-1d0v2: `retime -T` makes a block-switch a timeless point about its
@@ -616,8 +632,8 @@ mod tests {
         let moved = db.clear_at(&filter).unwrap();
         assert_eq!(moved.len(), 1);
         assert_eq!(
-            moved[0].before.at.as_ref().unwrap().utc(),
-            seed_dt("2024-01-01T10:00:00Z").utc()
+            moved[0].before.at.as_ref().unwrap().timestamp(),
+            seed_dt("2024-01-01T10:00:00Z").timestamp()
         );
 
         let after = db.get_entry(&e.hid.0).unwrap();
@@ -657,7 +673,8 @@ mod tests {
             slug_or_hid: Some(&hid),
             ..Default::default()
         };
-        db.update_times(&filter, Duration::minutes(30)).unwrap();
+        db.update_times(&filter, SignedDuration::from_mins(30))
+            .unwrap();
 
         let after = db.get_entry(slug.as_str()).unwrap();
         assert_eq!(after.hid, hid);
@@ -688,7 +705,8 @@ mod tests {
             slug_or_hid: Some(&hid),
             ..Default::default()
         };
-        db.update_times(&filter, Duration::hours(2)).unwrap();
+        db.update_times(&filter, SignedDuration::from_hours(2))
+            .unwrap();
 
         let after = db.get_entry(&hid).unwrap();
         let t = after.at.unwrap();

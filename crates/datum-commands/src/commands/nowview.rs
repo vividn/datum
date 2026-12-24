@@ -36,9 +36,10 @@ use datum_layout::nowview_svg::{
     strip_slot, with_xml_declaration, wrap_svg_in_html,
 };
 use datum_parse::cli::DayviewOrientation;
-use datum_parse::time::chrono_compat::local_naive;
+use datum_parse::time::chrono_compat::{local_naive, timestamp};
 use datum_parse::time::dur::parse_duration;
 use datum_parse::time::DatumTime;
+use datum_parse::time::TimestampExt;
 use serde_json::Value as JsonValue;
 
 use crate::args::{NowviewArgs, ShowFlag};
@@ -238,16 +239,20 @@ fn compute_now(args: &NowviewArgs, db: &Db) -> Result<NowComputed> {
     // What `check integrity` finds in the window, read as the dayview reads
     // it, so the two views mark the same entries (da-bj14t).
     let utc = |ms: i64| Utc.timestamp_millis_opt(ms).single().unwrap_or(now);
-    day.errors = datum_core::integrity::findings_between(db.conn(), utc(window.0), utc(window.1))
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|f| drawn(&f.field))
-        .map(|f| DayviewError {
-            time_ms: f.at.timestamp_millis(),
-            field: f.field,
-            what: f.what.to_string(),
-        })
-        .collect();
+    day.errors = datum_core::integrity::findings_between(
+        db.conn(),
+        timestamp(utc(window.0)),
+        timestamp(utc(window.1)),
+    )
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|f| drawn(&f.field))
+    .map(|f| DayviewError {
+        time_ms: f.at.timestamp_millis(),
+        field: f.field,
+        what: f.what.to_string(),
+    })
+    .collect();
     let mut layout = compute_dayview(&config);
     let mut current_states = build_current_states(db, anchor, &layout);
     // `--labels` beside a length asked for along time: their gutter comes
@@ -485,7 +490,12 @@ pub(crate) fn build_dayview_fields(
         entries_for_field.sort_by_key(at_ms);
         // da-ncoa: a state set before the fetch window is carried in from
         // `fetch_start`, so the band does not fall back to the field color.
-        let rows = FieldStateRows::load_between(db.conn(), &field, fetch_start, end)?;
+        let rows = FieldStateRows::load_between(
+            db.conn(),
+            &field,
+            timestamp(fetch_start),
+            timestamp(end),
+        )?;
         let regions = switch_regions(&rows, (fetch_start, end), open_end_ms);
         let (mut blocks, mut points) = render_field_visuals(
             &entries_for_field,
@@ -591,7 +601,12 @@ pub(crate) fn build_fields(
         // color across the band, or omits the field entirely while the
         // state list above still shows it.
         let regions = switch_regions(
-            &FieldStateRows::load_between(db.conn(), field, window_start, end)?,
+            &FieldStateRows::load_between(
+                db.conn(),
+                field,
+                timestamp(window_start),
+                timestamp(end),
+            )?,
             (window_start, end),
             open_end_ms,
         );
@@ -631,7 +646,9 @@ fn build_current_states(
     let specs = db.batch_load_specs(&names).unwrap_or_default();
     // da-6hg6v: the governing ROW as well as its state — the chunk is
     // that entry's open block and carries its hid.
-    let states = db.batch_governing_at(&names, end).unwrap_or_default();
+    let states = db
+        .batch_governing_at(&names, timestamp(end))
+        .unwrap_or_default();
     let mut out: Vec<NowviewCurrentState> = Vec::with_capacity(day.fields.len());
     for f in &day.fields {
         let spec = specs.get(&f.field).cloned();

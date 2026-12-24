@@ -11,6 +11,7 @@
 //! from P0 (da-5mf8) to confirm `cmd_now` is wired up.
 
 use crate::common;
+use datum_parse::time::chrono_compat::timestamp;
 
 use std::collections::HashMap;
 
@@ -23,7 +24,7 @@ use datum_core::db::{
 use datum_core::entry::{Entry, Verb};
 use datum_core::test_util::{entry_builder, fresh_db};
 use datum_core::time::{DatumTime, Zone};
-use datum_parse::time::{system_now, utc_now};
+use datum_parse::time::{now_timestamp, system_now, utc_now};
 use serde_json::{json, Value as JsonValue};
 
 // ─── da-adoi: test-side snapshot builder ─────────────────────────────────────
@@ -41,7 +42,7 @@ fn build_snapshot(
 ) -> NowSnapshot {
     let mut snap = NowSnapshot {
         schema: NOW_SCHEMA_ID,
-        now: utc_now(),
+        now: now_timestamp(),
         active: Vec::new(),
         tracked_false: Vec::new(),
         ignored: Vec::new(),
@@ -53,7 +54,7 @@ fn build_snapshot(
                 let since = entry.and_then(|e| e.at.as_ref()).map(|t| t.utc());
                 snap.ignored.push(NowFieldIgnored {
                     field: tf.field.clone(),
-                    since,
+                    since: since.map(timestamp),
                     color: tf.color.clone(),
                 });
             }
@@ -74,7 +75,7 @@ fn build_snapshot(
                     snap.active.push(NowFieldActive {
                         field: tf.field.clone(),
                         state,
-                        since,
+                        since: since.map(timestamp),
                         verb: e.verb.to_string(),
                         color: tf.color.clone(),
                         entry: e.clone(),
@@ -82,8 +83,8 @@ fn build_snapshot(
                 } else {
                     snap.tracked_false.push(NowFieldTrackedFalse {
                         field: tf.field.clone(),
-                        since,
-                        last_event: since,
+                        since: since.map(timestamp),
+                        last_event: since.map(timestamp),
                         color: tf.color.clone(),
                         entry: Some(e.clone()),
                     });
@@ -329,7 +330,7 @@ fn now_resumes_the_state_a_block_interrupted() {
         db.current_now(&datum_core::db::NowFilter {
             include_tracked_false: true,
             include_ignored: true,
-            snapshot_time: Some(now + Duration::minutes(mins)),
+            snapshot_time: Some(timestamp(now + Duration::minutes(mins))),
             fields: Vec::new(),
         })
         .expect("current_now")
@@ -381,7 +382,7 @@ fn now_resumes_the_state_a_block_interrupted() {
         .expect("work is active");
     assert_eq!(
         row.since,
-        Some(resumed_at),
+        Some(timestamp(resumed_at)),
         "`since` is the resume boundary, not the block's leading edge"
     );
     assert_eq!(
@@ -417,7 +418,7 @@ fn now_passes_over_a_moment_dated_ahead() {
     };
     assert_eq!(row.field, "energy");
     assert_eq!(row.state, json!("high"));
-    assert_eq!(row.since, high.at.map(|t| t.utc()));
+    assert_eq!(row.since, high.at.map(|t| t.timestamp()));
 }
 
 // ─── End-to-end: `datum now` through the shared CLI harness ──────────────────
@@ -695,7 +696,7 @@ fn render_honors_spec_color_on_tracked_field() {
 fn empty_snapshot() -> NowSnapshot {
     NowSnapshot {
         schema: NOW_SCHEMA_ID,
-        now: utc_now(),
+        now: now_timestamp(),
         active: Vec::new(),
         tracked_false: Vec::new(),
         ignored: Vec::new(),
@@ -708,7 +709,7 @@ fn active_row(field: &str, state: &str) -> NowFieldActive {
     NowFieldActive {
         field: field.to_string(),
         state: json!(state),
-        since,
+        since: since.map(timestamp),
         verb: "switch".to_string(),
         color: None,
         entry: e,
@@ -749,8 +750,8 @@ fn snapshot_render_tracked_false_uses_dim_block() {
     let last_event = utc_now() - chrono::Duration::minutes(15);
     snap.tracked_false.push(NowFieldTrackedFalse {
         field: "screens".to_string(),
-        since: Some(last_event),
-        last_event: Some(last_event),
+        since: Some(timestamp(last_event)),
+        last_event: Some(timestamp(last_event)),
         color: None,
         entry: None,
     });
@@ -867,12 +868,12 @@ fn now_time_travel_returns_past_state_not_present() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(json!("happy"))
-        .time_start_utc(ninety_min_ago)
+        .time_start_utc(timestamp(ninety_min_ago))
         .insert(&db);
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(json!("sad"))
-        .time_start_utc(thirty_min_ago)
+        .time_start_utc(timestamp(thirty_min_ago))
         .insert(&db);
 
     // Live snapshot: latest is "sad".
@@ -887,7 +888,7 @@ fn now_time_travel_returns_past_state_not_present() {
     // Snapshot pinned to 1 hour ago: should resolve to "happy".
     let past = db
         .current_now(&NowFilter {
-            snapshot_time: Some(now - Duration::hours(1)),
+            snapshot_time: Some(timestamp(now - Duration::hours(1))),
             fields: Vec::new(),
             ..NowFilter::default()
         })
@@ -899,7 +900,7 @@ fn now_time_travel_returns_past_state_not_present() {
         .expect("mood active in past snapshot");
     assert_eq!(past_mood.state, json!("happy"));
     // The snapshot's `now` field is the anchor, not wall-clock now.
-    assert_eq!(past.now, now - Duration::hours(1));
+    assert_eq!(past.now, timestamp(now - Duration::hours(1)));
 }
 
 /// `datum now -a` is the new (da-tx8j) shorthand for "include
@@ -959,18 +960,18 @@ fn now_time_travel_combines_with_tracked_false_layer() {
     entry_builder("coffee")
         .verb(Verb::Switch)
         .state(json!(false))
-        .time_start_utc(two_h_ago)
+        .time_start_utc(timestamp(two_h_ago))
         .insert(&db);
     entry_builder("coffee")
         .verb(Verb::Switch)
         .state(json!(true))
-        .time_start_utc(thirty_min_ago)
+        .time_start_utc(timestamp(thirty_min_ago))
         .insert(&db);
 
     let snap = db
         .current_now(&NowFilter {
             include_tracked_false: true,
-            snapshot_time: Some(now - Duration::hours(1)),
+            snapshot_time: Some(timestamp(now - Duration::hours(1))),
             fields: Vec::new(),
             ..NowFilter::default()
         })
@@ -1007,12 +1008,12 @@ fn now_time_travel_classifies_ignored_at_anchor_not_wall_clock() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(json!("happy"))
-        .time_start_utc(now - Duration::hours(3))
+        .time_start_utc(timestamp(now - Duration::hours(3)))
         .insert(&db);
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(json!("IGNORED"))
-        .time_start_utc(now - Duration::hours(1))
+        .time_start_utc(timestamp(now - Duration::hours(1)))
         .insert(&db);
 
     // Live: mood is ignored — absent from active, present in the
@@ -1038,7 +1039,7 @@ fn now_time_travel_classifies_ignored_at_anchor_not_wall_clock() {
     let past = db
         .current_now(&NowFilter {
             include_ignored: true,
-            snapshot_time: Some(now - Duration::hours(2)),
+            snapshot_time: Some(timestamp(now - Duration::hours(2))),
             fields: Vec::new(),
             ..NowFilter::default()
         })
@@ -1069,7 +1070,7 @@ fn now_time_travel_excludes_fields_born_after_anchor() {
     entry_builder("coffee")
         .verb(Verb::Switch)
         .state(json!(true))
-        .time_start_utc(now - Duration::minutes(30))
+        .time_start_utc(timestamp(now - Duration::minutes(30)))
         .insert(&db);
 
     // Snapshot anchored 2h ago: coffee hadn't been seen yet — unseen
@@ -1078,7 +1079,7 @@ fn now_time_travel_excludes_fields_born_after_anchor() {
     let past = db
         .current_now(&NowFilter {
             include_tracked_false: true,
-            snapshot_time: Some(now - Duration::hours(2)),
+            snapshot_time: Some(timestamp(now - Duration::hours(2))),
             fields: Vec::new(),
             ..NowFilter::default()
         })
@@ -1390,8 +1391,7 @@ fn now_reads_no_flag_as_a_fields_state_or_last_event() {
             ..Default::default()
         })
         .expect("current_now");
-    let ago =
-        |t: Option<chrono::DateTime<chrono::Utc>>| (snap.now - t.expect("a time")).num_minutes();
+    let ago = |t: Option<jiff::Timestamp>| (snap.now - t.expect("a time")).as_mins();
 
     let [mood] = &snap.active[..] else {
         panic!("mood alone is active: {:?}", snap.active);

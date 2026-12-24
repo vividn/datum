@@ -9,7 +9,9 @@ use datum_core::db::Db;
 use datum_core::entry::Entry;
 use datum_core::integrity::Pending;
 use datum_core::time::DatumTime;
-use datum_parse::time::chrono_compat::local_naive;
+use datum_parse::time::chrono_compat::{duration, timestamp, utc};
+use datum_parse::time::TimestampExt;
+use jiff::Timestamp;
 use serde_json::Value as JsonValue;
 
 use super::kept::Plan;
@@ -81,14 +83,14 @@ pub(super) fn integrity_pending(
             // instant (a spec, a timeless row), is the whole field.
             let hids: Vec<String> = changed.iter().map(|c| c.0.clone()).collect();
             let durs: BTreeMap<String, chrono::Duration> = (db.entries_of(&hids)?.into_iter())
-                .map(|e| (e.hid.to_string(), e.elapsed()))
+                .map(|e| (e.hid.to_string(), duration(e.elapsed())))
                 .collect();
             let mut edges: BTreeMap<String, Option<chrono::DateTime<chrono::Utc>>> =
                 BTreeMap::new();
             for (hid, field, at) in changed {
                 let edge = at.parse::<chrono::DateTime<chrono::Utc>>().ok().map(|at| {
                     let dur = durs.get(&hid).copied().unwrap_or_default();
-                    at - dur.max(BLOCK_REACH)
+                    at - dur.max(duration(BLOCK_REACH))
                 });
                 let was = edges.entry(field).or_insert(edge);
                 *was = was.zip(edge).map(|(a, b)| a.min(b));
@@ -99,7 +101,7 @@ pub(super) fn integrity_pending(
             for (field, edge) in edges {
                 let (from, repeats) = match edge {
                     Some(edge) => {
-                        let (from, repeats) = repeats_from(db.conn(), &field, edge)?;
+                        let (from, repeats) = repeats_from(db.conn(), &field, timestamp(edge))?;
                         (Some(from), repeats)
                     }
                     None => (
@@ -111,7 +113,7 @@ pub(super) fn integrity_pending(
                     ),
                 };
                 found.repeats.extend(repeats);
-                read.insert(field, from);
+                read.insert(field, from.map(utc));
             }
             let kept: Vec<Kept> = kept
                 .iter()
@@ -127,9 +129,10 @@ pub(super) fn integrity_pending(
                     let entry = rows.get(&hid)?.clone();
                     let before = |from: &Option<chrono::DateTime<chrono::Utc>>| {
                         let edge = entry.leading_edge_utc();
-                        from.zip(edge).is_some_and(|(from, edge)| edge < from)
+                        from.zip(edge)
+                            .is_some_and(|(from, edge)| edge < timestamp(from))
                     };
-                    let span = from.map(|from| (from, to));
+                    let span = from.map(|from| (timestamp(from), to.map(timestamp)));
                     // Kept: a repeat of a field no change reached, or one
                     // before where its changed field was read from.
                     (read.get(&entry.field).is_none_or(before)).then_some(Repeat { entry, span })
@@ -145,7 +148,9 @@ pub(super) fn integrity_pending(
     });
     let kept = (found.repeats.iter())
         .filter_map(|r| {
-            let (from, to) = r.span.map_or((None, None), |(from, to)| (Some(from), to));
+            let (from, to) = r
+                .span
+                .map_or((None, None), |(from, to)| (Some(utc(from)), to.map(utc)));
             serde_json::to_string(&(r.entry.hid.to_string(), from, to)).ok()
         })
         .collect();
@@ -366,15 +371,12 @@ fn collect_repeated_state_live(
     use datum_parse::time::{format_human_duration, DurationPrecision};
     let (mut opens, closes): (Vec<Repeat>, Vec<Repeat>) =
         repeats.into_iter().partition(|r| r.span.is_some());
-    let now = DatumTime::now().utc();
-    type Span = (
-        chrono::DateTime<chrono::Utc>,
-        Option<chrono::DateTime<chrono::Utc>>,
-    );
-    let secs = |(from, to): Span| (to.unwrap_or(now) - from).num_seconds();
+    let now = DatumTime::now().timestamp();
+    type Span = (Timestamp, Option<Timestamp>);
+    let secs = |(from, to): Span| (to.unwrap_or(now) - from).as_secs();
     opens.sort_by_key(|r| std::cmp::Reverse(r.span.map_or(0, secs)));
-    let clock = |t: chrono::DateTime<chrono::Utc>| {
-        let t = local_naive(&datum_core::time::Zone::host(), t);
+    let clock = |t: Timestamp| {
+        let t = datum_core::time::Zone::host().local_naive(t);
         format!(
             "{} {}",
             datum_core::time::ymd(t.date()),

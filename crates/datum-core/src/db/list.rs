@@ -1,12 +1,13 @@
 //! Multi-row read paths: per-field lists, time-window lists, and the unified
 //! `list_entries` query that backs `tail`/`head`.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::params;
 use serde_json::Value as JsonValue;
 
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
+use crate::time::TimestampExt;
 
 use super::row_mapper::{build_datum_time, row_to_entry};
 use super::spec::NOT_META_FIELD_SQL;
@@ -138,7 +139,7 @@ impl Db {
     pub fn list_entries_created_after(
         &self,
         fields: &[&str],
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Entry>> {
         let mut sql = format!("SELECT * FROM entries WHERE {LIVE_SQL} AND create_time > ?");
         let mut bindings: Vec<String> = vec![since.to_rfc3339()];
@@ -377,7 +378,7 @@ mod tests {
     #[test]
     fn the_listing_reads_are_index_ordered() {
         let db = Db::open_in_memory().unwrap();
-        let time: DateTime<Utc> = "2026-09-12T00:00:00Z".parse().unwrap();
+        let time: Timestamp = "2026-09-12T00:00:00Z".parse().unwrap();
         let before = Some((time, "walk:2026-09-12T00:00:00.000Z".to_string()));
         for fields in [vec![], vec!["walk".to_string()]] {
             let index = if fields.is_empty() {
@@ -434,14 +435,20 @@ mod tests {
     fn a_timeline_is_the_listing_narrowed() {
         use crate::action::Action;
         use crate::entry::{Entry, Verb};
+        use crate::time::chrono_compat;
         use crate::time::DatumTime;
+        use jiff::SignedDuration;
         use serde_json::json;
 
         let db = Db::open_in_memory().unwrap();
-        let base: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
+        let base: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
         let at = |min: i64, offset_minutes: i32, zone: Option<&str>| {
-            DatumTime::from_stored(base + chrono::Duration::minutes(min), offset_minutes, zone)
-                .with_uncertainty((min == 20).then(|| "PT1M".into()))
+            DatumTime::from_stored(
+                chrono_compat::utc(base + SignedDuration::from_mins(min)),
+                offset_minutes,
+                zone,
+            )
+            .with_uncertainty((min == 20).then(|| "PT1M".into()))
         };
         let utc = |min| Some(at(min, 0, Some("UTC")));
         let chicago = |min| Some(at(min, -300, Some("America/Chicago")));
@@ -481,8 +488,8 @@ mod tests {
         };
         let window = |from, to| ListParams {
             metric: TimeMetric::At,
-            start_utc: utc(from).map(|t| t.utc()),
-            end_utc: utc(to).map(|t| t.utc()),
+            start_utc: utc(from).map(|t| t.timestamp()),
+            end_utc: utc(to).map(|t| t.timestamp()),
             ..walk.clone()
         };
         let all = ListParams {

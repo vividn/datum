@@ -8,6 +8,7 @@
 //! ops never starts, joins or syncs with a chain ([`refuse`]).
 
 use ed25519_dalek::{Signer, SigningKey};
+use jiff::SignedDuration;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -22,8 +23,7 @@ use crate::db::Db;
 use crate::entry::{Entry, Verb};
 use crate::error::{DatumError, Result};
 use crate::history::ChangeKind;
-use crate::time::utc_now;
-use crate::time::DatumTime;
+use crate::time::{now_timestamp, DatumTime};
 
 /// The `_meta` key holding this copy's debug device's secret key.
 const DEBUG_DEVICE: &str = "debug_device";
@@ -133,7 +133,7 @@ impl Db {
             let mut seen = Vec::new();
             for i in 0..=n {
                 let now = DatumTime::now();
-                let at = now.at_utc(now.utc() - chrono::Duration::minutes(i as i64 + 1))?;
+                let at = now.at_utc(now.plus(-SignedDuration::from_mins(i as i64 + 1)))?;
                 let state = Some(json!("logged"));
                 let e = Entry::new("debug", Verb::Point, state, None, Some(at), None, "debug");
                 insert_entry_in_tx_pub(tx, &e, ConflictStrategy::Ignore)?;
@@ -224,7 +224,7 @@ impl Db {
 fn edited(base: &Entry, state: &str) -> Entry {
     let mut e = base.clone();
     e.state = Some(json!(state));
-    e.modify_time = utc_now();
+    e.modify_time = now_timestamp();
     e.content_hash = e.expected_content_hash();
     e
 }

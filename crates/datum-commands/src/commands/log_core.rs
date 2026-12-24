@@ -18,8 +18,8 @@ use datum_core::{
 };
 use datum_parse::input::{split_key_value, TimeArgs};
 use datum_parse::spec_keys::{parse_key_decl, KeyKind, SpecKeyWords};
-use datum_parse::time::chrono_compat::timestamp;
-use datum_parse::time::utc_now;
+use datum_parse::time::chrono_compat::{timestamp, utc};
+use datum_parse::time::{now_timestamp, utc_now};
 use serde_json::{json, Value as JsonValue};
 use std::collections::BTreeMap;
 
@@ -597,7 +597,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         // onto the entry's `user_asserted_last_state` for the post-write
         // mismatch detector.
         if args.last_state.is_some() && matches!(action, Action::Stop) {
-            match db.find_open_block(&field, base_time.utc())? {
+            match db.find_open_block(&field, base_time.timestamp())? {
                 // Each names the flag typed: -L in the shape of its other refusals.
                 None if args.ensure_last_state => anyhow::bail!(
                     "-L {}: {field} has no open block, so nothing is written",
@@ -664,8 +664,8 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         client,
     );
     if let Some(now) = created {
-        entry.create_time = now.utc();
-        entry.modify_time = now.utc();
+        entry.create_time = now.timestamp();
+        entry.modify_time = now.timestamp();
     }
 
     // da-5ns.3: stamp the reserved columns extracted upstream onto the
@@ -818,11 +818,11 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     }
 
     if args.no_metadata {
-        entry.create_time = chrono::DateTime::UNIX_EPOCH;
-        entry.modify_time = chrono::DateTime::UNIX_EPOCH;
+        entry.create_time = jiff::Timestamp::UNIX_EPOCH;
+        entry.modify_time = jiff::Timestamp::UNIX_EPOCH;
         entry.client_id.clear();
     } else if entry.at.is_none() {
-        entry.create_time = crate::args::own_create_time(entry.create_time);
+        entry.create_time = timestamp(crate::args::own_create_time(utc(entry.create_time)));
         entry.modify_time = entry.create_time;
     }
 
@@ -934,7 +934,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     }
     if let (true, Some(t), None) = (args.if_changed, &entry.at, &entry.dur) {
         if let Some((state, Some(hid))) = db
-            .batch_governing_at(&[&entry.field], t.utc())?
+            .batch_governing_at(&[&entry.field], t.timestamp())?
             .remove(&entry.field)
         {
             if Some(&state) == entry.state.as_ref() {
@@ -1975,7 +1975,7 @@ pub(crate) fn resolve_underscore_state(
     // as the timeline reads at this moment" — consistent with `datum now`
     // even when the entry being logged is backdated.
     match db
-        .resolve_state_back(field, n, utc_now())
+        .resolve_state_back(field, n, now_timestamp())
         .map_err(anyhow::Error::from)?
     {
         Some(resolved) => Ok(Some(resolved)),

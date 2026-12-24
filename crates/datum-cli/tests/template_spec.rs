@@ -7,7 +7,7 @@ use crate::common;
 use common::run_cli;
 use datum_core::db::Db;
 use datum_core::test_util::fresh_db;
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
 
 const BOARD: &str = "[kit]\nname = \"board\"\n\n[[field]]\nname = \"issue__%hid:8%\"\n\
                      verb = \"switch\"\nstates = { queued = {}, in_progress = {}, done = {} }\n";
@@ -55,7 +55,7 @@ fn an_issue_written_through_the_template_and_one_switched_directly_both_get_its_
         ("issue__2qvk0dk4", "done"),
     ] {
         assert_eq!(states(&db, field), Some(all.clone()), "{field}");
-        let state = db.state_at(field, utc_now()).unwrap();
+        let state = db.state_at(field, now_timestamp()).unwrap();
         assert_eq!(state, Some(serde_json::json!(now)), "{field}");
     }
     assert_eq!(
@@ -168,7 +168,7 @@ fn a_template_with_auto_setup_off_refuses_a_never_written_name_unless_setup() {
     run_cli(&["switch", "issue__abcdefgh", "queued", "--setup"], &db).unwrap();
     // Now it exists, and logs as before.
     run_cli(&["switch", "issue__abcdefgh", "done"], &db).unwrap();
-    let state = db.state_at("issue__abcdefgh", utc_now()).unwrap();
+    let state = db.state_at("issue__abcdefgh", now_timestamp()).unwrap();
     assert_eq!(state, Some(serde_json::json!("done")));
     run_cli(&["add", "issue__%hid:8%", "--id", "doc", "--setup"], &db).unwrap();
     // A field no template covers is the db's, which creates it.

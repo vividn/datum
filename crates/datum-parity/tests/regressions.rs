@@ -11,6 +11,7 @@
 //! daydumb's renderer drifts from the algorithm here, this whole
 //! module fails fast.
 
+use datum_core::time::chrono_compat::timestamp;
 use datum_parity::colors::{contrast_text_color, field_color, md5_color, state_color};
 use datum_parity::specs;
 
@@ -221,7 +222,7 @@ fn da_zwct_a_duration_block_precedes_its_at() {
     );
     assert_eq!(
         e.computed_start_utc().unwrap(),
-        block_start,
+        timestamp(block_start),
         "and derives its start by walking the duration BACK — the reading \
          `durationBlocks.ts` has always had"
     );

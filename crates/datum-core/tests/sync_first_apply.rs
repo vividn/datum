@@ -7,11 +7,11 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use chrono::{Duration, TimeZone, Utc};
 use datum_core::db::{ConflictStrategy, Db};
 use datum_core::dur::Dur;
 use datum_core::entry::{Entry, Verb};
-use datum_core::time::DatumTime;
+use datum_core::time::{chrono_compat, DatumTime};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
 /// `n` entries over a dozen fields, one per 10 minutes: switches, occurs
@@ -19,10 +19,14 @@ use serde_json::json;
 /// inserted, as a restored backup: no op covers them, so each is signed a
 /// baseline, and live and tombstone baselines alternate in seq.
 fn populate(db: &Db, n: usize) {
-    let base = Utc.with_ymd_and_hms(2026, 9, 14, 12, 0, 0).unwrap();
+    let base = "2026-09-14T12:00:00Z".parse::<Timestamp>().unwrap();
     let entries: Vec<Entry> = (1..=n)
         .map(|i| {
-            let t = DatumTime::from_stored(base - Duration::minutes(10 * i as i64), 0, Some("UTC"));
+            let t = DatumTime::from_stored(
+                chrono_compat::utc(base - SignedDuration::from_mins(10 * i as i64)),
+                0,
+                Some("UTC"),
+            );
             let (verb, state, dur) = match i % 3 {
                 0 => (Verb::Point, json!(true), Some(Dur::moment())),
                 1 => (Verb::Switch, json!(["on", "off"][i % 2]), None),

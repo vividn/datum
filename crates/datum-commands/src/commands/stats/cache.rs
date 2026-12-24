@@ -14,7 +14,7 @@
 
 use datum_core::db::{CachedDay, CachedState, Dirty, Refill};
 use datum_core::migrations::CURRENT_SCHEMA_VERSION;
-use datum_parse::time::chrono_compat::{civil, read_as_utc};
+use datum_parse::time::chrono_compat::{civil, duration, read_as_utc, timestamp};
 use datum_parse::time::ymd;
 use datum_parse::Dur;
 
@@ -54,7 +54,7 @@ impl<'a> Cache<'a> {
     /// are read in the zone of now.
     fn new(db: &'a Db) -> Result<Self> {
         let now = DatumTime::now().utc();
-        let zones = &db.zone_timeline(Zone::host(), Some(now - Duration::days(4)))?;
+        let zones = &db.zone_timeline(Zone::host(), Some(timestamp(now - Duration::days(4))))?;
         let today = local_date_at(zones, now);
         let (mut dirty, mut zone) = (BTreeMap::new(), None);
         for row in db.stats_cache_open(&stamp())? {
@@ -157,7 +157,7 @@ impl<'a> Cache<'a> {
                     return Ok(None);
                 };
                 let since = from.map(|d| read_as_utc(d.into()) - Duration::days(4));
-                let zones = self.db.zone_timeline(Zone::host(), since)?;
+                let zones = self.db.zone_timeline(Zone::host(), since.map(timestamp))?;
                 let until = midnight(&zones, self.today);
                 let timeline =
                     load_timeline(field, self.db, from.map(|d| midnight(&zones, d)), until)?;
@@ -331,7 +331,8 @@ pub fn check_sample(
         // The day's zones, to three days after it: not on to now (da-l8240).
         let since = read_as_utc(date.into()) - Duration::days(4);
         let until = read_as_utc(next.into()) + Duration::days(3);
-        let zones = db.zone_timeline_between(Zone::host(), Some(since), Some(until))?;
+        let zones =
+            db.zone_timeline_between(Zone::host(), Some(timestamp(since)), Some(timestamp(until)))?;
         let edges = [midnight(&zones, date), midnight(&zones, next)];
         let timeline = load_timeline(&field, db, Some(edges[0]), edges[1])?;
         let fresh = cut(&timeline, &edges)
@@ -372,7 +373,7 @@ fn near(
         .map(|(hid, ..)| hid.clone())
         .collect();
     let durs: BTreeMap<String, Duration> = (db.entries_of(&hids)?.into_iter())
-        .map(|e| (e.hid.to_string(), e.elapsed()))
+        .map(|e| (e.hid.to_string(), duration(e.elapsed())))
         .collect();
     let (mut edges, mut rest) = (BTreeSet::new(), BTreeSet::new());
     for (hid, field, at) in changed {

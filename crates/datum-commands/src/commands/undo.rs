@@ -30,7 +30,8 @@ use datum_core::{
     ids::Hid,
     last_docs, undo_log,
 };
-use datum_parse::time::system_now;
+use datum_parse::time::chrono_compat::utc;
+use datum_parse::time::system_timestamp;
 
 use crate::{
     args::{OutputFlagsExt, RedoArgs, RevertArgs, UndoArgs},
@@ -182,7 +183,7 @@ fn step_at_cursor(db: &Db, skip_changed: bool) -> Result<Step> {
     Ok(Step {
         action: Some(action.id),
         took: Vec::new(),
-        time: action.time,
+        time: utc(action.time),
         skipped: [action.skipped, skipped].concat(),
         report,
         members,
@@ -236,7 +237,7 @@ fn last_on_fields(db: &Db, fields: &[String]) -> Result<Step> {
     Ok(Step {
         action: None,
         took,
-        time: time.unwrap_or_else(system_now),
+        time: utc(time.unwrap_or_else(system_timestamp)),
         skipped: Vec::new(),
         report: String::new(),
         members: all,
@@ -337,7 +338,7 @@ fn redo_stack(
             undo_log::set_redone(tx, id)?;
             Ok((time, all_skipped, steps))
         })?;
-    warn_if_stale("redoing a change from", time);
+    warn_if_stale("redoing a change from", utc(time));
     if all_skipped {
         eprintln!(
             "redo: the undo left every entry of that command as another copy left it, \
@@ -550,7 +551,7 @@ fn show_step(
     output: &OutputArgs,
 ) {
     if let Echo::Undo(time) = echo {
-        let time = time.unwrap_or(before.modify_time);
+        let time = time.unwrap_or(utc(before.modify_time));
         return show_undone(before, after, time, registry, output);
     }
     match (before.deleted_at.is_some(), after.deleted_at.is_some()) {
@@ -600,7 +601,7 @@ fn show_steps(
                     deleted_at: None,
                     ..spec.clone()
                 };
-                show_undone(&was, spec, spec.create_time, registry, output);
+                show_undone(&was, spec, utc(spec.create_time), registry, output);
             }
             Echo::Redo => show_delete(spec, registry, output),
         }

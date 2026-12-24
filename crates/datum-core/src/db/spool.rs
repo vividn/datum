@@ -42,13 +42,13 @@ use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use super::{sidecar, sync, Db};
 use crate::error::{DatumError, Result};
-use crate::time::system_now;
+use crate::time::{parse_rfc3339, system_timestamp, TimestampExt};
 
 /// How long a drain waits for the write lock before leaving the lines for
 /// the next: it runs before every command, which must not wait on it.
@@ -108,7 +108,7 @@ fn lines(spool: &Path) -> Result<(Vec<Line>, Vec<PathBuf>)> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Default::default()),
         Err(e) => return Err(e.into()),
     };
-    let found = system_now().to_rfc3339();
+    let found = system_timestamp().to_rfc3339();
     let (mut read, mut kept, mut aside) = (Vec::new(), Vec::new(), Vec::new());
     for (l, line, last) in pieces(&bytes) {
         match line {
@@ -207,7 +207,7 @@ fn queued(conn: &Connection, spool: &Path) -> usize {
 /// at `at` (da-0aup5): unless each time it gives an entry of `field`, where
 /// it puts one or where one was, is after `at`. A block may span `at`, so
 /// it lands before.
-fn lands_before(conn: &Connection, (_, line): &Line, field: &str, at: DateTime<Utc>) -> bool {
+fn lands_before(conn: &Connection, (_, line): &Line, field: &str, at: Timestamp) -> bool {
     let ops = line["ops"].as_array().map_or(&[][..], Vec::as_slice);
     let mut times = Vec::new();
     for op in ops.iter().filter(|op| op["field"] == field) {
@@ -250,7 +250,7 @@ fn lands_before(conn: &Connection, (_, line): &Line, field: &str, at: DateTime<U
     times.is_empty()
         || times
             .iter()
-            .any(|t| DateTime::parse_from_rfc3339(t).map_or(true, |t| t.with_timezone(&Utc) <= at))
+            .any(|t| parse_rfc3339(t).map_or(true, |t| t <= at))
 }
 
 /// Land one line, in its own transaction: ops computed already, so the
@@ -479,7 +479,7 @@ impl Db {
     /// Is the first change queued beside this database, not landed yet, one
     /// a write reading `field`'s state at `at` lands after (da-0aup5)?
     /// Reads only, so it needs no lock.
-    pub fn spool_due(&self, field: &str, at: DateTime<Utc>) -> bool {
+    pub fn spool_due(&self, field: &str, at: Timestamp) -> bool {
         let Some(path) = &self.path else {
             return false;
         };
@@ -501,11 +501,11 @@ impl Db {
     /// [`Self::drain_spool`], stopping at the first line a write reading
     /// `field`'s state at `at` lands before: that line and the ones after
     /// it land after the write.
-    pub fn drain_spool_due(&self, field: &str, at: DateTime<Utc>) -> Result<Drained> {
+    pub fn drain_spool_due(&self, field: &str, at: Timestamp) -> Result<Drained> {
         self.drain(Some((field, at)))
     }
 
-    fn drain(&self, due: Option<(&str, DateTime<Utc>)>) -> Result<Drained> {
+    fn drain(&self, due: Option<(&str, Timestamp)>) -> Result<Drained> {
         let Some(path) = &self.path else {
             return Ok(Drained::default());
         };
@@ -600,7 +600,7 @@ impl Db {
         let to = beside(path, ".spool.rejected");
         append_line(
             &to,
-            format!("{}\t{first}", system_now().to_rfc3339()).as_bytes(),
+            format!("{}\t{first}", system_timestamp().to_rfc3339()).as_bytes(),
         )?;
         replace(
             &spool,
@@ -619,7 +619,7 @@ impl Spool {
             return Ok(false);
         }
         let last = last_docs(&snapshot.conn)?.filter(|l| Some(l) != self.last.as_ref());
-        let now = system_now();
+        let now = system_timestamp();
         let line = json!({
             // Compared only for equality with the last line committed: a
             // random hid, so no two lines can share one.

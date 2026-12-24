@@ -19,6 +19,7 @@
 //!
 //! Used from [`super::show_action_with_context`] when `Show::All`.
 
+use datum_core::time::TimestampExt;
 use datum_core::{entry::Entry, visible::visible};
 use serde_json::Value as JsonValue;
 
@@ -217,6 +218,7 @@ mod tests {
     use datum_core::dur::Dur;
     use datum_core::entry::Verb;
     use datum_core::ids::{Hid, Slug};
+    use datum_core::time::chrono_compat::timestamp;
     use serde_json::json;
 
     fn empty_entry() -> Entry {
@@ -234,12 +236,16 @@ mod tests {
             lat: None,
             lon: None,
             location: None,
-            create_time: chrono::DateTime::parse_from_rfc3339("2026-05-13T09:15:00Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
-            modify_time: chrono::DateTime::parse_from_rfc3339("2026-05-13T09:16:00Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
+            create_time: timestamp(
+                chrono::DateTime::parse_from_rfc3339("2026-05-13T09:15:00Z")
+                    .unwrap()
+                    .with_timezone(&chrono::Utc),
+            ),
+            modify_time: timestamp(
+                chrono::DateTime::parse_from_rfc3339("2026-05-13T09:16:00Z")
+                    .unwrap()
+                    .with_timezone(&chrono::Utc),
+            ),
             client_id: "dev-1".to_string(),
             id_structure: None,
             field_structure: None,

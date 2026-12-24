@@ -3,11 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::params;
 
 use crate::error::{DatumError, Result};
 use crate::ids::Hid;
+use crate::time::{parse_rfc3339, TimestampExt};
 
 use super::spec::NOT_META_FIELD_SQL;
 use super::types::{
@@ -18,7 +19,7 @@ use super::Db;
 
 /// A state, how many live entries carry it, and its last use
 /// ([`Db::field_state_uses`]).
-pub type StateUse = (serde_json::Value, usize, Option<DateTime<Utc>>);
+pub type StateUse = (serde_json::Value, usize, Option<Timestamp>);
 
 /// How far back [`Db::field_frecency`] reads, in weeks.
 pub const FRECENCY_HORIZON_WEEKS: i64 = 26;
@@ -41,7 +42,7 @@ impl Db {
     pub fn count_entries_filtered(
         &self,
         fields: &[String],
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> Result<usize> {
         let (where_clause, bindings) = filtered_where(fields, since);
         let sql =
@@ -73,7 +74,7 @@ impl Db {
         &self,
         fields: &[String],
         group_col: GroupColumn,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> Result<Vec<super::GroupCount>> {
         let col = group_col.as_sql();
         let (where_clause, bindings) = filtered_where(fields, since);
@@ -104,7 +105,7 @@ impl Db {
     pub fn list_entry_ids(
         &self,
         fields: &[String],
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
         limit: Option<usize>,
         oldest_first: bool,
         as_slug: bool,
@@ -277,8 +278,8 @@ impl Db {
         let mut uses: Vec<_> = uses
             .into_values()
             .map(|(state, n, last)| {
-                let last = last.and_then(|t| DateTime::parse_from_rfc3339(&t).ok());
-                (state, n, last.map(|t| t.with_timezone(&Utc)))
+                let last = last.and_then(|t| parse_rfc3339(&t).ok());
+                (state, n, last)
             })
             .collect();
         uses.sort_by(|a, b| {
@@ -298,8 +299,8 @@ impl Db {
     /// `entries_modify_time_ms` (a row is modified no earlier than it is
     /// created), not a walk of the whole history. A field unused for that
     /// long is absent, which is a score of 0.
-    pub fn field_frecency(&self, now: DateTime<Utc>) -> Result<HashMap<String, f64>> {
-        let horizon = now - chrono::Duration::weeks(FRECENCY_HORIZON_WEEKS);
+    pub fn field_frecency(&self, now: Timestamp) -> Result<HashMap<String, f64>> {
+        let horizon = now - SignedDuration::from_hours(24 * 7 * FRECENCY_HORIZON_WEEKS);
         let mut stmt = self.conn.prepare(&format!(
             "SELECT field, max(0, CAST(julianday(?1) - julianday(create_time) AS INTEGER)) AS age, \
                     COUNT(*) \
@@ -329,8 +330,8 @@ impl Db {
     /// of its live entries, a declaration not being a use. Read over the
     /// same [`FRECENCY_HORIZON_WEEKS`] as [`Db::field_frecency`], by the same
     /// seek, so a field unused for that long is absent.
-    pub fn field_recency(&self, now: DateTime<Utc>) -> Result<HashMap<String, DateTime<Utc>>> {
-        let horizon = now - chrono::Duration::weeks(FRECENCY_HORIZON_WEEKS);
+    pub fn field_recency(&self, now: Timestamp) -> Result<HashMap<String, Timestamp>> {
+        let horizon = now - SignedDuration::from_hours(24 * 7 * FRECENCY_HORIZON_WEEKS);
         let mut stmt = self.conn.prepare(&format!(
             "SELECT field, CAST(ROUND((MAX(julianday(create_time)) - 2440587.5) * 86400000) AS INTEGER) \
              FROM entries WHERE modify_time_ms >= ?1 AND {LIVE_SQL} AND {} \
@@ -343,7 +344,7 @@ impl Db {
         let mut out = HashMap::new();
         for row in rows {
             let (field, ms) = row.map_err(DatumError::Db)?;
-            if let Some(at) = DateTime::from_timestamp_millis(ms) {
+            if let Ok(at) = Timestamp::from_millisecond(ms) {
                 out.insert(field, at);
             }
         }
@@ -355,18 +356,18 @@ impl Db {
 mod tests {
     use super::*;
     use crate::entry::{Entry, Verb};
+    use crate::time::chrono_compat::utc;
     use crate::time::DatumTime;
-    use chrono::{TimeZone, Utc};
 
     fn push(db: &Db, field: &str, secs: i64) {
         let t =
-            Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap() + chrono::Duration::seconds(secs);
+            "2026-01-01T00:00:00Z".parse::<Timestamp>().unwrap() + SignedDuration::from_secs(secs);
         db.insert_entry(&Entry::new_legacy(
             field,
             Verb::Switch,
             Some(serde_json::json!("on")),
             None,
-            Some(DatumTime::from_stored(t, 0, Some("UTC"))),
+            Some(DatumTime::from_stored(utc(t), 0, Some("UTC"))),
             None,
             "d1",
         ))

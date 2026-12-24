@@ -10,6 +10,7 @@
 //! and so does a duration on any timeless entry (da-mec79).
 
 use crate::common;
+use datum_core::time::TimestampExt;
 
 use common::run_cli;
 use datum_core::dur::Dur;
@@ -334,8 +335,8 @@ fn a_minus_t_id_sorts_beside_the_occur_ids_of_its_time() {
     run_cli(&["occur", "y", "-T"], &db).expect("occur y -T");
     let timeless = datum_core::test_util::logged_entries(&db, "y")[0].clone();
     let at = |mins: i64| {
-        (timeless.create_time + chrono::Duration::minutes(mins))
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        let ms = timeless.create_time.timestamp_millis() + mins * 60_000;
+        datum_core::time::rfc3339::millis_text(ms)
     };
     for t in [at(-1), at(0), at(1)] {
         run_cli(&["occur", "y", "-t", &t], &db).expect("occur y -t");

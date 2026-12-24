@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, FixedOffset, Offset, Utc};
+use jiff::Timestamp;
 
+use crate::time::chrono_compat::timestamp;
 use crate::time::datum_time::DatumTime;
 use crate::time::resolve::iana;
 
@@ -346,6 +348,16 @@ pub fn now() -> DatumTime {
 /// them are judged by, so an installed clock (`script --now`) moves it.
 pub fn utc_now() -> DateTime<Utc> {
     current().map_or_else(system_now, |c| c.now().utc())
+}
+
+/// [`utc_now`] as jiff's.
+pub fn now_timestamp() -> Timestamp {
+    timestamp(utc_now())
+}
+
+/// [`system_now`] as jiff's.
+pub fn system_timestamp() -> Timestamp {
+    timestamp(system_now())
 }
 
 /// The machine's time: what another machine or a later run judges (an op's

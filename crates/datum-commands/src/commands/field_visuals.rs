@@ -29,6 +29,7 @@ use datum_core::state::FieldStateRows;
 use datum_core::time::ZoneTimeline;
 use datum_layout::dayview::{BlockFill, DayviewBlock, DayviewPoint, LabelAt, MarkLabel};
 use datum_parse::time::chrono_compat::{local_naive, timestamp};
+use datum_parse::time::TimestampExt;
 use datum_parse::time::{format_human_duration, DurationPrecision};
 use serde_json::Value as JsonValue;
 
@@ -100,7 +101,7 @@ pub(crate) fn switch_regions(
     (from, until): (DateTime<Utc>, DateTime<Utc>),
     open_end_ms: i64,
 ) -> Vec<SwitchRegion> {
-    let changes = rows.changes_between_by_row(from, until);
+    let changes = rows.changes_between_by_row(timestamp(from), timestamp(until));
     let mut out: Vec<SwitchRegion> = Vec::new();
     for (i, c) in changes.iter().enumerate() {
         let mut start_ms = c.at.timestamp_millis();
@@ -171,7 +172,7 @@ pub(crate) fn dur_seconds(entry: &Entry) -> Option<i64> {
 /// compiles at `occur − dur`. A row's trailing edge needs no helper: it
 /// is `occur_ms` itself.
 pub(crate) fn leading_edge_ms(entry: &Entry, occur_ms: i64) -> i64 {
-    occur_ms - entry.elapsed().num_milliseconds().max(0)
+    occur_ms - entry.elapsed().as_millis().max(0) as i64
 }
 
 /// Verb-driven render of one field's blocks and points in the dayview shape.
@@ -278,7 +279,7 @@ pub(crate) fn render_field_visuals(
                     // says, and a dot where it does not (da-xo58u). An
                     // occur is a dot.
                     let moment = entry.state.is_some()
-                        && !is_inactive_state(rows.at(occur_dt.utc(), None).as_ref());
+                        && !is_inactive_state(rows.at(occur_dt.timestamp(), None).as_ref());
                     points.push(dot_of(entry, occur_ms, field, spec, moment));
                 }
             }

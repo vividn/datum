@@ -7,6 +7,7 @@ use datum_commands::cmd::dispatch_argv;
 use datum_core::db::Db;
 use datum_core::entry::Entry;
 use datum_core::test_util::{advance_time, freeze_system_time, freeze_time, fresh_db};
+use datum_parse::time::chrono_compat::timestamp;
 use datum_parse::time::{system_now, utc_now};
 
 const NOW: &str = "2026-03-10T12:00:00Z";
@@ -43,8 +44,8 @@ fn the_time_flags_move_at_and_never_the_create_time() {
     ] {
         let e = logged(&format!("moment coffee -z UTC{flags}"));
         assert_eq!(e.at.unwrap().utc(), t(at), "at of{flags}");
-        assert_eq!(e.create_time, t(NOW), "create_time of{flags}");
-        assert_eq!(e.modify_time, t(NOW), "modify_time of{flags}");
+        assert_eq!(e.create_time, timestamp(t(NOW)), "create_time of{flags}");
+        assert_eq!(e.modify_time, timestamp(t(NOW)), "modify_time of{flags}");
     }
 }
 
@@ -60,7 +61,7 @@ fn a_period_a_day_and_a_record_are_created_now_too() {
     for e in [period, day, record] {
         assert_eq!(
             (e.create_time, e.modify_time),
-            (t(NOW), t(NOW)),
+            (timestamp(t(NOW)), timestamp(t(NOW))),
             "{}",
             e.field
         );
@@ -111,7 +112,7 @@ fn an_ops_clock_is_the_machines_under_a_frozen_now() {
     let db = fresh_db();
     run(&db, "moment coffee");
     let e = db.entries_for_field("coffee", None).unwrap().remove(0);
-    assert_eq!(e.create_time, t("2099-01-01T00:00:00Z"));
+    assert_eq!(e.create_time, timestamp(t("2099-01-01T00:00:00Z")));
     let hlc: String = db
         .conn()
         .query_row("SELECT MAX(hlc) FROM ops", [], |r| r.get(0))

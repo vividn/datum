@@ -20,14 +20,14 @@
 //! `redo` use instead: they never refuse on age, they only say how old the
 //! change they are about to move was.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{params, OptionalExtension};
 
 use crate::db::Db;
 use crate::error::{DatumError, Result};
 use crate::history::ChangeKind;
 use crate::ids::Hid;
-use crate::time::system_now;
+use crate::time::{parse_rfc3339, system_timestamp, TimestampExt};
 
 /// Singleton row id for the `last_docs` table.
 pub(crate) const LAST_DOCS_ROW: i64 = 1;
@@ -40,7 +40,7 @@ pub const PROTECTION_WINDOW_MINUTES: i64 = 15;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LastDocsRef {
     pub hids: Vec<Hid>,
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
 }
 
 /// Replace the last-docs pointer with the given hids. An empty `hids`
@@ -50,7 +50,7 @@ pub fn set_last_docs(db: &Db, hids: &[Hid]) -> Result<()> {
         return Ok(());
     }
     let json = serde_json::to_string(hids)?;
-    let now = system_now().to_rfc3339();
+    let now = system_timestamp().to_rfc3339();
     db.conn().execute(
         "INSERT INTO last_docs (id, hids, time) VALUES (?1, ?2, ?3)
          ON CONFLICT(id) DO UPDATE SET hids = excluded.hids, time = excluded.time",
@@ -113,15 +113,14 @@ pub fn get_last_docs(db: &Db) -> Result<Option<LastDocsRef>> {
         return Ok(None);
     };
     let hids: Vec<Hid> = serde_json::from_str(&hids_json)?;
-    let time = DateTime::parse_from_rfc3339(&time_str)
-        .map_err(|e| DatumError::Other(format!("bad last_docs time: {e}")))?
-        .with_timezone(&Utc);
+    let time = parse_rfc3339(&time_str)
+        .map_err(|e| DatumError::Other(format!("bad last_docs time: {e}")))?;
     Ok(Some(LastDocsRef { hids, time }))
 }
 
 /// Has the pointer been touched within the protection window?
-pub fn within_protection_window(reference_time: DateTime<Utc>, now: DateTime<Utc>) -> bool {
-    now - reference_time <= Duration::minutes(PROTECTION_WINDOW_MINUTES)
+pub fn within_protection_window(reference_time: Timestamp, now: Timestamp) -> bool {
+    now - reference_time <= SignedDuration::from_mins(PROTECTION_WINDOW_MINUTES)
 }
 
 /// How old the pointer may get before `undo` / `redo` SAY so. Not a gate:
@@ -133,9 +132,9 @@ pub const STALE_WARNING_MINUTES: i64 = 10;
 /// The pointer's age when it is past [`STALE_WARNING_MINUTES`], or `None`
 /// while it is fresh. The caller words the warning; this decides whether
 /// there is one.
-pub fn stale_warning_age(reference_time: DateTime<Utc>, now: DateTime<Utc>) -> Option<Duration> {
+pub fn stale_warning_age(reference_time: Timestamp, now: Timestamp) -> Option<SignedDuration> {
     let age = now - reference_time;
-    (age > Duration::minutes(STALE_WARNING_MINUTES)).then_some(age)
+    (age > SignedDuration::from_mins(STALE_WARNING_MINUTES)).then_some(age)
 }
 
 #[cfg(test)]
@@ -171,23 +170,27 @@ mod tests {
 
     #[test]
     fn protection_window_recent_pointer_is_inside() {
-        let now = system_now();
+        let now = system_timestamp();
         assert!(within_protection_window(now, now));
-        assert!(within_protection_window(now - Duration::minutes(10), now));
+        assert!(within_protection_window(
+            now - SignedDuration::from_mins(10),
+            now
+        ));
     }
 
     #[test]
     fn stale_warning_is_silent_inside_ten_minutes() {
-        let now = system_now();
+        let now = system_timestamp();
         assert!(stale_warning_age(now, now).is_none());
-        assert!(stale_warning_age(now - Duration::minutes(9), now).is_none());
+        assert!(stale_warning_age(now - SignedDuration::from_mins(9), now).is_none());
     }
 
     #[test]
     fn stale_warning_names_the_age_past_ten_minutes() {
-        let now = system_now();
-        let age = stale_warning_age(now - Duration::minutes(23), now).expect("past the line");
-        assert_eq!(age.num_minutes(), 23);
+        let now = system_timestamp();
+        let age =
+            stale_warning_age(now - SignedDuration::from_mins(23), now).expect("past the line");
+        assert_eq!(age.as_mins(), 23);
     }
 
     fn write(db: &Db, field: &str) -> Hid {
@@ -226,7 +229,10 @@ mod tests {
 
     #[test]
     fn protection_window_old_pointer_is_outside() {
-        let now = system_now();
-        assert!(!within_protection_window(now - Duration::minutes(20), now));
+        let now = system_timestamp();
+        assert!(!within_protection_window(
+            now - SignedDuration::from_mins(20),
+            now
+        ));
     }
 }

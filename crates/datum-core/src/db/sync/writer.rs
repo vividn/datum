@@ -19,6 +19,8 @@ use crate::db::{is_meta_field, Db, SPEC_FIELD};
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
 use crate::ids::Hid;
+use crate::time::parse_millis;
+use crate::time::rfc3339::millis_text;
 
 /// Why a writer's alias or other entry about the database is refused.
 const WRITES_NO_META: &str = "a writer in the sync chain: it writes entries and their fields' \
@@ -245,8 +247,7 @@ pub(crate) fn set_up_floors(conn: &Connection, hids: &[String]) -> Result<Vec<Op
     // taken.
     let made = |o: &Op| {
         let at = o.effect.get("create")?.get("create_time")?.as_str()?;
-        let at = chrono::DateTime::parse_from_rfc3339(at).ok()?;
-        Some(at.to_utc().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+        parse_millis(at).ok().map(millis_text)
     };
     hids.iter()
         .map(|hid| {

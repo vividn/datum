@@ -5,7 +5,7 @@ use anyhow::Result;
 use datum_core::db::Db;
 use datum_core::time::Zone;
 use datum_parse::time::chrono_compat::local_naive;
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
 
 use datum_core::visible::visible;
 
@@ -193,7 +193,7 @@ fn print_info_block(name: Option<&str>, path: &std::path::Path, db: Option<&Db>)
 /// fields --json` reports per field.
 pub fn tracked_ignored_counts(db: &Db) -> Result<(usize, usize)> {
     Ok(db
-        .get_tracked_fields(utc_now())?
+        .get_tracked_fields(now_timestamp())?
         .iter()
         .fold(
             (0, 0),

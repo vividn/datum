@@ -9,6 +9,7 @@
 //!   label formerly called `PrecisionUnit`) + `±N[unit]` suffix parsing.
 //! * [`datum_time`] — `DatumTime` (jiff's `Zoned`, and its uncertainty).
 //! * [`chrono_compat`] — between chrono's types and jiff's, until the port ends.
+//! * [`rfc3339`] — an instant as text, as it is stored and signed.
 //! * [`resolve`] — the one local→UTC resolution utility (`Zone`, `Resolved`,
 //!   `ZoneTimeline`). Every wall-clock→instant conversion goes through it;
 //!   `clippy.toml` disallows the jiff calls it wraps.
@@ -33,6 +34,7 @@ pub mod get_timezone;
 pub mod human_time;
 pub mod months;
 pub mod resolve;
+pub mod rfc3339;
 // `time::time` stutters, but the module is named for its content like its
 // siblings `date` and `dur`, and `pub use` below flattens it — no caller
 // ever writes the doubled path.
@@ -42,7 +44,7 @@ pub mod uncertainty;
 
 pub use self::builder::TimeBuilder;
 #[cfg(feature = "native")]
-pub use self::clock::{system_now, utc_now};
+pub use self::clock::{now_timestamp, system_now, system_timestamp, utc_now};
 pub use self::context::{DefaultDirection, TimeCtx};
 pub use self::date::{add_days, parse_date, ymd, DateArg};
 pub use self::datum_time::DatumTime;
@@ -56,6 +58,7 @@ pub use self::resolve::on_readers_clock;
 pub use self::resolve::{
     fixed_offset_minutes, iana_names, Resolved, Zone, ZoneSegment, ZoneTimeline,
 };
+pub use self::rfc3339::{parse_millis, parse_rfc3339, parse_utc, TimestampExt};
 pub use self::time::{count_stacked_flag, parse_time, TimeArg};
 pub use self::uncertainty::{
     parse_uncertainty, split_direction_suffix, split_uncertainty, uncertainty_iso, Direction,

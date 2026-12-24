@@ -1,6 +1,7 @@
 //! `datum nowview` CLI integration tests (da-vw4).
 
 use crate::common;
+use datum_parse::time::chrono_compat::timestamp;
 
 use chrono::{Duration, Utc};
 use common::run_cli;
@@ -56,14 +57,14 @@ fn nowview_with_history_renders_dayview_style_grid_and_now_line() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("focused"))
-        .time_start_utc(now - Duration::minutes(30))
+        .time_start_utc(timestamp(now - Duration::minutes(30)))
         .insert(&db);
 
     // A point 10 min ago should land inside the data area as a circle.
     entry_builder("coffee")
         .verb(Verb::Point)
         .state(serde_json::json!(1))
-        .time_start_utc(now - Duration::minutes(10))
+        .time_start_utc(timestamp(now - Duration::minutes(10)))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -146,7 +147,7 @@ fn nowview_snapshot_at_a_time_draws_that_times_states() {
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(serde_json::json!(state))
-            .time_start_utc(now - Duration::hours(ago))
+            .time_start_utc(timestamp(now - Duration::hours(ago)))
             .insert(&db)
             .hid
     });
@@ -229,8 +230,8 @@ fn nowview_block_entry_renders_in_history_window() {
     let now = utc_now();
     entry_builder("workout")
         .verb(Verb::Switch)
-        .time_start_utc(now - Duration::minutes(45))
-        .time_end_utc(now - Duration::minutes(30))
+        .time_start_utc(timestamp(now - Duration::minutes(45)))
+        .time_end_utc(timestamp(now - Duration::minutes(30)))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -314,7 +315,7 @@ fn nowview_no_field_data_still_renders_envelope() {
     // Track a field but never log to it in the visible window.
     entry_builder("yesterday-only")
         .verb(Verb::Point)
-        .time_start_utc(utc_now() - Duration::hours(48))
+        .time_start_utc(timestamp(utc_now() - Duration::hours(48)))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -343,14 +344,14 @@ fn nowview_json_emits_current_state_panel() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("focused"))
-        .time_start_utc(now - Duration::minutes(10))
+        .time_start_utc(timestamp(now - Duration::minutes(10)))
         .insert(&db);
     // Occur-only field → no ongoing state; the panel still lists it with a
     // null label as a presence cue, which the watchface renders as the bare
     // field name.
     entry_builder("coffee")
         .verb(Verb::Point)
-        .time_start_utc(now - Duration::minutes(5))
+        .time_start_utc(timestamp(now - Duration::minutes(5)))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".json").unwrap();
@@ -474,17 +475,17 @@ fn three_field_nowview() -> String {
     entry_builder("activity")
         .verb(Verb::Switch)
         .state(serde_json::json!("email"))
-        .time_start_utc(now - Duration::minutes(45))
+        .time_start_utc(timestamp(now - Duration::minutes(45)))
         .insert(&db);
     entry_builder("activity")
         .verb(Verb::Switch)
         .state(serde_json::json!("coding"))
-        .time_start_utc(now - Duration::minutes(12))
+        .time_start_utc(timestamp(now - Duration::minutes(12)))
         .insert(&db);
     entry_builder("activity")
         .verb(Verb::Switch)
         .state(serde_json::json!("meeting"))
-        .time_start_utc(now - Duration::minutes(3))
+        .time_start_utc(timestamp(now - Duration::minutes(3)))
         .insert(&db);
 
     // Steady: switched before the window opened, so the lane is filled
@@ -492,13 +493,13 @@ fn three_field_nowview() -> String {
     entry_builder("posture")
         .verb(Verb::Switch)
         .state(serde_json::json!("sit"))
-        .time_start_utc(now - Duration::minutes(90))
+        .time_start_utc(timestamp(now - Duration::minutes(90)))
         .insert(&db);
 
     // Occur-only: a dot, and no state at now.
     entry_builder("coffee")
         .verb(Verb::Point)
-        .time_start_utc(now - Duration::minutes(8))
+        .time_start_utc(timestamp(now - Duration::minutes(8)))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -607,7 +608,7 @@ fn nowview_history_zero_is_the_snapshot() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("focused"))
-        .time_start_utc(now - Duration::minutes(10))
+        .time_start_utc(timestamp(now - Duration::minutes(10)))
         .insert(&db);
 
     let svg = nowview_out(&db, &["--history", "0"], ".svg");
@@ -943,12 +944,12 @@ fn nowview_labels_say_a_running_start_field_on() {
     entry_builder("work")
         .verb(Verb::Switch)
         .state(serde_json::json!(true))
-        .time_start_utc(utc_now() - Duration::minutes(10))
+        .time_start_utc(timestamp(utc_now() - Duration::minutes(10)))
         .insert(&db);
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("focused"))
-        .time_start_utc(utc_now() - Duration::minutes(10))
+        .time_start_utc(timestamp(utc_now() - Duration::minutes(10)))
         .insert(&db);
 
     let svg = nowview_out(&db, &["--labels"], ".svg");
@@ -967,7 +968,7 @@ fn nowview_labels_sit_in_a_gutter_off_to_the_right() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("focused"))
-        .time_start_utc(utc_now() - Duration::minutes(10))
+        .time_start_utc(timestamp(utc_now() - Duration::minutes(10)))
         .insert(&db);
 
     let svg = nowview_out(&db, &["--labels"], ".svg");
@@ -1082,7 +1083,7 @@ fn nowview_vertical_turns_the_picture_on_its_side() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("focused"))
-        .time_start_utc(utc_now() - Duration::minutes(20))
+        .time_start_utc(timestamp(utc_now() - Duration::minutes(20)))
         .insert(&db);
     let size = |svg: &str| (num(svg, "width"), num(svg, "height"));
 
@@ -1178,7 +1179,7 @@ fn nowview_vertical_labels_sit_below_the_picture() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("focused"))
-        .time_start_utc(utc_now() - Duration::minutes(20))
+        .time_start_utc(timestamp(utc_now() - Duration::minutes(20)))
         .insert(&db);
     let v = nowview_out(&db, &["--context", "30m", "--vertical", "--labels"], ".svg");
     let chunk = tags(&v, r#"<rect class="now-chunk" "#)[0];
@@ -1208,7 +1209,7 @@ fn nowview_labels_fit_a_size_asked_for() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("focused"))
-        .time_start_utc(utc_now() - Duration::minutes(20))
+        .time_start_utc(timestamp(utc_now() - Duration::minutes(20)))
         .insert(&db);
     for (args, along) in [
         (&["--width", "400", "--height", "120"][..], "width"),

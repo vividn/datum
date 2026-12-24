@@ -12,7 +12,7 @@ use datum_core::db::Db;
 use datum_core::shape::is_status_state;
 use datum_core::time::Zone;
 use datum_core::visible::visible;
-use datum_parse::time::chrono_compat::local_naive;
+use datum_parse::time::chrono_compat::{local_naive, utc};
 use serde_json::{json, Value as JsonValue};
 
 use crate::args::{ShowFlag, StatesArgs};
@@ -89,11 +89,13 @@ pub fn compute_states(db: &Db, field: &str) -> Result<JsonValue> {
     let mut rows = Vec::new();
     for state in spec.iter().flat_map(|s| s.declared_states()) {
         let found = used.iter().position(|(s, ..)| name(s) == *state);
-        let use_ = found.map(|i| used.remove(i)).map(|(_, n, last)| (n, last));
+        let use_ = found
+            .map(|i| used.remove(i))
+            .map(|(_, n, last)| (n, last.map(utc)));
         rows.push(row(json!(state), true, use_));
     }
     for (state, n, last) in used {
-        rows.push(row(state, false, Some((n, last))));
+        rows.push(row(state, false, Some((n, last.map(utc)))));
     }
     Ok(json!({ "field": field, "states": rows }))
 }
@@ -163,6 +165,7 @@ mod tests {
     use datum_core::entry::Verb;
     use datum_core::field_spec::FieldSpec;
     use datum_core::test_util::{entry_builder, fresh_db};
+    use datum_core::time::chrono_compat::timestamp;
 
     /// A declared switch field with an undeclared state typed into it:
     /// the declared ones first, in the spec's order, unused ones honestly
@@ -186,7 +189,7 @@ mod tests {
             entry_builder("mood")
                 .verb(Verb::Switch)
                 .state(json!(state))
-                .time_start_utc(t(at))
+                .time_start_utc(timestamp(t(at)))
                 .insert(&db);
         }
 
@@ -308,7 +311,7 @@ mod tests {
             entry_builder("mood")
                 .verb(Verb::Switch)
                 .state(state)
-                .time_start_utc(t(at))
+                .time_start_utc(timestamp(t(at)))
                 .insert(&db);
         }
         let listing = compute_states(&db, "mood").unwrap();

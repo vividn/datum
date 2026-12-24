@@ -11,6 +11,7 @@
 //! ordinal — is deterministic.
 
 use crate::common;
+use datum_core::time::chrono_compat::timestamp;
 
 use chrono::{DateTime, Utc};
 use common::run_cli;
@@ -30,7 +31,7 @@ fn seed_newest_first(db: &Db, field: &str, n: u32) -> Vec<Entry> {
     let mut entries: Vec<Entry> = (0..n)
         .map(|i| {
             entry_builder(field)
-                .time_start_utc(utc(&format!("2026-05-01T12:{i:02}:00Z")))
+                .time_start_utc(timestamp(utc(&format!("2026-05-01T12:{i:02}:00Z"))))
                 .state(json!(i))
                 .insert(db)
         })

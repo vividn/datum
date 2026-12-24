@@ -17,7 +17,7 @@ use crate::entry::{new_hid, Entry};
 use crate::error::{DatumError, Result};
 use crate::history::{self, ChangeKind};
 use crate::ids::{Hid, Slug};
-use crate::time::utc_now;
+use crate::time::{now_timestamp, TimestampExt};
 use crate::verb::derive_verb;
 
 use super::lookup::fetch_entry_any;
@@ -1678,7 +1678,7 @@ fn raw_overwrite_mutables(
     };
     super::spec::check_meta_entry(slug, entry, data_value)?;
     let data_json = data_value.map(|v| v.to_string());
-    let now = utc_now().to_rfc3339();
+    let now = now_timestamp().to_rfc3339();
 
     // da-lxyw: preserve a timeless entry's NULL `at` across edits
     // rather than backfilling `create_time`. Hash with the empty occur
@@ -1770,7 +1770,7 @@ fn raw_overwrite_mutables(
 /// it live; tombstoned rows must be filtered out by the caller.
 fn raw_overwrite_full_by_hid(conn: &Connection, entry: &Entry) -> Result<()> {
     super::spec::check_meta_entry(&entry.slug, entry, entry.data.as_ref())?;
-    let now = utc_now().to_rfc3339();
+    let now = now_timestamp().to_rfc3339();
     // da-plcx4: a timeless entry keeps its NULL `at`, as on the
     // insert path (da-lxyw).
     let occur_str: Option<String> = entry.at.as_ref().map(|t| t.utc().to_rfc3339());
@@ -2004,7 +2004,6 @@ mod tests {
     use crate::dur::Dur;
     use crate::entry::Verb;
     use crate::test_util::{entry_builder, fresh_db};
-    use chrono::Utc;
 
     /// da-r569 regression: an insert that mutates the entry post-`Entry::new`
     /// (here: stamping `Dur::moment()` after construction, the pattern
@@ -2176,13 +2175,12 @@ mod tests {
     /// row by row, the later instant was written first and saw no prior.
     #[test]
     fn batch_detects_conflicts_against_the_whole_batch() {
-        use chrono::TimeZone;
         let db = fresh_db();
         let open_at = |hour| {
             entry_builder("posture")
                 .verb(Verb::Switch)
                 .state(serde_json::json!(true))
-                .time_start_utc(Utc.with_ymd_and_hms(2026, 5, 1, hour, 0, 0).unwrap())
+                .time_start_utc(format!("2026-05-01T{hour:02}:00:00Z").parse().unwrap())
                 .build()
         };
         let (later, earlier) = (open_at(10), open_at(9));

@@ -17,7 +17,6 @@
 // imports carry the same gate so a no-default-features build stays
 // warning-free; what `UserEditableEntry` needs stays ungated, because
 // `commands::grep` reuses that projection.
-#[cfg(feature = "native")]
 use anyhow::{Context, Result};
 #[cfg(feature = "native")]
 use datum_core::db::Db;
@@ -26,7 +25,8 @@ use datum_core::{
     time::DatumTime,
 };
 #[cfg(feature = "native")]
-use datum_parse::time::utc_now;
+#[cfg(feature = "native")]
+use datum_parse::time::now_timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
@@ -238,7 +238,7 @@ pub fn edit(args: EditArgs, db: &Db) -> Result<()> {
     let mut updated = existing.clone();
     edited_view.apply_to(&mut updated);
     settle_edited_zone(&existing, &mut updated)?;
-    updated.modify_time = utc_now();
+    updated.modify_time = now_timestamp();
     crate::commands::helpers::resolve_spec_colors(&mut updated, &existing)?;
     crate::commands::helpers::settle_timezone_edit(&existing, &mut updated)?;
 

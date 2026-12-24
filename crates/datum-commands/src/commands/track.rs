@@ -136,7 +136,7 @@ pub fn status(args: SpecSetArgs, attend: bool, db: &Db) -> Result<()> {
 
 fn ignored_at(db: &Db, field: &str, at: &DatumTime) -> Result<bool> {
     Ok(db
-        .state_at(field, at.utc())?
+        .state_at(field, at.timestamp())?
         .is_some_and(|s| is_ignored_state(&s)))
 }
 
@@ -234,7 +234,7 @@ pub fn finish(args: FinishArgs, db: &Db) -> Result<()> {
     for (i, field) in fields.iter().enumerate() {
         let finished = fields[..i].contains(field)
             || db
-                .state_at(field, now.utc())?
+                .state_at(field, now.timestamp())?
                 .is_some_and(|s| is_finished_state(&s));
         let client = client_id()?;
         rows.push((!finished).then(|| {

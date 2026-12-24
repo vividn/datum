@@ -33,7 +33,6 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
 use rusqlite::params;
 use serde_json::{json, Value};
 
@@ -43,7 +42,7 @@ use crate::db::sync::Op;
 use crate::db::sync::{clock_ahead, format_hlc, now_ms, unhex};
 use crate::db::Db;
 use crate::error::{DatumError, Result};
-use crate::time::system_now;
+use crate::time::{parse_millis, parse_rfc3339, system_timestamp, TimestampExt};
 
 /// What a dialer carries where an invite's secret goes to be admitted by
 /// its device's standing admission (da-zkwiu): then, a line each, every op
@@ -196,7 +195,7 @@ impl Chain {
         }
         let expires = match r.get("expires").filter(|e| !e.is_null()) {
             None => None,
-            Some(e) => match e.as_str().map(DateTime::parse_from_rfc3339) {
+            Some(e) => match e.as_str().map(parse_rfc3339) {
                 Some(Ok(_)) => e.as_str().map(Into::into),
                 _ => return Err("a standing admission expires at an RFC 3339 time".into()),
             },
@@ -492,7 +491,7 @@ impl Db {
         let (key, sig) = bind_device(device, chain, &me);
         let record = json!({
             "type": "claim", "chain": chain, "endpoint": me,
-            "device_key": key, "device_sig": sig, "created": system_now().to_rfc3339(),
+            "device_key": key, "device_sig": sig, "created": system_timestamp().to_rfc3339(),
         });
         self.sync_chain_write(record, true)?;
         let lines = self
@@ -521,8 +520,8 @@ impl Db {
         let pulled = match chain.vault_keys.is_empty() {
             true => Some(now.clone()),
             false => (self.vault_noted()?)
-                .and_then(|v| v["pulled"].as_str()?.parse::<DateTime<Utc>>().ok())
-                .map(|t| format_hlc(t.timestamp_millis(), 0)),
+                .and_then(|v| parse_millis(v["pulled"].as_str()?).ok())
+                .map(|ms| format_hlc(ms, 0)),
         };
         let Some(pulled) = pulled else {
             return Ok(());
@@ -545,7 +544,7 @@ impl Db {
                 })
                 .collect();
             let record = json!({"type": "revoke_standing", "chain": chain.id, "device": device,
-                "sessions": sessions, "created": system_now().to_rfc3339()});
+                "sessions": sessions, "created": system_timestamp().to_rfc3339()});
             self.sync_chain_write(record, true)?;
         }
         Ok(())

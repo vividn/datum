@@ -12,7 +12,8 @@ use datum_core::{
     field_spec::SpecRegistry,
     ids::{contains_wildcard, resolve_quickid, resolve_quickid_all, resolve_quickid_single, Hid},
 };
-use datum_parse::time::system_now;
+use datum_parse::time::chrono_compat::{duration, timestamp, utc};
+use datum_parse::time::system_timestamp;
 use serde_json::Value as JsonValue;
 
 use crate::commands::question::{is_yes, Question};
@@ -599,8 +600,10 @@ pub(crate) fn resolve_batch(
 ///
 /// [`STALE_WARNING_MINUTES`]: datum_core::last_docs::STALE_WARNING_MINUTES
 pub(crate) fn warn_if_stale(phrase: &str, reference_time: chrono::DateTime<chrono::Utc>) {
-    if let Some(age) = datum_core::last_docs::stale_warning_age(reference_time, system_now()) {
-        eprintln!("warning: {phrase} {}", spell_age(age));
+    if let Some(age) =
+        datum_core::last_docs::stale_warning_age(timestamp(reference_time), system_timestamp())
+    {
+        eprintln!("warning: {phrase} {}", spell_age(duration(age)));
     }
 }
 
@@ -609,7 +612,7 @@ pub(crate) fn warn_if_stale(phrase: &str, reference_time: chrono::DateTime<chron
 /// pointer has no age to report and says nothing.
 pub(crate) fn warn_if_stale_default_last(phrase: &str, db: &Db) {
     if let Ok(Some(reference)) = datum_core::last_docs::get_last_docs(db) {
-        warn_if_stale(phrase, reference.time);
+        warn_if_stale(phrase, utc(reference.time));
     }
 }
 
@@ -743,7 +746,7 @@ fn confirm_stale(
         .collect::<Vec<_>>()
         .join(",");
     let moved = shown.is_some_and(|s| s != hids);
-    if shown.is_none() && within_protection_window(reference.time, system_now()) {
+    if shown.is_none() && within_protection_window(reference.time, system_timestamp()) {
         return Ok(true);
     }
     // Answered, it was asked already: nothing is said again (da-e7739) —

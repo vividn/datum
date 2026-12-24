@@ -342,14 +342,10 @@ mod tests {
     use crate::entry::Verb;
     use crate::ids::Slug;
     use crate::time::DatumTime;
-    use chrono::TimeZone;
     use serde_json::json;
 
     fn entry_at(field: &str, time_iso: &str, state: Option<JsonValue>) -> Entry {
-        let dt = chrono::DateTime::parse_from_rfc3339(time_iso)
-            .unwrap()
-            .with_timezone(&chrono::Utc);
-        let occur = DatumTime::from_stored(dt, 0, None);
+        let occur = DatumTime::from_stored(time_iso.parse().unwrap(), 0, None);
         Entry::new(
             field.to_string(),
             Verb::Switch,
@@ -1017,9 +1013,9 @@ mod tests {
         // canonical form so callers building entries from per-side argv
         // should normalize first if they want offset-equivalent times to
         // collapse.
-        let utc = chrono::Utc.with_ymd_and_hms(2026, 5, 11, 12, 0, 0).unwrap();
-        let a = entry_at("body", &utc.to_rfc3339(), Some(json!("vertical")));
-        let b = entry_at("body", &utc.to_rfc3339(), Some(json!("sit")));
+        let utc = "2026-05-11T12:00:00+00:00";
+        let a = entry_at("body", utc, Some(json!("vertical")));
+        let b = entry_at("body", utc, Some(json!("sit")));
         let merged = merge_same_field_groups(vec![a, b]);
         assert_eq!(merged.len(), 1);
     }

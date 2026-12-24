@@ -39,13 +39,13 @@
 //!   | `same_state_repeat` | `last_state_mismatch`. Timeline problems only: an
 //!   op refused by the sync chain is a sync notice (da-0c2ne).
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::entry::{new_hid, Entry, Verb, SHORT_HID_LEN};
 use crate::error::{DatumError, Result};
 use crate::ids::Slug;
-use crate::time::utc_now;
+use crate::time::{now_timestamp, parse_utc, TimestampExt};
 
 /// Source that filed a conflict row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,9 +167,9 @@ pub struct IntegrityWarning {
     pub entry_slug: Slug,
     pub local_entry: Entry,
     pub remote_entry: Option<Entry>,
-    pub detected_at: DateTime<Utc>,
+    pub detected_at: Timestamp,
     pub resolution: Option<String>,
-    pub resolved_at: Option<DateTime<Utc>>,
+    pub resolved_at: Option<Timestamp>,
     pub detected_by: DetectedBy,
     pub kind: IntegrityKind,
 }
@@ -225,7 +225,7 @@ pub fn detect_for_entries(
 thread_local! {
     /// Each field's earliest instant the open transaction's writes changed
     /// its timeline at ([`moved`], da-iu8v1).
-    static MOVED: std::cell::RefCell<std::collections::BTreeMap<String, DateTime<Utc>>> =
+    static MOVED: std::cell::RefCell<std::collections::BTreeMap<String, Timestamp>> =
         Default::default();
 }
 
@@ -334,7 +334,7 @@ struct FieldSnapshots {
     /// order, for the overlap scan.
     blocks: std::collections::HashMap<String, Vec<Entry>>,
     /// Each field's `[from, until]` the batch's state probes fall in.
-    spans: std::collections::HashMap<String, (DateTime<Utc>, DateTime<Utc>)>,
+    spans: std::collections::HashMap<String, (Timestamp, Timestamp)>,
 }
 
 impl FieldSnapshots {
@@ -344,10 +344,13 @@ impl FieldSnapshots {
     fn over(triggers: &[Entry]) -> Self {
         let mut snaps = FieldSnapshots::default();
         for t in triggers {
-            let Some(span) = t.leading_edge_utc().zip(t.at.as_ref().map(|o| o.utc())) else {
+            let Some(span) = t
+                .leading_edge_utc()
+                .zip(t.at.as_ref().map(|o| o.timestamp()))
+            else {
                 continue;
             };
-            let lo = span.0 - chrono::Duration::microseconds(1);
+            let lo = span.0.plus(-SignedDuration::from_micros(1));
             snaps
                 .spans
                 .entry(t.field.clone())
@@ -363,7 +366,7 @@ impl FieldSnapshots {
         &mut self,
         conn: &Connection,
         field: &str,
-        probe: DateTime<Utc>,
+        probe: Timestamp,
         exclude_hid: &str,
     ) -> Result<Option<serde_json::Value>> {
         if !self.states.contains_key(field) {
@@ -426,7 +429,7 @@ fn detect_one(
             .unwrap_or(serde_json::Value::Null);
 
         let prior_at_probe = if let Some(ts) = trigger.at.as_ref() {
-            let probe = ts.utc() - chrono::Duration::microseconds(1);
+            let probe = ts.timestamp().plus(-SignedDuration::from_micros(1));
             snaps.state_at(conn, &trigger.field, probe, trigger.hid.as_str())?
         } else {
             None
@@ -537,7 +540,7 @@ pub struct Repeat {
     /// For a repeated open — any state but closed — the span it sits in:
     /// from when the field entered the state it repeats to when it next
     /// left it, `None` while it is still in it. `None` for a repeated close.
-    pub span: Option<(DateTime<Utc>, Option<DateTime<Utc>>)>,
+    pub span: Option<(Timestamp, Option<Timestamp>)>,
 }
 
 /// [`list_repeated_states`] with each row's [`Repeat::span`], of every
@@ -574,7 +577,7 @@ pub fn list_repeats(conn: &Connection, fields: Option<&[String]>) -> Result<Vec<
     // Across fields, in the canonical oldest-first order.
     hits.sort_by_cached_key(|r| {
         let e = &r.entry;
-        (e.at.as_ref().map(|t| t.utc()), e.slug.to_string())
+        (e.at.as_ref().map(|t| t.timestamp()), e.slug.to_string())
     });
     Ok(hits)
 }
@@ -593,7 +596,7 @@ pub fn repeats_among(entries: &[Entry]) -> Vec<Repeat> {
     read.sort_by_cached_key(|e| {
         (
             e.field.clone(),
-            e.at.as_ref().map(|t| t.utc()),
+            e.at.as_ref().map(|t| t.timestamp()),
             e.slug.to_string(),
         )
     });
@@ -607,7 +610,7 @@ pub fn repeats_among(entries: &[Entry]) -> Vec<Repeat> {
     }
     hits.sort_by_cached_key(|r| {
         let e = &r.entry;
-        (e.at.as_ref().map(|t| t.utc()), e.slug.to_string())
+        (e.at.as_ref().map(|t| t.timestamp()), e.slug.to_string())
     });
     hits
 }
@@ -630,7 +633,7 @@ fn field_repeats<'a, 'e>(
             let edge = entry
                 .leading_edge_utc()
                 .expect("a repeat has a leading edge");
-            let probe = edge - chrono::Duration::microseconds(1);
+            let probe = edge.plus(-SignedDuration::from_micros(1));
             let changes = changes();
             let same = |c: &&crate::state::StateChange| same_state(&c.state, &new_norm);
             let (before, after) = changes.split_at(changes.partition_point(|c| c.at <= probe));
@@ -665,13 +668,11 @@ fn same_state(state: &serde_json::Value, norm: &serde_json::Value) -> bool {
 pub fn repeats_from(
     conn: &Connection,
     field: &str,
-    edge: DateTime<Utc>,
-) -> Result<(DateTime<Utc>, Vec<Repeat>)> {
+    edge: Timestamp,
+) -> Result<(Timestamp, Vec<Repeat>)> {
     use crate::state::FieldStateRows;
-    // Far enough that no row is after it, and still a date SQL compares as
-    // `at` is stored.
-    let far: DateTime<Utc> = "9999-12-31T00:00:00Z".parse().expect("a date");
-    let probe = edge - chrono::Duration::microseconds(1);
+    let far = Timestamp::MAX;
+    let probe = edge.plus(-SignedDuration::from_micros(1));
     // A field of moments alone has no repeat ([`repeated`]) anywhere.
     let other: Option<i64> = conn
         .query_row(
@@ -684,7 +685,7 @@ pub fn repeats_from(
         )
         .optional()?;
     if other.is_none() {
-        return Ok((DateTime::<Utc>::MIN_UTC, Vec::new()));
+        return Ok((Timestamp::MIN, Vec::new()));
     }
     let first: Option<String> = conn.query_row(
         &format!(
@@ -695,13 +696,15 @@ pub fn repeats_from(
         |r| r.get(0),
     )?;
     // Before its first row, nothing is in force: the last window.
-    let first = first.and_then(|f| f.parse::<DateTime<Utc>>().ok());
-    let first = first.map_or(edge, |f| f.min(edge)) - chrono::Duration::seconds(1);
+    let first = first.and_then(|f| parse_utc(&f).ok());
+    let first = first
+        .map_or(edge, |f| f.min(edge))
+        .plus(-SignedDuration::from_secs(1));
     // Each step reads four times as far back, and `from` stops at `first`,
     // where the loop ends whatever it finds: a few steps at most.
     let mut back = BLOCK_REACH;
     loop {
-        let from = (edge - back).max(first);
+        let from = edge.plus(-back).max(first);
         let rows = FieldStateRows::load_transitions_between(conn, field, from, far)?;
         // The first, where a row decides one, is the state in force at
         // `from`, which need not have begun there: the stretch is found only
@@ -726,9 +729,9 @@ pub fn repeats_from(
             // whole field, which no stretch begins before.
             if from == first {
                 let field = [field.to_string()];
-                return Ok((DateTime::<Utc>::MIN_UTC, list_repeats(conn, Some(&field))?));
+                return Ok((Timestamp::MIN, list_repeats(conn, Some(&field))?));
             }
-            back = back * 4;
+            back *= 4;
             continue;
         };
         // A moment is never a repeat ([`repeated`]): its row is not read.
@@ -766,7 +769,7 @@ fn repeated(rows: &crate::state::FieldStateRows, entry: &Entry) -> Option<serde_
     if entry.dur.as_ref().is_some_and(|d| d.is_instant()) {
         return None;
     }
-    let probe = edge - chrono::Duration::microseconds(1);
+    let probe = edge.plus(-SignedDuration::from_micros(1));
     let prior = rows.at(probe, Some(entry.hid.as_str()))?;
     let new_norm = crate::state::normalize_state(new_state).to_json();
     let prior_norm = crate::state::normalize_state(&prior).to_json();
@@ -778,7 +781,7 @@ fn repeated(rows: &crate::state::FieldStateRows, entry: &Entry) -> Option<serde_
 /// begins in it: a block's `at` is its END, its leading edge
 /// `at - dur`. The dayview's own buffer, so a block longer than it
 /// is not found from a window holding only its start.
-pub const BLOCK_REACH: chrono::Duration = chrono::Duration::days(2);
+pub const BLOCK_REACH: SignedDuration = SignedDuration::from_hours(48);
 
 /// [`list_repeats`] of the entries whose leading edge is in `[from,
 /// until)`, at the cost of the window rather than the history: each
@@ -787,11 +790,7 @@ pub const BLOCK_REACH: chrono::Duration = chrono::Duration::days(2);
 /// `at`, the filter the leading edge, which is `at` for
 /// every shape but a block, and up to [`BLOCK_REACH`] before it for one.
 /// A span says only whether the repeat opens, not how long.
-fn repeats_between(
-    conn: &Connection,
-    from: DateTime<Utc>,
-    until: DateTime<Utc>,
-) -> Result<Vec<Repeat>> {
+fn repeats_between(conn: &Connection, from: Timestamp, until: Timestamp) -> Result<Vec<Repeat>> {
     let sql = format!(
         "SELECT * FROM entries
          WHERE {participation}
@@ -803,7 +802,7 @@ fn repeats_between(
         order = crate::db::STATE_ORDER_OLDEST_FIRST,
     );
     let mut stmt = conn.prepare(&sql)?;
-    let reach = until + BLOCK_REACH;
+    let reach = until.plus(BLOCK_REACH);
     let entries = stmt
         .query_map(
             params![from.to_rfc3339(), reach.to_rfc3339()],
@@ -816,7 +815,7 @@ fn repeats_between(
         let rows = crate::state::FieldStateRows::load_transitions_between(
             conn,
             &field[0].field,
-            from - chrono::Duration::seconds(1),
+            from.plus(-SignedDuration::from_secs(1)),
             reach,
         )?;
         for entry in field {
@@ -851,7 +850,7 @@ pub struct Pending {
 /// wrong in check's words.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finding {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub field: String,
     pub what: &'static str,
 }
@@ -868,8 +867,8 @@ pub fn pending(conn: &Connection, fields: Option<&[String]>) -> Result<Pending> 
 /// window: the dayview asks it of every picture.
 pub fn findings_between(
     conn: &Connection,
-    from: DateTime<Utc>,
-    until: DateTime<Utc>,
+    from: Timestamp,
+    until: Timestamp,
 ) -> Result<Vec<Finding>> {
     let found = Pending {
         stored: pending_stored(conn)?,
@@ -925,7 +924,7 @@ fn still_holds(
             let Some(at) = e.at.as_ref() else {
                 return Ok(true);
             };
-            let probe = at.utc() - chrono::Duration::microseconds(1);
+            let probe = at.timestamp().plus(-SignedDuration::from_micros(1));
             (snaps.state_at(conn, &e.field, probe, e.hid.as_str())?).is_none()
         }
         IntegrityKind::Overlap => {
@@ -957,7 +956,7 @@ fn opened_while_open(conn: &Connection, e: &Entry, snaps: &mut FieldSnapshots) -
     let state = (e.state.as_ref())
         .map(|v| crate::state::normalize_state(v).to_json())
         .unwrap_or(serde_json::Value::Null);
-    let probe = at.utc() - chrono::Duration::microseconds(1);
+    let probe = at.timestamp().plus(-SignedDuration::from_micros(1));
     let prior = snaps.state_at(conn, &e.field, probe, e.hid.as_str())?;
     Ok(prior.is_some_and(|p| {
         is_open_state(&state) && is_open_state(&p) && states_share_element(&state, &p)
@@ -1067,7 +1066,7 @@ fn load_blocks_for_field(conn: &Connection, field: &str) -> Result<Vec<Entry>> {
 /// a back-to-back schedule is legitimate. Returns the first hit; the
 /// caller files exactly one Overlap row per trigger.
 fn find_overlapping_block<'a>(blocks: &'a [Entry], trigger: &Entry) -> Option<&'a Entry> {
-    let trig_end = trigger.at.as_ref()?.utc();
+    let trig_end = trigger.at.as_ref()?.timestamp();
     let trig_start = trigger.computed_start_utc()?;
 
     blocks.iter().find(|other| {
@@ -1077,7 +1076,7 @@ fn find_overlapping_block<'a>(blocks: &'a [Entry], trigger: &Entry) -> Option<&'
         let (Some(o_at), Some(o_start)) = (other.at.as_ref(), other.computed_start_utc()) else {
             return false;
         };
-        trig_start < o_at.utc() && o_start < trig_end
+        trig_start < o_at.timestamp() && o_start < trig_end
     })
 }
 
@@ -1127,7 +1126,7 @@ fn last_state_found(
     conn: &Connection,
     trigger: &Entry,
     snaps: &mut FieldSnapshots,
-) -> Result<Option<(DateTime<Utc>, serde_json::Value)>> {
+) -> Result<Option<(Timestamp, serde_json::Value)>> {
     let Some(asserted_raw) = trigger.user_asserted_last_state.as_ref() else {
         return Ok(None);
     };
@@ -1136,7 +1135,7 @@ fn last_state_found(
     // `at` for a block, whose stored instant is its end.
     let Some(probe) = trigger
         .leading_edge_utc()
-        .map(|t| t - chrono::Duration::microseconds(1))
+        .map(|t| t.plus(-SignedDuration::from_micros(1)))
     else {
         return Ok(None);
     };
@@ -1176,7 +1175,7 @@ pub fn ensure_last_state(conn: &Connection, entry: &Entry) -> Result<()> {
     // the probe and the edge, a microsecond later, is a change too.
     let Some(probe) = entry
         .leading_edge_utc()
-        .map(|t| t - chrono::Duration::microseconds(1))
+        .map(|t| t.plus(-SignedDuration::from_micros(1)))
     else {
         return Ok(());
     };
@@ -1228,7 +1227,7 @@ pub fn state_name(v: &serde_json::Value) -> String {
 pub fn state_before(conn: &Connection, entry: &Entry) -> Result<Option<serde_json::Value>> {
     let Some(probe) = entry
         .leading_edge_utc()
-        .map(|t| t - chrono::Duration::microseconds(1))
+        .map(|t| t.plus(-SignedDuration::from_micros(1)))
     else {
         return Ok(None);
     };
@@ -1255,7 +1254,7 @@ fn file_warning(
         Some(e) => Some(serde_json::to_string(e)?),
         None => None,
     };
-    let now = utc_now();
+    let now = now_timestamp();
     let now_str = now.to_rfc3339();
     conn.execute(
         r#"INSERT INTO integrity_warnings (
@@ -1376,7 +1375,7 @@ pub fn mark_resolved(
     conn: &Connection,
     id: &str,
     resolution: Resolution,
-    when: DateTime<Utc>,
+    when: Timestamp,
 ) -> Result<()> {
     let changed = conn.execute(
         r#"UPDATE integrity_warnings
@@ -1404,17 +1403,14 @@ fn row_to_warning(row: &rusqlite::Row<'_>) -> rusqlite::Result<IntegrityWarning>
         .map_err(|e| {
             rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
         })?;
-    let detected_at: DateTime<Utc> =
-        row.get::<_, String>("detected_at")?
-            .parse()
-            .map_err(|e: chrono::ParseError| {
-                rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
-            })?;
-    let resolved_at: Option<DateTime<Utc>> = row
+    let detected_at = parse_utc(&row.get::<_, String>("detected_at")?).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
+    })?;
+    let resolved_at = row
         .get::<_, Option<String>>("resolved_at")?
-        .map(|s| s.parse::<DateTime<Utc>>())
+        .map(|s| parse_utc(&s))
         .transpose()
-        .map_err(|e: chrono::ParseError| {
+        .map_err(|e| {
             rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
         })?;
     let detected_by_str: String = row.get("detected_by")?;
@@ -1458,10 +1454,10 @@ pub const AUTO_RESOLVE_MIN_AGE_SECS: i64 = 60;
 ///   only via stops, or two adjacent gym sessions).
 pub fn auto_resolvable(
     conn: &Connection,
-    now: DateTime<Utc>,
+    now: Timestamp,
     min_age_secs: i64,
 ) -> Result<Vec<IntegrityWarning>> {
-    let cutoff = now - chrono::Duration::seconds(min_age_secs.max(0));
+    let cutoff = now.plus(-SignedDuration::from_secs(min_age_secs.max(0)));
     let pending = list(
         conn,
         &ListFilter {
@@ -1480,7 +1476,7 @@ pub fn auto_resolvable(
 pub fn auto_resolve(
     db: &crate::db::Db,
     conn: &Connection,
-    now: DateTime<Utc>,
+    now: Timestamp,
     pending: Vec<IntegrityWarning>,
 ) -> Result<Vec<IntegrityWarning>> {
     let mut applied = Vec::new();
@@ -1520,7 +1516,7 @@ fn free_end_instant(
     if !taken {
         return Ok(at.clone());
     }
-    let stepped = at.utc() - chrono::Duration::milliseconds(1);
+    let stepped = at.plus(-SignedDuration::from_millis(1));
     Ok(
         crate::time::DatumTime::from_stored(stepped, at.offset_minutes(), at.timezone())
             .with_uncertainty(at.uncertainty.clone()),
@@ -1561,7 +1557,7 @@ pub(crate) fn close_older_at(
     } else {
         Verb::Block
     };
-    updated.modify_time = utc_now();
+    updated.modify_time = now_timestamp();
 
     db.save_existing_entry_with_auto_reinterp_kind_in_tx(
         &older.slug,
@@ -1618,12 +1614,36 @@ mod tests {
     use super::*;
     use crate::db::Db;
     use crate::test_util::entry_builder;
-    use crate::time::DatumTime;
-    use chrono::{Duration, Utc};
+    use crate::time::{chrono_compat, DatumTime};
     use serde_json::json;
 
     fn ts(seconds_ago: i64) -> DatumTime {
-        DatumTime::from_stored(utc_now() - Duration::seconds(seconds_ago), 0, Some("UTC"))
+        DatumTime::from_stored(
+            chrono_compat::utc(now_timestamp() - SignedDuration::from_secs(seconds_ago)),
+            0,
+            Some("UTC"),
+        )
+    }
+
+    /// A row stored past jiff's calendar, whose edge every read of it is
+    /// at, keeps its text, and no step before or after that edge panics.
+    #[test]
+    fn a_row_past_the_calendar_is_read_and_checked_at_its_edge() {
+        let db = Db::open_in_memory().unwrap();
+        for text in ["9999-12-31T10:00:00+00:00", "-9999-01-01T10:00:00+00:00"] {
+            let at = DatumTime::from_stored(text.parse().unwrap(), 0, Some("UTC"));
+            let dur = crate::dur::Dur::parse("PT30M");
+            let state = Some(json!("on"));
+            let e = Entry::new("walk", Verb::Switch, state, None, Some(at), dur, "d");
+            db.insert_entry(&e).unwrap();
+            let read = db.get_entry(e.hid.as_str()).unwrap();
+            assert_eq!(read.at.as_ref().unwrap().utc().to_rfc3339(), text);
+            let edge = read.leading_edge_utc().unwrap();
+            repeats_from(db.conn(), "walk", edge).unwrap();
+            repeats_between(db.conn(), edge, Timestamp::MAX).unwrap();
+            db.state_at("walk", edge).unwrap();
+        }
+        assert_eq!(list_repeats(db.conn(), None).unwrap().len(), 0);
     }
 
     /// The invariant D5 protects: every insert lands, even patterns
@@ -1680,8 +1700,8 @@ mod tests {
     #[test]
     fn findings_between_is_pending_findings_in_the_window() {
         let db = Db::open_in_memory().unwrap();
-        let t0 = utc_now() - Duration::days(12);
-        let utc = |minutes: i64| t0 + Duration::minutes(minutes);
+        let t0 = now_timestamp() - SignedDuration::from_hours(288);
+        let utc = |minutes: i64| t0 + SignedDuration::from_mins(minutes);
         let mut seed = 7u64;
         let mut next = |n: u64| {
             seed = seed
@@ -1710,7 +1730,10 @@ mod tests {
             all.len()
         );
         for day in 0..11 {
-            let (from, until) = (t0 + Duration::days(day), t0 + Duration::days(day + 1));
+            let (from, until) = (
+                t0 + SignedDuration::from_hours(24 * day),
+                t0 + SignedDuration::from_hours(24 * day + 1),
+            );
             let key = |f: &Finding| (f.at, f.field.clone(), f.what);
             let mut whole: Vec<_> = (all.iter())
                 .filter(|f| (from..until).contains(&f.at))
@@ -1736,8 +1759,8 @@ mod tests {
     #[test]
     fn repeats_from_and_the_repeats_before_it_are_the_whole_fields() {
         let db = Db::open_in_memory().unwrap();
-        let t0 = utc_now() - Duration::days(60);
-        let utc = |minutes: i64| t0 + Duration::minutes(minutes);
+        let t0 = now_timestamp() - SignedDuration::from_hours(1440);
+        let utc = |minutes: i64| t0 + SignedDuration::from_mins(minutes);
         let mut seed = 11u64;
         let mut next = |n: u64| {
             seed = seed
@@ -1802,7 +1825,7 @@ mod tests {
                 // turned over, or every other time deleted.
                 let sql = "SELECT hid, state FROM entries WHERE field = ?1 AND at >= ?2
                            AND deleted_at IS NULL ORDER BY at LIMIT 1";
-                let after = (t0 + Duration::hours(12 * probe)).to_rfc3339();
+                let after = (t0 + SignedDuration::from_hours(12 * probe)).to_rfc3339();
                 let Some((hid, state)) = (db.conn())
                     .query_row(sql, params![field, after], |r| {
                         Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
@@ -1832,7 +1855,7 @@ mod tests {
                 assert!(begins <= edge, "{field} at {edge}: begins {begins}");
                 if field == "mood" && (5..90).contains(&probe) {
                     assert!(
-                        edge - begins < Duration::days(10),
+                        edge - begins < SignedDuration::from_hours(240),
                         "{field} at {edge}: {begins}"
                     );
                 }
@@ -1972,7 +1995,7 @@ mod tests {
     fn applied_pull_batch(db: &Db) -> Vec<Entry> {
         // Fixed, not `now`: the two DBs this builds must produce slug-for-slug
         // identical batches for the comparison below to mean anything.
-        let base: DateTime<Utc> = "2026-04-01T09:00:00Z".parse().unwrap();
+        let base: Timestamp = "2026-04-01T09:00:00Z".parse().unwrap();
         let mut batch = vec![
             entry_builder("workout")
                 .verb(Verb::Switch)
@@ -1983,24 +2006,24 @@ mod tests {
             entry_builder("workout")
                 .verb(Verb::Switch)
                 .state(json!(true))
-                .time_start_utc(base + Duration::minutes(10))
+                .time_start_utc(base + SignedDuration::from_mins(10))
                 .build(),
             // Orphan end: a close on a field with no history at all.
             entry_builder("cooking")
                 .verb(Verb::Switch)
                 .state(json!(false))
-                .time_start_utc(base + Duration::minutes(20))
+                .time_start_utc(base + SignedDuration::from_mins(20))
                 .build(),
             entry_builder("meeting")
                 .verb(Verb::Block)
                 .time_start_utc(base)
-                .time_end_utc(base + Duration::minutes(60))
+                .time_end_utc(base + SignedDuration::from_mins(60))
                 .build(),
             // Overlap: shares the middle half-hour with the block above.
             entry_builder("meeting")
                 .verb(Verb::Block)
-                .time_start_utc(base + Duration::minutes(30))
-                .time_end_utc(base + Duration::minutes(90))
+                .time_start_utc(base + SignedDuration::from_mins(30))
+                .time_end_utc(base + SignedDuration::from_mins(90))
                 .build(),
         ];
         // The bulk door skips detection, which is exactly the sync shape:
@@ -2065,13 +2088,13 @@ mod tests {
 
         fn entry_reads_for_batch(size: usize) -> usize {
             let mut db = Db::open_in_memory().unwrap();
-            let base = utc_now() - Duration::hours(6);
+            let base = now_timestamp() - SignedDuration::from_hours(6);
             let batch: Vec<Entry> = (0..size)
                 .map(|i| {
                     entry_builder("mood")
                         .verb(Verb::Switch)
                         .state(json!(format!("s{i}")))
-                        .time_start_utc(base + Duration::minutes(i as i64))
+                        .time_start_utc(base + SignedDuration::from_mins(i as i64))
                         .build()
                 })
                 .collect();

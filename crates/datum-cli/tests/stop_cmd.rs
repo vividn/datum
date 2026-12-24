@@ -18,6 +18,7 @@
 //! Each Rust test maps 1-to-1 to a TS case; doc headers identify the source.
 
 use crate::common;
+use datum_core::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::entry::Verb;
@@ -47,7 +48,7 @@ fn stop_records_false_state_at_time_start() {
     );
 
     // State compiles to `false` at time_start.
-    let state = db.get_active_state("dance", ts.utc()).unwrap();
+    let state = db.get_active_state("dance", ts.timestamp()).unwrap();
     assert_eq!(state, json!(false));
 }
 
@@ -84,7 +85,7 @@ fn stop_last_state_captures_prior_switch_state() {
     // After the stop, the active state is false.
     let ts = stop.at.as_ref().unwrap().utc();
     let after = db
-        .get_active_state("activity", ts + chrono::Duration::seconds(1))
+        .get_active_state("activity", timestamp(ts + chrono::Duration::seconds(1)))
         .unwrap();
     assert_eq!(after, json!(false));
 }
@@ -139,15 +140,15 @@ fn stop_dur_produces_closed_block_ending_at_occur() {
 
     // Inside the hole the field is off; at its end the `start` resumes.
     let inside = db
-        .get_active_state("dance", te - chrono::Duration::seconds(1))
+        .get_active_state("dance", timestamp(te - chrono::Duration::seconds(1)))
         .unwrap();
     assert_eq!(inside, json!(false));
-    let at_end = db.get_active_state("dance", te).unwrap();
+    let at_end = db.get_active_state("dance", timestamp(te)).unwrap();
     assert_eq!(at_end, json!(true));
     // Strictly before the stop block started, the anchoring `start` still
     // governs → state=true.
     let before_hole = db
-        .get_active_state("dance", ts - chrono::Duration::seconds(1))
+        .get_active_state("dance", timestamp(ts - chrono::Duration::seconds(1)))
         .unwrap();
     assert_eq!(before_hole, json!(true));
 }

@@ -13,7 +13,8 @@ use datum_core::db::{Db, ListParams, TimeMetric};
 use datum_core::entry::{Entry, Verb};
 use datum_core::test_util::fresh_db;
 use datum_core::time::DatumTime;
-use datum_parse::time::utc_now;
+use datum_parse::time::chrono_compat::timestamp;
+use datum_parse::time::{now_timestamp, utc_now};
 use serde_json::json;
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -199,9 +200,9 @@ fn the_listing_orders_a_timeless_row_at_its_create_time() {
         None,
         "d1",
     );
-    (walk.create_time, walk.modify_time) = (at(18, 0), at(18, 0));
+    (walk.create_time, walk.modify_time) = (timestamp(at(18, 0)), timestamp(at(18, 0)));
     let mut note = Entry::new("journal", Verb::Point, None, None, None, None, "d1");
-    (note.create_time, note.modify_time) = (at(17, 30), at(19, 0));
+    (note.create_time, note.modify_time) = (timestamp(at(17, 30)), timestamp(at(19, 0)));
     db.insert_entry(&note).unwrap();
     db.insert_entry(&walk).unwrap();
     let fields = |args: TailArgs| -> Vec<String> {
@@ -226,7 +227,7 @@ fn the_listing_orders_a_timeless_row_at_its_create_time() {
     );
     let before_eight = db
         .list_entries(&ListParams {
-            end_utc: Some(at(8, 0)),
+            end_utc: Some(timestamp(at(8, 0))),
             ..Default::default()
         })
         .unwrap();
@@ -341,7 +342,7 @@ fn tail_time_filter_respects_bounds() {
     let upper = anchor() + Duration::minutes(150);
     let got_upper = db
         .list_entries(&ListParams {
-            end_utc: Some(upper),
+            end_utc: Some(timestamp(upper)),
             ..Default::default()
         })
         .unwrap();
@@ -352,8 +353,8 @@ fn tail_time_filter_respects_bounds() {
     let upper2 = anchor() + Duration::minutes(210);
     let got_range = db
         .list_entries(&ListParams {
-            start_utc: Some(lower),
-            end_utc: Some(upper2),
+            start_utc: Some(timestamp(lower)),
+            end_utc: Some(timestamp(upper2)),
             ..Default::default()
         })
         .unwrap();
@@ -632,7 +633,7 @@ fn t10_moment_in_time_upper_bound_and_absent_future() {
     let got = db
         .list_entries(&ListParams {
             metric: TimeMetric::Hybrid,
-            end_utc: Some(anchor() + Duration::minutes(9 * 60 + 30)),
+            end_utc: Some(timestamp(anchor() + Duration::minutes(9 * 60 + 30))),
             ..Default::default()
         })
         .unwrap();
@@ -683,7 +684,7 @@ fn t12_t_now_excludes_future() {
     let got = db
         .list_entries(&ListParams {
             metric: TimeMetric::Hybrid,
-            end_utc: Some(utc_now()),
+            end_utc: Some(now_timestamp()),
             ..Default::default()
         })
         .unwrap();

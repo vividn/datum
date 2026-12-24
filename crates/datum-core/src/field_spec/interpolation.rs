@@ -27,11 +27,12 @@
 //! of (da-3se7a). The caller hands the record in
 //! ([`InterpolationContext::record`]); with none, they read nothing.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value as JsonValue;
 
 use crate::entry::{Entry, SHORT_HID_LEN};
 use crate::error::{DatumError, Result};
+use crate::time::chrono_compat::utc;
 use crate::time::DatumTime;
 
 /// Default delimiter used when `--id-delimiter` is not provided.
@@ -77,9 +78,9 @@ pub struct InterpolationContext<'a> {
     /// da-xbjy / da-r17h: `%create_time%` renders this and appends `'c'`
     /// (da-06jxa), so the slug for a timeless entry is
     /// `field:<create_time>c` and sorts beside the occur ids of its moment.
-    pub create_time: Option<&'a DateTime<Utc>>,
+    pub create_time: Option<&'a Timestamp>,
     /// da-xbjy / da-r17h: `%modify_time%` renders this and auto-prepends `'m'`.
-    pub modify_time: Option<&'a DateTime<Utc>>,
+    pub modify_time: Option<&'a Timestamp>,
     /// da-z99wr: the writing client's id, the entry's `client_id`.
     /// `%client_id%` keys one record, or one field, per client. There is no
     /// name placeholder: a name can change, and a template is expanded when
@@ -370,9 +371,12 @@ pub fn column_value(key: &str, ctx: &InterpolationContext) -> Option<String> {
         // `field:<at>` of the same instant.
         "create_time" => ctx
             .create_time
-            .map(|t| format!("{}c", entry_id::render_stamp(t)))
+            .map(|t| format!("{}c", entry_id::render_stamp(&utc(*t))))
             .unwrap_or_default(),
-        "modify_time" => prefix_when_present(ctx.modify_time.map(entry_id::render_stamp), 'm'),
+        "modify_time" => prefix_when_present(
+            ctx.modify_time.map(|t| entry_id::render_stamp(&utc(*t))),
+            'm',
+        ),
         _ => match key.strip_prefix("hid:").map(str::parse::<usize>) {
             Some(Ok(n)) if n >= SHORT_HID_LEN => ctx.hid.chars().take(n).collect(),
             Some(_) => String::new(),
@@ -812,8 +816,8 @@ mod tests {
     // da-xbjy / da-r17h: %create_time% / %modify_time% carry c / m markers,
     // the c after the time (da-06jxa).
     fn ctx_with_times<'a>(
-        create: Option<&'a DateTime<Utc>>,
-        modify: Option<&'a DateTime<Utc>>,
+        create: Option<&'a Timestamp>,
+        modify: Option<&'a Timestamp>,
     ) -> InterpolationContext<'a> {
         InterpolationContext {
             field: "f",
@@ -834,7 +838,7 @@ mod tests {
 
     #[test]
     fn interpolate_create_time_auto_suffix_c() {
-        let t: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
+        let t: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
         let ctx = ctx_with_times(Some(&t), None);
         let got = interpolate("%create_time%", &ctx, "__");
         assert_eq!(got, "2026-05-13T15:00:00.000Zc");
@@ -842,7 +846,7 @@ mod tests {
 
     #[test]
     fn interpolate_modify_time_auto_prefix_m() {
-        let t: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
+        let t: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
         let ctx = ctx_with_times(None, Some(&t));
         let got = interpolate("%modify_time%", &ctx, "__");
         assert_eq!(got, "m2026-05-13T15:00:00.000Z");
@@ -850,8 +854,8 @@ mod tests {
 
     #[test]
     fn interpolate_at_has_no_suffix() {
-        let dt: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
-        let occur = DatumTime::from_utc_and_tz(dt, "UTC").unwrap();
+        let dt: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
+        let occur = DatumTime::from_utc_and_tz(utc(dt), "UTC").unwrap();
         let ctx = InterpolationContext {
             field: "f",
             extra_data: None,
@@ -878,8 +882,8 @@ mod tests {
     #[test]
     fn interpolate_at_renders_bare_local_date_for_p1d() {
         // 2026-09-01 00:00 in Europe/Berlin == 2026-08-31T22:00:00Z.
-        let dt: DateTime<Utc> = "2026-08-31T22:00:00Z".parse().unwrap();
-        let occur = DatumTime::from_utc_and_tz(dt, "Europe/Berlin").unwrap();
+        let dt: Timestamp = "2026-08-31T22:00:00Z".parse().unwrap();
+        let occur = DatumTime::from_utc_and_tz(utc(dt), "Europe/Berlin").unwrap();
         let ctx = InterpolationContext {
             at: Some(&occur),
             at_uncertainty: Some("P1D"),
@@ -893,8 +897,8 @@ mod tests {
     /// the stamp stays full-resolution.
     #[test]
     fn interpolate_at_keeps_full_stamp_for_other_precisions() {
-        let dt: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
-        let occur = DatumTime::from_utc_and_tz(dt, "UTC").unwrap();
+        let dt: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
+        let occur = DatumTime::from_utc_and_tz(utc(dt), "UTC").unwrap();
         let ctx = InterpolationContext {
             at: Some(&occur),
             at_uncertainty: Some("PT5M"),
@@ -907,7 +911,7 @@ mod tests {
     #[test]
     fn interpolate_create_time_composes_with_other_keys() {
         let extra = serde_json::json!({"a": "x"});
-        let t: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
+        let t: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
         let ctx = InterpolationContext {
             field: "f",
             extra_data: Some(&extra),
@@ -972,7 +976,7 @@ mod tests {
 
     #[test]
     fn interpolate_optional_create_time_keeps_c_when_present() {
-        let t: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
+        let t: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
         let ctx = ctx_with_times(Some(&t), None);
         let got = interpolate("%?create_time%", &ctx, "__");
         assert_eq!(got, "2026-05-13T15:00:00.000Zc");
@@ -1014,7 +1018,7 @@ mod tests {
 
     #[test]
     fn interpolate_camelcase_createtime_aliases_create_time() {
-        let t: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
+        let t: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
         let ctx = ctx_with_times(Some(&t), None);
         let got = interpolate("%createTime%", &ctx, "__");
         // camelCase resolves to the snake_case branch — including the
@@ -1024,7 +1028,7 @@ mod tests {
 
     #[test]
     fn interpolate_camelcase_modifytime_aliases_modify_time() {
-        let t: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
+        let t: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
         let ctx = ctx_with_times(None, Some(&t));
         let got = interpolate("%modifyTime%", &ctx, "__");
         assert_eq!(got, "m2026-05-13T15:00:00.000Z");
@@ -1074,8 +1078,8 @@ mod tests {
 
     #[test]
     fn interpolate_camelcase_occurtime_aliases_at() {
-        let dt: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
-        let occur = DatumTime::from_utc_and_tz(dt, "UTC").unwrap();
+        let dt: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
+        let occur = DatumTime::from_utc_and_tz(utc(dt), "UTC").unwrap();
         let ctx = InterpolationContext {
             field: "task",
             extra_data: None,
@@ -1100,7 +1104,7 @@ mod tests {
         // The `?` (optional) prefix should compose with the camelCase
         // alias — `%?createTime%` resolves the same way as
         // `%createTime%`.
-        let t: DateTime<Utc> = "2026-05-13T15:00:00Z".parse().unwrap();
+        let t: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
         let ctx = ctx_with_times(Some(&t), None);
         let got = interpolate("%?createTime%", &ctx, "__");
         assert_eq!(got, "2026-05-13T15:00:00.000Zc");

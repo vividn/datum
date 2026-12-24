@@ -23,7 +23,7 @@ use datum_core::{
     time::{DatumTime, Zone},
 };
 use datum_parse::entry_id::DATE_ONLY_PRECISION;
-use datum_parse::time::chrono_compat::utc;
+use datum_parse::time::chrono_compat::{timestamp, utc};
 use datum_parse::time::utc_now;
 use jiff::civil::Date;
 use serde_json::Value as JsonValue;
@@ -339,8 +339,8 @@ pub fn import(args: DbImportArgs, db: &Db) -> Result<()> {
             client.clone(),
         );
         entry.following_state = following_state;
-        entry.create_time = created_at;
-        entry.modify_time = modified_at;
+        entry.create_time = timestamp(created_at);
+        entry.modify_time = timestamp(modified_at);
         // A timeless row slugs on its create time, which is the source's,
         // not the clock `Entry::new` read (da-dvyga).
         entry.slug = build_slug(&entry.field, entry.at.as_ref(), &entry.create_time);

@@ -34,11 +34,7 @@ fn roundtrip_v87_to_v88_modify_time_ms_int() {
                  '2026-06-04T23:50:05Z', 'd');",
     )
     .unwrap();
-    let chrono_ms = |t: &str| {
-        chrono::DateTime::parse_from_rfc3339(t)
-            .unwrap()
-            .timestamp_millis()
-    };
+    let chrono_ms = |t: &str| datum_core::time::parse_millis(t).unwrap();
     for t in &times {
         assert_eq!(ms(conn, t), chrono_ms(t), "{t}");
     }

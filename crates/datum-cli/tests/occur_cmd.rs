@@ -19,13 +19,14 @@
 #![allow(clippy::disallowed_types)] // native tests: `chrono::Local` is the host zone the binary reads too
 
 use crate::common;
+use datum_parse::time::chrono_compat::utc;
 
 use chrono::{Duration, Utc};
 use common::run_cli;
 use datum_core::test_util::fresh_db;
 use datum_core::time::Zone;
 use datum_core::{assert_count, assert_entry_matches};
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, utc_now};
 use serde_json::json;
 
 /// TS #1: "creates a document with an occurTime"
@@ -125,12 +126,12 @@ fn no_metadata_zeros_bookkeeping_fields() {
     assert_eq!(entry.client_id, "", "client_id must be cleared");
     assert_eq!(
         entry.create_time,
-        chrono::DateTime::UNIX_EPOCH,
+        jiff::Timestamp::UNIX_EPOCH,
         "created_at must be epoch-zero",
     );
     assert_eq!(
         entry.modify_time,
-        chrono::DateTime::UNIX_EPOCH,
+        jiff::Timestamp::UNIX_EPOCH,
         "modified_at must be epoch-zero",
     );
     // Domain data still lands — no-metadata only touches bookkeeping.
@@ -143,7 +144,7 @@ fn no_metadata_zeros_bookkeeping_fields() {
     let other = &datum_core::test_util::logged_entries(&db, "other")[0];
     assert!(!other.client_id.is_empty(), "client_id must be populated");
     assert!(
-        (utc_now() - other.create_time).num_seconds().abs() < 5,
+        (now_timestamp() - other.create_time).as_secs().abs() < 5,
         "created_at must be set to ~now",
     );
 }
@@ -393,7 +394,7 @@ fn meta_and_flag_help_name_the_keys_they_store() {
 fn occur_flips_state_from_null_to_tracked() {
     let db = fresh_db();
 
-    let before_any = db.get_active_state("event", utc_now()).unwrap();
+    let before_any = db.get_active_state("event", now_timestamp()).unwrap();
     assert_eq!(
         before_any,
         json!(null),
@@ -408,7 +409,7 @@ fn occur_flips_state_from_null_to_tracked() {
     run_cli(&["setup", "event", "--verb", "occur"], &db).expect("declare event");
 
     run_cli(&["occur", "event", "-t=-2"], &db).expect("first occur");
-    let after_one = db.get_active_state("event", utc_now()).unwrap();
+    let after_one = db.get_active_state("event", now_timestamp()).unwrap();
     assert_eq!(
         after_one,
         json!("TRACKED"),
@@ -971,7 +972,7 @@ fn flag_and_tail_compose_their_time_flags_as_occur_does() {
     ] {
         let (occur, flag, tail) = all(flags);
         assert_eq!(flag.utc(), occur.utc(), "flag {flags:?}");
-        assert_eq!(tail.end_utc, Some(occur.utc()), "tail {flags:?}");
+        assert_eq!(tail.end_utc, Some(occur.timestamp()), "tail {flags:?}");
     }
 
     for flags in [&["-y", "-d", "2026-10-05"][..], &["-d", "2026-10-05", "-y"]] {
@@ -982,8 +983,16 @@ fn flag_and_tail_compose_their_time_flags_as_occur_does() {
         let on = |utc: Option<chrono::DateTime<Utc>>| {
             datum_parse::time::chrono_compat::local_naive(&Zone::host(), utc.unwrap()).date()
         };
-        assert_eq!(on(tail.start_utc), day.yesterday().unwrap(), "{flags:?}");
-        assert_eq!(on(tail.end_utc), day.tomorrow().unwrap(), "{flags:?}");
+        assert_eq!(
+            on(tail.start_utc.map(utc)),
+            day.yesterday().unwrap(),
+            "{flags:?}"
+        );
+        assert_eq!(
+            on(tail.end_utc.map(utc)),
+            day.tomorrow().unwrap(),
+            "{flags:?}"
+        );
     }
 }
 

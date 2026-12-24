@@ -5,10 +5,10 @@
 //! helpers (`time_expr`, `filtered_where`, `like_prefix_pattern`) are
 //! `pub(super)` — visible to other db submodules but not the wider crate.
 
-use chrono::{DateTime, Utc};
-
 use crate::entry::Entry;
 use crate::ids::{Hid, Slug};
+use crate::time::TimestampExt;
+use jiff::Timestamp;
 
 /// Projection of a field's tracking state for the `now` view.
 ///
@@ -185,10 +185,7 @@ pub(crate) const STATE_ORDER_OLDEST_FIRST: &str = "at ASC, slug ASC";
 
 /// Build the shared `WHERE` clause + parameter bindings used by
 /// `count_entries_filtered`, `count_entries_grouped`, and `list_entry_ids`.
-pub(super) fn filtered_where(
-    fields: &[String],
-    since: Option<DateTime<Utc>>,
-) -> (String, Vec<String>) {
+pub(super) fn filtered_where(fields: &[String], since: Option<Timestamp>) -> (String, Vec<String>) {
     let mut parts: Vec<String> = vec![LIVE_SQL.to_string()];
     let mut bindings: Vec<String> = Vec::new();
     if fields.is_empty() {
@@ -220,9 +217,9 @@ pub struct ListParams {
     /// Which timestamp governs ordering and the bound checks.
     pub metric: TimeMetric,
     /// Inclusive lower bound on the metric timestamp.
-    pub start_utc: Option<DateTime<Utc>>,
+    pub start_utc: Option<Timestamp>,
     /// Inclusive upper bound on the metric timestamp.
-    pub end_utc: Option<DateTime<Utc>>,
+    pub end_utc: Option<Timestamp>,
     /// `None` = unlimited. For tail/head, bounds the returned count.
     pub limit: Option<usize>,
     /// If true, take the *first* `limit` entries in the window (head semantics).
@@ -245,10 +242,10 @@ pub struct ListParams {
     /// timestamp and slug: the order is `(metric, slug)`. What a pager asks
     /// with, since `end_utc` cannot tell two rows at one instant apart
     /// (da-mhcla).
-    pub before: Option<(DateTime<Utc>, String)>,
+    pub before: Option<(Timestamp, String)>,
     /// Only the rows listed after a cursor row: `before`'s other side
     /// (da-lqz3j), what a pager moving down toward the live end asks with.
-    pub after: Option<(DateTime<Utc>, String)>,
+    pub after: Option<(Timestamp, String)>,
     /// Only the entries in one of these states, each a state's JSON text as
     /// it is stored (`"happy"`, `true`); an array state is in each of its
     /// elements (da-w48r3). Empty = no filter.
@@ -274,8 +271,8 @@ pub struct TimelineEntry {
 pub struct RetimeFilter<'a> {
     pub slug_or_hid: Option<&'a str>,
     pub field: Option<&'a str>,
-    pub after_utc: Option<DateTime<Utc>>,
-    pub before_utc: Option<DateTime<Utc>>,
+    pub after_utc: Option<Timestamp>,
+    pub before_utc: Option<Timestamp>,
 }
 
 /// One retimed row: the entry as it stands after the move, paired with the

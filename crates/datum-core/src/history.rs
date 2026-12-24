@@ -19,12 +19,13 @@
 
 use std::cell::RefCell;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value as JsonValue;
 
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
+use crate::time::{parse_utc, TimestampExt};
 
 /// Classification of the operation that produced a history row.
 ///
@@ -110,7 +111,7 @@ pub struct HistoryVersion {
     pub entry_hid: String,
     pub version: u32,
     pub snapshot: Entry,
-    pub modify_time: DateTime<Utc>,
+    pub modify_time: Timestamp,
     pub raw_input: Option<String>,
     pub alias_chain: Option<JsonValue>,
     pub client_id: String,
@@ -393,12 +394,9 @@ fn row_to_version(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryVersion> {
     let snapshot: Entry = serde_json::from_str(&snapshot_json).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
     })?;
-    let modify_time: DateTime<Utc> =
-        row.get::<_, String>("modify_time")?
-            .parse()
-            .map_err(|e: chrono::ParseError| {
-                rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
-            })?;
+    let modify_time = parse_utc(&row.get::<_, String>("modify_time")?).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
+    })?;
     let alias_chain: Option<JsonValue> = row
         .get::<_, Option<String>>("alias_chain")?
         .and_then(|s| serde_json::from_str(&s).ok());

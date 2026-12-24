@@ -3,16 +3,16 @@
 //! neither sends nor receives. And the warning a write gives when changes
 //! made on a copy have reached no other member for a day, whatever the cause.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::SignedDuration;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::endpoint;
 use crate::db::Db;
 use crate::error::{DatumError, Refusal, Result};
-use crate::time::system_now;
+use crate::time::{parse_rfc3339, system_timestamp, ymd, TimestampExt};
 
 fn now() -> String {
-    system_now().to_rfc3339_opts(SecondsFormat::Secs, true)
+    system_timestamp().to_rfc3339_secs()
 }
 
 fn paused(conn: &Connection) -> Result<Option<String>> {
@@ -36,8 +36,8 @@ pub(super) fn refuse_paused(conn: &Connection) -> Result<()> {
 
 /// Within a day of now.
 fn today(t: Option<&str>) -> bool {
-    t.and_then(|t| DateTime::parse_from_rfc3339(t).ok())
-        .is_some_and(|t| system_now() - t.with_timezone(&Utc) < chrono::Duration::days(1))
+    t.and_then(|t| parse_rfc3339(t).ok())
+        .is_some_and(|t| system_timestamp() - t < SignedDuration::from_hours(24))
 }
 
 impl Db {
@@ -137,7 +137,7 @@ impl Db {
             .as_deref()
             .and_then(|h| h.split('/').next())
             .filter(|t| !today(Some(t)))
-            .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+            .and_then(|t| parse_rfc3339(t).ok())
         else {
             return Ok(None);
         };
@@ -152,7 +152,7 @@ impl Db {
         Ok(Some(format!(
             "{n} change{} made here since {} {} reached no other device{cause}",
             if n == 1 { "" } else { "s" },
-            since.with_timezone(&chrono::Local).format("%Y-%m-%d"),
+            ymd(crate::time::Zone::host().local_naive(since).date()),
             if n == 1 { "has" } else { "have" },
         )))
     }

@@ -4,11 +4,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{DateTime, Utc};
 use rusqlite::types::Value;
 
 use crate::dur::{Dur, DurSpan};
 use crate::error::Result;
+use crate::time::parse_millis;
 
 use super::{Db, Seen, WriteBatch};
 
@@ -54,7 +54,7 @@ impl KeptDay {
 /// whole days, which a full day counts by a calendar this row says no zone of.
 /// An unknown duration may begin anywhere before it.
 fn leading_edge(dur: &str, at: &str) -> Option<i64> {
-    let at = at.parse::<DateTime<Utc>>().ok()?.timestamp_millis();
+    let at = parse_millis(at).ok()?;
     if dur.is_empty() {
         return Some(at);
     }
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn a_leading_edge_is_the_instant_less_its_duration() {
         let at = "2026-11-02T12:00:00.000Z";
-        let t = at.parse::<DateTime<Utc>>().unwrap().timestamp_millis();
+        let t = parse_millis(at).unwrap();
         assert_eq!(leading_edge("", at), Some(t));
         assert_eq!(leading_edge("MOMENT", at), Some(t));
         assert_eq!(leading_edge("PT30M", at), Some(t - 1_800_000));
