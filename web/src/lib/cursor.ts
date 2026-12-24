@@ -50,7 +50,7 @@
 import { browser } from '$app/env';
 import { derived, get, writable } from 'svelte/store';
 import { follow, holdsBar } from './back.js';
-import { CLOCK_ID, DATE_ID, pills, tapClock, type Pill, type PillSection } from './bar.js';
+import { CLOCK_ID, DATE_ID, onClock, pills, type Pill, type PillSection } from './bar.js';
 import { dateLabel as isoDate, localTime, minute, now as clockNow } from './clock.js';
 import { relArg } from './nowpoint.js';
 
@@ -143,6 +143,9 @@ export function timeArgAt(arg: string, now = new Date()): Date | null {
 /** Midnight of the day `at` falls in, for counting calendar days. */
 const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 
+/** Calendar days from the day of `at` to that of `now`: 1 is yesterday, under 0 a coming one. */
+const daysBack = (at: Date, now = new Date()) => Math.round((midnight(now) - midnight(at)) / DAY);
+
 /**
  * How the cursor's DATE is drawn (da-ui4i): nothing at all today, the `-y`
  * and `-yy` the CLI itself takes for the two days before it, the short
@@ -153,13 +156,21 @@ const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getD
  * it small unless it is sufficiently far back in time."
  */
 export function dateLabel(at: Date, now = new Date()): string | null {
-	const days = Math.round((midnight(at) - midnight(now)) / DAY);
+	const days = daysBack(at, now);
 	if (days === 0) return null;
-	if (days === -1) return '-y';
-	if (days === -2) return '-yy';
+	if (days === 1) return '-y';
+	if (days === 2) return '-yy';
 	if (at.getFullYear() !== now.getFullYear())
 		return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 	return `${MONTHS[at.getMonth()]}${at.getDate()}`;
+}
+
+/** What the clock says of a whole day chosen (da_zkz52765): «full day» today, «yesterday», `-2d` to `-7d`, and past that, or to come, its date. */
+export function dayWord(at: Date, now = new Date()): string {
+	const back = daysBack(at, now);
+	if (back === 0) return 'full day';
+	if (back === 1) return 'yesterday';
+	return back > 1 && back <= 7 ? `-${back}d` : dateLabel(at, now)!;
 }
 
 /**
@@ -298,13 +309,16 @@ export const dayArg = (back: number, iso: string): string =>
 /**
  * Put a day's pill on the bar, or take it off when it is already there, as
  * a second tap on a time does. It is a `time` pill, the bar's one «when»:
- * it clears the cursor, and a cursor set later takes it away (below).
+ * it clears the cursor, and a cursor set later takes it away (below). In place
+ * of a locked time or day it is locked, as a cursor moved is.
  */
 export function pointDay(arg: string): void {
-	const again = get(pills).some((p) => p.id === DATE_ID && p.text === arg);
+	const was = get(pills).filter(onClock);
+	const again = was.some((p) => p.id === DATE_ID && p.text === arg);
+	const locked = was.some((p) => p.locked) ? { locked: true } : {};
 	// First: a cleared cursor takes every time pill away, which would take this one too.
 	cursor.set(null);
-	pills.update((all) => [...all.filter((p) => p.kind !== 'time'), ...(again ? [] : [{ id: DATE_ID, kind: 'time', text: arg }])]);
+	pills.update((all) => [...all.filter((p) => !onClock(p)), ...(again ? [] : [{ id: DATE_ID, kind: 'time', text: arg, ...locked }])]);
 }
 
 /** Point the page at `at`, to `step` seconds (a minute by default), as a dayview's click does, which the nowview centres on; `null` clears it. */
@@ -340,11 +354,28 @@ export const wholeDay = derived([pills, pointed, minute], ([all, c]): Date | nul
 	return at;
 });
 
-/** A tap on the date bubble (da_5ysq837x): the whole of the day it shows, or with a whole day chosen a tap on the clock. */
-export function tapDate(): void {
-	if (get(wholeDay)) return tapClock();
-	const at = get(pointed)?.at ?? new Date();
-	pointDay(dayArg(Math.round((midnight(new Date()) - midnight(at)) / DAY), isoDate(localTime(at))));
+/** Choose the whole of the day `at` falls in, the date bubble's (da_5ysq837x). */
+export function chooseDay(at: Date): void {
+	const arg = dayArg(daysBack(at), isoDate(localTime(at)));
+	// `pointDay` would take the same one off.
+	if (!get(pills).some((p) => p.id === DATE_ID && p.text === arg)) pointDay(arg);
+}
+
+/** Px of the date bubble's drag a day is: from its middle on a phone, three days fit before the screen's edge. */
+const DAY_PX = 20;
+/**
+ * A drag of the date bubble (da_zkz52765), by its px so far: left a day back a step, right forward again, today the
+ * last (or the day it began on, one to come). Each day is a resting notch, left only 0.7 of a step from its middle.
+ */
+export function dragDay(): (dx: number) => void {
+	const was = get(wholeDay) ?? get(pointed)?.at ?? new Date();
+	let back = 0;
+	return (dx) => {
+		const by = Math.max(-dx / DAY_PX, Math.min(0, -daysBack(was)));
+		if (Math.abs(by - back) < 0.7) return;
+		back = Math.round(by);
+		chooseDay(new Date(was.getFullYear(), was.getMonth(), was.getDate() - back));
+	};
 }
 
 cursor.subscribe((c) => {

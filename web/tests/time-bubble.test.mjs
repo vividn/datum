@@ -13,7 +13,7 @@ after(stopApp);
 const phone = (width) => ({ viewport: { width, height: 812 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT });
 const PHONE = phone(375);
 const TIME = '.time-row [data-time-bubble]';
-const INPUT = '.prompt-bar input';
+const INPUT = '.prompt-bar input:not([type="date"])';
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 
@@ -164,28 +164,26 @@ test('what -t cannot say as a time stays on the line: a whole day, no time at al
 // day), but then you can drag the full day bubble to then manually select a time».
 const DATE = '.time-row [data-date-bubble]';
 const isoDay = (page, back = 0) => page.evaluate((back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), back);
-const fullDay = async (page) => {
+const fullDay = async (page, says = 'full day') => {
 	await page.locator(DATE).tap();
-	await until(() => reads(page), (t) => t === 'full day');
+	await until(() => reads(page), (t) => t === says);
 };
 
-test('a tap on the date is the whole day, run as --full-day; a tap on either bubble puts it back to now', () =>
+test('a tap on the date is the whole day, run as --full-day; a tap on the clock puts it back to now', () =>
 	withApp(async (app) => {
 		const { page } = app;
 		const plain = await page.locator(TIME).boundingBox();
-		for (const bubble of [TIME, DATE]) {
-			await setTime(page, '14:05');
-			await fullDay(page);
-			assert.deepEqual(await pills(page), [{ text: '-D', locked: false }]);
-			assert.equal(await page.locator('.time-row .set').count(), 2, 'a bubble without its ring');
-			assert.deepEqual(await page.locator(TIME).boundingBox(), plain, 'full day and the clock differ in size');
-			assert.equal(await page.locator('.prompt-bar .pill').count(), 0, 'the bar draws the day too');
-			await page.locator(bubble).tap();
-			await until(() => page.locator('.time-row .set').count(), (n) => n === 0);
-			assert.deepEqual(await pills(page), []);
-			assert.equal(await reads(page), '15:00:00');
-			assert.equal(await page.locator('[data-time-picker]').count(), 0, 'the dismissing tap opened the picker');
-		}
+		await setTime(page, '14:05');
+		await fullDay(page);
+		assert.deepEqual(await pills(page), [{ text: '-D', locked: false }]);
+		assert.equal(await page.locator('.time-row .set').count(), 2, 'a bubble without its ring');
+		assert.deepEqual(await page.locator(TIME).boundingBox(), plain, 'full day and the clock differ in size');
+		assert.equal(await page.locator('.prompt-bar .pill').count(), 0, 'the bar draws the day too');
+		await page.locator(TIME).tap();
+		await until(() => page.locator('.time-row .set').count(), (n) => n === 0);
+		assert.deepEqual(await pills(page), []);
+		assert.equal(await reads(page), '15:00:00');
+		assert.equal(await page.locator('[data-time-picker]').count(), 0, 'the dismissing tap opened the picker');
 
 		await fullDay(page);
 		await page.locator(INPUT).fill('moment coffee');
@@ -205,7 +203,7 @@ test('«full day» drags left from the end of its day and right from its start, 
 					await page.evaluate(() => window.datum.cursor.set(new Date(Date.now() - 86_400_000)));
 					await page.locator(`${DATE}.set`).waitFor();
 				}
-				await fullDay(page);
+				await fullDay(page, back ? 'yesterday' : undefined);
 				assert.equal((await pills(page))[0].text, back ? '-y' : '-D');
 				await drag(page, 3, dx);
 				assert.match(await reads(page), near);
@@ -227,6 +225,87 @@ test('a hold locks «full day», and a time dragged from it stays locked', () =>
 		await drag(page, 3, 12);
 		const [dragged] = await pills(page);
 		assert.ok(dragged.locked && dragged.text.startsWith('-t 00:0'), JSON.stringify(dragged));
+	}, { ...PHONE, clock: HELD_AT }));
+
+// da_zkz52765, vividn, 2026-12-24: «if you drag left/right on the date bar it should allow you to select days in the past,
+// fairly course so it is easy to select 1 and 2 (maybe 3) days in the past without over shooting».
+const NOTCH = 20;
+/** The date dragged by `notches` days' worth of px, left under none. */
+const dragDate = async (page, notches) => {
+	const { x, y, width, height } = await page.locator(DATE).boundingBox();
+	const from = { x: x + width / 2, y: y + height / 2 };
+	await finger(page, from, { x: from.x + notches * NOTCH, y: from.y });
+};
+const said = async (page) => [await reads(page), await page.locator(DATE).textContent(), (await pills(page)).map((p) => p.text).join()];
+
+test('the date drags left a day a notch and right again, no further than today, and the clock names the day', () =>
+	withApp(async ({ page }) => {
+		const plain = await page.locator(TIME).boundingBox();
+		const day = (back) => isoDay(page, back);
+		const at = async (notches, back, word, pill) => {
+			await dragDate(page, notches);
+			assert.deepEqual(await said(page), [word, await day(back), pill]);
+			assert.deepEqual(await page.locator(TIME).boundingBox(), plain, `«${word}» and the clock differ in size`);
+			assert.ok(await page.locator(`${TIME} .clock`).evaluate((el) => el.firstElementChild.getBoundingClientRect().width <= el.getBoundingClientRect().width + 0.5), `«${word}» is wider than the clock`);
+		};
+		await at(-1, 1, 'yesterday', '-y');
+		await at(1, 0, 'full day', '-D');
+		await at(-2, 2, '-2d', '-yy');
+		// A finger a little off its notch is on it still.
+		await at(-1.3, 3, '-3d', '-yyy');
+		await at(-2, 5, '-5d', `-d ${await day(5)}`);
+		await at(-2, 7, '-7d', `-d ${await day(7)}`);
+		const eighth = await page.evaluate(() => new Date(Date.now() - 8 * 86_400_000).toLocaleDateString('en', { month: 'short', day: 'numeric' }).toLowerCase().replace(' ', ''));
+		await at(-1, 8, eighth, `-d ${await day(8)}`);
+		await at(2, 6, '-6d', `-d ${await day(6)}`);
+		await at(9, 0, 'full day', '-D');
+		assert.equal(await page.locator('.root-bar [role="tab"][aria-selected="true"]').getAttribute('data-layout'), 'collect', 'the drag changed the tab');
+	}, { ...PHONE, clock: HELD_AT }));
+
+test('from «yesterday» the clock drags back from its end, a tap clears it, and a locked day dragged stays locked', () =>
+	withApp(async ({ page }) => {
+		await dragDate(page, -1);
+		await drag(page, 3, -12);
+		assert.match(await reads(page), /^23:5\d:00$/);
+		assert.equal(await page.locator(DATE).textContent(), await isoDay(page, 1));
+		await dragDate(page, -1);
+		assert.equal(await reads(page), '-2d');
+		await press(page, HOLD);
+		await page.locator(`${TIME}.locked`).waitFor();
+		await dragDate(page, 1);
+		assert.deepEqual(await pills(page), [{ text: '-y', locked: true }]);
+		await press(page);
+		await page.locator(`${TIME}.set:not(.locked)`).waitFor();
+		await press(page);
+		await until(() => isSet(page), (n) => n === 0);
+		assert.deepEqual(await said(page), ['15:00:00', await isoDay(page), '']);
+	}, { ...PHONE, clock: HELD_AT }));
+
+test('a tap on the date already chosen opens the browser’s date picker, and the day picked is chosen; a mouse’s drag opens none', () =>
+	withApp(async ({ page }) => {
+		await page.evaluate(() => {
+			window.pickers = [];
+			HTMLInputElement.prototype.showPicker = function () {
+				window.pickers.push(this.value);
+			};
+		});
+		await fullDay(page);
+		assert.deepEqual(await page.evaluate(() => window.pickers), []);
+		await page.locator(DATE).tap();
+		assert.deepEqual(await page.evaluate(() => window.pickers), [await isoDay(page)]);
+		assert.equal(await reads(page), 'full day');
+		const day = await isoDay(page, 4);
+		await page.locator('.time-row .date input').fill(day);
+		await until(() => reads(page), (t) => t === '-4d');
+		assert.deepEqual(await pills(page), [{ text: `-d ${day}`, locked: false }]);
+
+		const { x, y, width, height } = await page.locator(DATE).boundingBox();
+		await page.mouse.move(x + width - 4, y + height / 2);
+		await page.mouse.down();
+		await page.mouse.move(x + width - 4 - NOTCH, y + height / 2, { steps: 4 });
+		await page.mouse.up();
+		assert.equal(await reads(page), '-5d');
+		assert.equal(await page.evaluate(() => window.pickers.length), 1, 'the drag opened the picker');
 	}, { ...PHONE, clock: HELD_AT }));
 
 for (const width of [320, 375])

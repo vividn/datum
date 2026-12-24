@@ -8,15 +8,16 @@
 
 	A WHOLE DAY chosen, it reads «full day» (da_5ysq837x), vividn, 2026-12-22: «dragging to the left starts at the end
 	of the day and works backward, dragging to the right starts at the beginning of the day and works forward».
+	Another day than today it names (`dayWord`, da_zkz52765): «yesterday», `-2d` to `-7d`, then the date.
 -->
 <script lang="ts">
 	import Bubble from './Bubble.svelte';
 	import { CLOCK_ID, lockClock, onClock, pills, selected, tapClock } from './bar.js';
 	import { clockSecondsLabel, now } from './clock.js';
-	import { dateLabel, lengthArg, pickTime, pointed, wholeDay } from './cursor.js';
+	import { dateLabel, dayWord, lengthArg, pickTime, pointed, wholeDay } from './cursor.js';
 	import { shifts } from './selection.js';
 
-	/** `dated`: a day other than today is said before the time, where no date bubble says it. */
+	/** `dated`: a day other than today is said before the time, where no date bubble says it; a whole day says its own. */
 	let { dated = false }: { dated?: boolean } = $props();
 
 	const mine = $derived($pills.filter((p) => onClock(p) && ($pointed || p.id !== CLOCK_ID)));
@@ -25,15 +26,15 @@
 	/** Beside an entry a relative time is a shift from the entry's own (`retime -r`), so it says how far and no clock. */
 	const shift = $derived(!$wholeDay && pill && shifts(pill) && $selected.length ? ($pointed?.rel ?? null) : null);
 	const said = $derived(
-		$wholeDay ? 'full day' : shift === null ? clockSecondsLabel(pill && $pointed ? $pointed.at : $now) : `${shift < 0 ? '+' : '−'}${lengthArg(Math.abs(shift))}`
+		$wholeDay ? dayWord($wholeDay, $now) : shift === null ? clockSecondsLabel(pill && $pointed ? $pointed.at : $now) : `${shift < 0 ? '+' : '−'}${lengthArg(Math.abs(shift))}`
 	);
 	const day = $derived.by(() => {
-		const at = $wholeDay ?? $pointed?.at;
-		return dated && at && shift === null ? dateLabel(at, $now) : null;
+		const at = $pointed?.at;
+		return dated && at && !$wholeDay && shift === null ? dateLabel(at, $now) : null;
 	});
 
 	let digits: HTMLElement;
-	/** Minutes a step of the drag is, by which of HH:MM:SS's eight characters the press is on or nearest; «full day» has none to press, so a minute at the least. */
+	/** Minutes a step of the drag is, by which of HH:MM:SS's eight characters the press is on or nearest; a whole day has none to press, so a minute at the least. */
 	function stepAt(x: number): number {
 		const { left, width } = digits.getBoundingClientRect();
 		const on = (8 * (x - left)) / width;
@@ -55,7 +56,7 @@
 	title={says || 'choose a time: tap to pick, drag to nudge'}
 	aria-label="choose a time"
 	>{#if day}<span class="day">{day}</span>{/if}<span class="clock" bind:this={digits}
-		>{said.slice(0, 5)}<span class="seconds">{said.slice(5)}</span></span
+		><span style:font-size={said.length > 8 ? `${8 / said.length}em` : null}>{said}</span></span
 	></Bubble
 >
 
@@ -66,6 +67,11 @@
 		display: inline-block;
 		inline-size: 8ch;
 		text-align: center;
+	}
+
+	/* Smaller type makes the line no taller. */
+	.clock > span {
+		line-height: 1;
 	}
 
 	.day {

@@ -6,12 +6,31 @@
 -->
 <script lang="ts">
 	import { dateLabel, localTime, now } from '#lib/clock.ts';
-	import { pointed, tapDate, wholeDay } from '#lib/cursor.ts';
+	import { dayOf, jog, showDate } from '#lib/CollectWhen.svelte';
+	import { chooseDay, dragDay, pointed, wholeDay } from '#lib/cursor.ts';
 	import DurBubble from '#lib/DurBubble.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
 
-	/** The day of a time chosen, which the clock says without it; a tap is that whole day (da_5ysq837x). */
-	const day = $derived(dateLabel(localTime($wholeDay ?? $pointed?.at ?? $now)));
+	/** The day of a time chosen, which the clock says without it; a tap is that whole day (da_5ysq837x), and a second the browser's date picker (da_zkz52765). */
+	const at = $derived($wholeDay ?? $pointed?.at ?? $now);
+	const day = $derived(dateLabel(localTime(at)));
+	let picker = $state<HTMLInputElement>();
+	/** The press was a drag, whose click, a mouse's, is no tap. */
+	let dragged = false;
+	function press(e: PointerEvent) {
+		dragged = false;
+		const drag = dragDay();
+		if (e.button === 0) jog('time', e, { drag: (dx) => ((dragged = true), drag(dx)) });
+	}
+	function tap(e: MouseEvent) {
+		if (dragged && e.detail) return;
+		if ($wholeDay) picker && showDate(picker, at);
+		else chooseDay(at);
+	}
+	function pick() {
+		const to = picker && dayOf(picker, at);
+		if (to) chooseDay(to);
+	}
 
 	let { inert = false }: { inert?: boolean } = $props();
 </script>
@@ -22,12 +41,15 @@
 			type="button"
 			class:set={$wholeDay || day !== dateLabel(localTime($now))}
 			data-date-bubble
-			data-help="The day a command is logged on. A tap chooses the whole of it, with no clock time; another puts it back to now."
-			aria-label="full day {day}"
+			data-help="The day a command is logged on. A tap chooses the whole of it, with no clock time; another picks a date. Drag it left for the days before, right to come forward again."
+			aria-label={$wholeDay ? `date ${day}: change` : `full day ${day}`}
 			aria-pressed={!!$wholeDay}
 			onmousedown={(e) => e.preventDefault()}
-			onclick={tapDate}>{day}</button
-		></span
+			data-pans="x"
+			data-own-gestures
+			onpointerdown={press}
+			onclick={tap}>{day}</button
+		>{#if $wholeDay}<input type="date" tabindex="-1" aria-label="date" bind:this={picker} onchange={pick} />{/if}</span
 	>
 	<span class="stamp"><TimeBubble /></span>
 	<span class="dur"><DurBubble /></span>
@@ -73,6 +95,22 @@
 		color: var(--ink-bright);
 	}
 
+	.date {
+		position: relative;
+	}
+
+	/* Not seen: the browser's picker stands by it. */
+	.date > input {
+		position: absolute;
+		inset: auto auto 0 0;
+		inline-size: 1px;
+		block-size: 1px;
+		padding: 0;
+		border: none;
+		opacity: 0;
+		pointer-events: none;
+	}
+
 	.date,
 	.dur {
 		font-size: 0.75em;
@@ -83,8 +121,9 @@
 		padding: 5px 0.4em;
 		border: 0;
 		font: inherit;
-		cursor: pointer;
-		touch-action: manipulation;
+		cursor: ew-resize;
+		/* The drag is its own, as the clock's (Bubble.svelte). */
+		touch-action: none;
 		user-select: none;
 		-webkit-user-select: none;
 		-webkit-tap-highlight-color: transparent;

@@ -83,7 +83,9 @@ laid out the same way.
   da_utq2we9i) and, plain, a tap on which opens the time picker (`TimePicker.svelte`, one for
   the page, opened by `pickTime` in `#lib/cursor.ts`, da_k9wo9i8o), the dur bubble, which is the length and `-m`
   (`DurBubble.svelte`, da_soo21fn6), both left out of the line (`bubbled`), and on a phone with the ISO date in a
-  section of their own over the input (`TimeRow.svelte`, da_wf1dkjjt), `❯`, the box with its other
+  section of their own over the input (`TimeRow.svelte`, da_wf1dkjjt), where a tap on the date chooses its whole day,
+  a second opens the browser's date picker, and a drag goes a day a notch, left into the past (`dragDay`), the clock
+  naming the day (`dayWord`, da_zkz52765), `❯`, the box with its other
   pills, which stand to the RIGHT of the box and never over the `❯`, going
   off the screen's right edge and coming back on the box's own sideways
   scroll (text and pills are ONE strip in one scrollport, `.field` and

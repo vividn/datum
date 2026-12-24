@@ -509,7 +509,7 @@ export const text = writable(takeKeptLine());
 export const CLOCK_ID = 'cursor';
 /** The pill naming a whole day (`pointDay`, #lib/cursor.ts). */
 export const DATE_ID = 'date';
-/** A pill the clock is: the cursor's time, and a whole day, as which it reads «full day» (da_5ysq837x). */
+/** A pill the clock is: the cursor's time, and a whole day, as which it names the day (`dayWord`, #lib/cursor.ts). */
 export const onClock = (p: Pill): boolean => p.id === CLOCK_ID || p.id === DATE_ID || p.kind === 'allday';
 
 const clockLocked = () => get(pills).filter(onClock).every((p) => p.locked);

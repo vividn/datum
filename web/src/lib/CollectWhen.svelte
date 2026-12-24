@@ -169,8 +169,9 @@
 	 * A nudger pressed: dragged, it moves the time or the length, `step` minutes at a time (one); a tap with no drag
 	 * calls `tapped`, and a hold with none `held` (the retime widget's, the clock's). A whole `day` chosen, the drag
 	 * makes it a time on that day: left, back from its end; right, forward from its start (da_5ysq837x).
+	 * With `drag`, the px dragged go to it alone (the date bubble's days).
 	 */
-	export function jog(which: 'time' | 'dur', down: PointerEvent, { tapped, held, step = 1, day }: { tapped?: () => void; held?: () => void; step?: number; day?: Date | null } = {}): void {
+	export function jog(which: 'time' | 'dur', down: PointerEvent, { tapped, held, step = 1, day, drag }: { tapped?: () => void; held?: () => void; step?: number; day?: Date | null; drag?: (dx: number) => void } = {}): void {
 		const was = get(pointed) ?? { at: new Date(), rel: 0 };
 		let moved = false;
 		const timer = held && setTimeout(() => (off(), held()), HOLD_MS);
@@ -179,6 +180,7 @@
 			if (e.pointerId !== down.pointerId || (!moved && Math.abs(dx) < CLICK_SLOP)) return;
 			moved = true;
 			clearTimeout(timer);
+			if (drag) return drag(dx);
 			if (!day) return nudge(which, was, jogBy(dx) * step, step);
 			const [start, end] = [0, 1].map((n) => +new Date(day.getFullYear(), day.getMonth(), day.getDate() + n));
 			const at = (dx < 0 ? end : start) + jogBy(dx) * step * MINUTE;
