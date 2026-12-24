@@ -15,7 +15,8 @@ export const ICONS: Record<string, string> = {
 	clock: 'M12 7v5l3 3M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18',
 	book: 'M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM4 21V5',
 	heart: 'M12 20s-8-5-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11',
-	settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
+	settings: 'M10.5 5.5L10.7 2.6L13.3 2.6L13.5 5.5L15.6 6.3L17.7 4.4L19.6 6.3L17.7 8.4L18.5 10.5L21.4 10.7L21.4 13.3L18.5 13.5L17.7 15.6L19.6 17.7L17.7 19.6L15.6 17.7L13.5 18.5L13.3 21.4L10.7 21.4L10.5 18.5L8.4 17.7L6.3 19.6L4.4 17.7L6.3 15.6L5.5 13.5L2.6 13.3L2.6 10.7L5.5 10.5L6.3 8.4L4.4 6.3L6.3 4.4L8.4 6.3zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+	sun: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
 	// The tail's column (da_1xef1n3k): the field pill narrows it, and the selection moves it.
 	filter: 'M4 5h16l-6 7.5V19l-4-2v-4.5z',
 	target: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10',
@@ -52,7 +53,7 @@ export const DESTINATIONS: Record<string, { label: string; icon: string }> = {
  * here, Analyze being `analyze` (da_xz5pu22k).
  */
 export const SHIPPED = [...Object.keys(DESTINATIONS), 'dayview', 'cli', 'docs', 'backups', 'settings'];
-const SHIPPED_ICONS: Record<string, string> = { dayview: 'clock', cli: 'prompt', docs: 'book', backups: 'box', settings: 'settings' };
+const SHIPPED_ICONS: Record<string, string> = { dayview: 'sun', cli: 'prompt', docs: 'book', backups: 'box', settings: 'settings' };
 
 /** The icon a root tab is drawn with: its own, its destination's or shipped layout's, else a layout's. */
 export const iconOf = (tab: { layout?: string; icon?: string }): string =>

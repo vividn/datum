@@ -67,6 +67,7 @@ import {
 	titledPane,
 	withBar
 } from './support/layout.mjs';
+import { ICONS } from '../src/lib/layout/icons.ts';
 
 before(startApp);
 after(stopApp);
@@ -338,6 +339,10 @@ describe('the shell', () => {
 			await menu.waitFor();
 			assert.equal(await chooser(page).count(), 0, 'the «…» opened the chooser sheet');
 			assert.equal(await menu.locator('[role="menuitem"]:has(svg.icon)').count(), SHIPPED.length);
+			// Dayview's is the sun, settings' the gear (da_f8ryd2xa).
+			for (const [name, icon] of [['dayview', 'sun'], ['settings', 'settings']])
+				assert.equal(await menu.getByRole('menuitem', { name, exact: true }).locator('svg.icon path').getAttribute('d'), ICONS[icon], name);
+			if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/tab-icons.png` });
 			await page.keyboard.press('Escape');
 
 			await pick(page, 'cli');
