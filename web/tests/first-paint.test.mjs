@@ -50,6 +50,17 @@ const held = (from) => `
 const watch = (context) =>
 	context.addInitScript(() => {
 		const marks = (window.__marks = { said: [] });
+		// When the upgrade was over: the first command's answer after its notice, heard before the app hears it.
+		window.Worker = class extends Worker {
+			constructor(...args) {
+				super(...args);
+				let upgrading = false;
+				this.addEventListener('message', ({ data }) => {
+					if (data.notice === 'upgrading') upgrading = true;
+					else if (upgrading && data.cli) marks.over ??= performance.now();
+				});
+			}
+		};
 		// The copies of the last visit are in closed shadow roots: kept here as they are made.
 		const roots = [];
 		const attach = Element.prototype.attachShadow;
@@ -74,7 +85,7 @@ const watch = (context) =>
 			const copies = roots.flatMap((root) => [...root.querySelectorAll('.stale-copy')]);
 			if (marks.copyShown === undefined && copies.length) marks.copyShown = Math.min(...copies.map(shown));
 			const line = document.querySelector('.waiting')?.textContent.replace(/\s+/g, ' ').trim();
-			if (line) marks.said.push([Math.round(now), line]);
+			if (line) marks.said.push([now, line]);
 			if (marks.said.length && !line && marks.quiet === undefined) marks.quiet = now;
 			if (now < 30000) requestAnimationFrame(tick);
 		};
@@ -243,13 +254,15 @@ describe('before the CLI answers', () => {
 				await app.reload();
 				const marks = await marksOf(app.page);
 				// Whatever was said before the upgrade began, the upgrade is what
-				// was said from then until it was over.
+				// was said from then until it was over. The bar may wait on another
+				// answer after it, and the line then says «Opening» again; and on a
+				// loaded runner the count passes 9 s (da_uupgrbqt).
 				const lines = marks.said.map(([, line]) => line);
 				const from = lines.findIndex((line) => line.startsWith('Upgrading'));
 				assert.ok(from >= 0, `the upgrade was never named: ${lines.join(' | ')}`);
 				assert.ok(
-					lines.slice(from).every((line) => /^Upgrading\b.* \d s$/.test(line)),
-					lines.join(' | ')
+					marks.said.slice(from).every(([at, line]) => (at < marks.over ? /^Upgrading\b.* \d+ s$/ : /^Opening\b.* \d+ s$/).test(line)),
+					`over at ${marks.over} ms: ${marks.said.map(([at, line]) => `${at} ${line}`).join(' | ')}`
 				);
 				assert.ok(marks.quiet !== undefined, 'the line stayed after the upgrade');
 				const status = await app.run(['db', 'migrate', 'status']);
