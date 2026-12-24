@@ -991,12 +991,14 @@
 	 * How far an open field's rows overrun the room's left, which the room is
 	 * kept scrolled by and the rows drawn that much further in (da-u846n): a
 	 * reveal only scrolls toward a box's end, so a state left of the room is in
-	 * reach of one only with the room scrolled. None at rest; whole pixels, as
-	 * a scroll is.
+	 * reach of one only with the room scrolled. At rest as far as the rows ever
+	 * overrun it, so a pan writes no scroll, and `scroll-padding` keeps a reveal
+	 * clear of the strip and the kind buttons (da_j2o1xkqi). Whole pixels, as a
+	 * scroll is.
 	 */
 	let roomEl: HTMLElement | undefined = $state();
 	const overrun = (a: number) => Math.max(0, Math.ceil(a));
-	const lead = $derived(picking ? { x: overrun(side === 'left' ? -shift.x : laid.end + GAP - paneW - shift.x), y: 0 } : { x: 0, y: 0 });
+	const lead = $derived(picking ? { x: overrun(side === 'left' ? -shift.x : laid.end + GAP - paneW - shift.x), y: 0 } : { x: resting ? overrun(shelves.end + GAP - paneW) : 0, y: 0 });
 	/** Where the room was last scrolled to: a write, even of the same place, is a forced style in the flush (da-rh5oa). */
 	let scrolled: { room?: HTMLElement; x: number; y: number } = { x: 0, y: 0 };
 	$effect(() => {
@@ -1725,15 +1727,16 @@
 				bind:clientHeight={paneH}
 				data-pans={pans || undefined}
 				style:--zoom={scale}
+				style:scroll-padding-inline={here ? null : side === 'right' ? `0 ${rowsFrom}px` : `${rowsFrom}px 0`}
 				onpointerdown={down}
 				onpointermove={move}
 				onwheel={wheel}
 				onscroll={fold}
 				onclickcapture={swallow}
 			>
-				{#if here}
 				<!-- The room's box, `lead` into its scroll: the rows are drawn where they were, and nothing of them before the scroll's start. -->
-				<div class="lead" style:left="{lead.x}px" style:width="{paneW}px" style:height="{paneH}px">
+				<div class="lead" style:left="{lead.x}px" style:border-right-width={here ? null : `${lead.x}px`} style:width="{paneW}px" style:height="{paneH}px">
+				{#if here}
 					<svg class="dotted" aria-hidden="true">
 						<path
 							d={laid.stands.flatMap((s) => s.outline ?? []).join('')}
@@ -1814,7 +1817,6 @@
 							{/if}
 						</div>
 					{/each}
-				</div>
 				{:else if resting}
 					<!-- At rest (da-lw7ue): the strip, the active section, then each row by recency. -->
 					<svg class="backing" aria-hidden="true">
@@ -1846,6 +1848,7 @@
 						<p class="hint none" style:margin-inline={side === 'right' ? `0 ${rowsFrom + GAP}px` : `${rowsFrom + GAP}px 0`}>no {lit.map((k) => k.label).join(' or ')} fields here</p>
 					{/each}
 				{/if}
+				</div>
 			</div>
 		</div>
 		{#snippet action(a: Action, measure?: (el: HTMLElement) => void, item = false)}
@@ -2418,6 +2421,9 @@
 	.lead {
 		position: absolute;
 		top: 0;
+		/* At rest, as much scroll past the rows as before them: a strip on the right is panned under that way. */
+		box-sizing: content-box;
+		border: 0 solid transparent;
 	}
 
 	/* At rest (da-lw7ue): the strip and the kind buttons stand over the

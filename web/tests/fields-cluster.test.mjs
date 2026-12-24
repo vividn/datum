@@ -211,6 +211,39 @@ describe('a switch field’s states in collect, in the rows', () => {
 		}, options());
 	});
 
+	// da_j2o1xkqi: a reveal panned a field under the kind buttons, and no other could bring it back.
+	for (const side of ['left', 'right']) {
+		test(`at rest, strip on the ${side}: focusing a field panned under the strip and the kind buttons brings it clear of them`, async () => {
+			const page_ = JSON.stringify(along('column', widgetPane('repl', 'cli'), widgetPane('bar', 'widgetbar', { side })));
+			await withApp(async (app) => {
+				const { page } = app;
+				await seedLines(app, SEED);
+				const room = page.locator(`${BAR} .room`);
+				await room.locator('[data-field="mood"]').waitFor();
+				await still(page);
+				/** Each field's px under the buttons and what lies behind them. */
+				const under = () =>
+					room.evaluate((el, side) => {
+						const kinds = el.closest('.bar').querySelector('.kinds').getBoundingClientRect();
+						return Object.fromEntries(
+							[...el.querySelectorAll('[data-field]')].map((b) => {
+								const r = b.getBoundingClientRect();
+								return [b.dataset.field, side === 'left' ? kinds.right - r.left : r.right - kinds.left];
+							})
+						);
+					}, side);
+				await room.hover();
+				await page.mouse.wheel(0, 5000);
+				await still(page);
+				const [field, by] = Object.entries(await under()).sort((a, b) => b[1] - a[1])[0];
+				assert.ok(by > 20, `no field panned under the buttons (${by}): the case is not tested`);
+				await room.locator(`[data-field="${field}"]`).focus();
+				await still(page);
+				assert.ok((await under())[field] <= 0, `${field} is still under the buttons`);
+			}, { ...options(), prepare: (context) => context.addInitScript(draft, page_) });
+		});
+	}
+
 	test('Escape and back put the fields back as they were, logging nothing', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
