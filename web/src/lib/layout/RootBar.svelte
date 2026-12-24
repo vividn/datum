@@ -25,7 +25,9 @@
 	a dotted line around it. to keep it you can long press it to make it pop out and then stick it in the order where
 	you like / it should auto close maybe 30s after you leave that tab. When it is closed, there can be a smaller ...
 	button surrounded in a dotted line, that let's you open any tempoary tab you want». Whatever opens a layout from
-	elsewhere opens it there (`swapIn`, shell.ts), as a pick from its «⋯» does. This replaced the slot, the last place.
+	elsewhere opens it there (`swapIn`, shell.ts), as a pick from its «⋯» does. Its place is as wide with one or with
+	none, vividn, 2026-12-24: «make it so that the other root tab pages don't shift around when a temporary page is
+	loaded or not» (da_q7v3vjf7). This replaced the slot, the last place.
 
 	Where they are too narrow for words, each is its icon alone («drop to just icons at some point»). It replaced More,
 	the places kept on the bar and the scrolling strip (da_fm0azkyp, da_1519fev6).
@@ -164,10 +166,10 @@
 		return temp ? on.toSpliced(half, 0, { ...temp, at: half }) : on;
 	});
 	/**
-	 * How many places wide the middle is: the temporary tab is slightly smaller than a tab, its «⋯» smaller,
-	 * though a fingertip on the narrowest screen. A row, down the rail.
+	 * How many places wide the middle is, slightly smaller than a tab, with a temporary tab or its «⋯» alike, so no
+	 * other tab moves for one (da_q7v3vjf7). A row, down the rail.
 	 */
-	const middle = $derived(wide.current ? 1 : temp ? 0.85 : narrow.current ? 0.6 : 0.5);
+	const middle = $derived(wide.current ? 1 : 0.85);
 	/** Where the middle begins, in places: half the page's. */
 	const half = $derived(Math.floor(places / 2));
 	/** How many places the bar is across. */
@@ -576,15 +578,26 @@
 
 	let strip: HTMLElement | null = $state(null);
 
-	/** How long the temporary tab stays once it is left (da_t8tn2xum, vividn: «maybe 30s after you leave that tab»). */
-	const LEFT_MS = 30_000;
+	/**
+	 * How long the temporary tab stays once it is left, while a clock-like hand goes once round behind it (da_q7v3vjf7),
+	 * vividn, 2026-12-24: «show a quick clock like sweep (maybe over 20 seconds or so, after which it automatically
+	 * dismisses itself and goes back to the empty ... in dots».
+	 */
+	const LEFT_MS = 20_000;
+	/** How far round the hand is, 0 to 1: a quarter at a time under reduced motion. */
+	const swept = new Tween(0, { easing: (t) => (prefersReducedMotion.current ? Math.floor(t * 4) / 4 : t) });
 	/** Its changes are the layout's draft, which opening it again shows; a preview's are kept nowhere, so one changed stays. */
 	const undrafted = $derived(temp !== undefined && $modified.has(temp.tab.id) && $previews.has(temp.tab.layout ?? ''));
 	const left = $derived(temp && temp.i !== $layout.root.active && !$editing && !undrafted ? temp.tab.id : undefined);
 	$effect(() => {
 		if (left === undefined) return;
+		const sweep = () => {
+			void swept.set(0, { duration: 0 });
+			void swept.set(1, { duration: LEFT_MS });
+		};
+		sweep();
 		// One held just then is let go first, and goes the next time round.
-		const timer = setInterval(() => !strip?.querySelector('[data-dragging]') && close(tabs.findIndex((t) => t.id === left)), LEFT_MS);
+		const timer = setInterval(() => (strip?.querySelector('[data-dragging]') ? sweep() : close(tabs.findIndex((t) => t.id === left))), LEFT_MS);
 		return () => clearInterval(timer);
 	});
 
@@ -777,7 +790,7 @@
 	{#if $loaded && !temp}
 	<PaneMenu items={chooser()} look="plain" above onshow={readSaved} busy={reading} label="layouts to open" aria-label="open another layout" title="open another layout" class="opener" disabled={!!$editing}
 		style={seat(half, 0, middle)}
-		data-help="Opens any layout not on the bar, or a new blank one, as a temporary tab here: settings, docs, backups, the CLI, the day view, your own. It closes by itself 30 seconds after you leave it. To keep it, hold it until it pops out and drop it where you want it among the tabs."
+		data-help="Opens any layout not on the bar, or a new blank one, as a temporary tab here: settings, docs, backups, the CLI, the day view, your own. It closes by itself 20 seconds after you leave it, as a hand sweeps round behind it. To keep it, hold it until it pops out and drop it where you want it among the tabs."
 		><span>⋯</span></PaneMenu
 	>
 	{/if}
@@ -843,7 +856,9 @@
 {/snippet}
 
 {#snippet face(tab: Tab)}
-	{@render icon(iconOf(tab))}<span class="word" aria-hidden={narrow.current && !wide.current ? 'true' : undefined}>{wordOf(tab)}{#if $modified.has(tab.id)}<span class="dot" title="modified">•</span>{/if}</span>
+	<!-- No space before the icon: a tab's text begins with its word. -->
+	{#if tab.id === left}<span class="sweep" aria-hidden="true" style:--swept="{swept.current}turn"></span
+	>{/if}{@render icon(iconOf(tab))}<span class="word" aria-hidden={narrow.current && !wide.current ? 'true' : undefined}>{wordOf(tab)}{#if $modified.has(tab.id)}<span class="dot" title="modified">•</span>{/if}</span>
 {/snippet}
 
 <style>
@@ -1162,7 +1177,8 @@
 		border-radius: 10px;
 	}
 
-	.root-bar :global(.temp)::after {
+	.root-bar :global(.temp)::after,
+	.sweep {
 		content: '';
 		position: absolute;
 		z-index: -1;
@@ -1173,8 +1189,19 @@
 		background: color-mix(in srgb, var(--accent) 16%, transparent);
 	}
 
-	.root-bar:not(.rail) :global(.temp)::after {
+	.root-bar:not(.rail) :global(.temp)::after,
+	.root-bar:not(.rail) .sweep {
 		inset: 3px 0;
+	}
+
+	/* The hand's sweep (da_q7v3vjf7): the time left is lit, from the hand round to twelve. */
+	.sweep {
+		border-radius: 10px;
+		background: conic-gradient(
+			transparent calc(var(--swept) - 0.5deg),
+			var(--accent) var(--swept) calc(var(--swept) + 4deg),
+			color-mix(in srgb, var(--accent) 24%, transparent) calc(var(--swept) + 5deg)
+		);
 	}
 
 	.root-bar :global(.opener) {

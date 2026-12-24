@@ -16,7 +16,7 @@ after(stopApp);
 const SIX = { names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview'], active: 0, temp: null };
 const LEFT = SIX.names.slice(0, 3);
 const RIGHT = SIX.names.slice(3);
-const LEFT_MS = 30_000;
+const LEFT_MS = 20_000;
 
 /** The bar in the order drawn, each its layout (the «⋯» itself, the «+» «-»), its box, and how its outline is drawn. */
 const drawn = (page) =>
@@ -61,22 +61,25 @@ async function drop(page, name, x) {
 	await page.locator('.root-bar [data-lifted]').waitFor({ state: 'detached' });
 }
 
-test('docs opened from elsewhere is a temporary tab in the middle, gone 30 s after it is left; the «⋯» there opens another, which dropped among the tabs stays', () =>
+test('docs opened from elsewhere is a temporary tab in the middle, gone 20 s after it is left; the «⋯» there opens another, which dropped among the tabs stays', () =>
 	withApp(
 		async (app) => {
 			const { page, errors } = app;
 			await shows(page, [...LEFT, '⋯', ...RIGHT]);
-			const wide = await middle(page, '⋯', 0.7);
+			const wide = await middle(page, '⋯', 0.95);
+			const others = async () => (await drawn(page)).filter((t) => SIX.names.includes(t.name)).map((t) => t.left);
+			const places = await others();
 			await shot(page, 'temp-opener');
 			await page.clock.install();
 
 			await page.evaluate(() => window.datum.shell.openPlace('docs'));
 			await front(page, 'docs');
 			await shows(page, [...LEFT, 'docs', ...RIGHT]);
-			assert.ok((await middle(page, 'docs', 0.95)) < wide, 'it pushed no tab out');
+			assert.equal(await middle(page, 'docs', 0.95), wide);
+			assert.deepEqual(await others(), places, 'a temporary tab moved the others');
 			if (process.env.DATUM_SHOTS) await page.waitForTimeout(1500);
 			await shot(page, 'temp-open');
-			// In front it stays, and left and come back to within the 30 s.
+			// In front it stays, and left and come back to within the 20 s.
 			await page.clock.fastForward(LEFT_MS * 2);
 			await rootTab(page, 'collect').click();
 			await front(page, 'collect');
@@ -105,6 +108,35 @@ test('docs opened from elsewhere is a temporary tab in the middle, gone 30 s aft
 			await page.clock.fastForward(LEFT_MS * 2);
 			await app.reload();
 			await shows(page, kept);
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, home: SIX }
+	));
+
+test('left, a hand sweeps once round behind it until it goes; come back to, the sweep is off, and left again it starts over', () =>
+	withApp(
+		async ({ page, errors }) => {
+			const sweep = page.locator('.root-bar .temp .sweep');
+			/** How far round the hand is, 0 to 1. */
+			const swept = () => sweep.evaluate((e) => parseFloat(e.style.getPropertyValue('--swept')));
+			const near = (want) => until(swept, (at) => Math.abs(at - want) < 0.1);
+			await shows(page, [...LEFT, '⋯', ...RIGHT]);
+			await page.clock.install();
+			await page.evaluate(() => window.datum.shell.open('docs'));
+			await front(page, 'docs');
+			assert.equal(await sweep.count(), 0, 'it sweeps in front');
+			await rootTab(page, 'collect').click();
+			await near(0);
+			await page.clock.runFor(LEFT_MS * 0.6);
+			await near(0.6);
+			await shot(page, 'temp-sweep');
+			await rootTab(page, 'docs').click();
+			await front(page, 'docs');
+			await sweep.waitFor({ state: 'detached' });
+			await rootTab(page, 'collect').click();
+			await near(0);
+			await page.clock.runFor(LEFT_MS);
+			await shows(page, [...LEFT, '⋯', ...RIGHT]);
 			assert.deepEqual(errors, []);
 		},
 		{ ...PHONE, home: SIX }

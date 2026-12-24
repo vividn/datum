@@ -559,7 +559,7 @@ const places = new Set<string>();
  * that you can swipe left and right and get to more layouts easily»): this many places a page at a phone's foot, as
  * many as fit down a wide screen's rail. One tab is of no page: THE TEMPORARY TAB (`Tab.temp`, da_t8tn2xum, vividn,
  * 2026-12-22: «let's have it open in between the two center ones on the tab bar»), which whatever opens a layout
- * not on the bar opens, in the place of the one before it. It closes 30 s after it is left (RootBar.svelte), and
+ * not on the bar opens, in the place of the one before it. It closes 20 s after it is left (RootBar.svelte), and
  * dropped among the others it stays there (`placeTab`). What is off the bar is no tab: the chooser lists it.
  */
 export const BAR_TABS = 6;
@@ -1269,7 +1269,7 @@ function soleWidget(l: Layout | null): Widget | null {
 
 // A root tab switched to is a step back undoes (da-iw3j8). A preview, a
 // place or a link's, stays when it is left, in the middle of the bar, until
-// it is kept, another takes its place, 30 s pass (da_t8tn2xum), or the app
+// it is kept, another takes its place, 20 s pass (da_t8tn2xum), or the app
 // closes with another tab in front. A tab closed, or the tree built again, leaves no step
 // to go back to.
 let front: NodeId | undefined;

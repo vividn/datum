@@ -119,8 +119,8 @@ laid out the same way.
   at the left under them and the pages' dots and arrows in the middle of its row (da_wf1dkjjt), and down the rail as many as fit, the name at its foot and the clock and the dur bubble before the input bar's `❯` (da_3ly03xq7).
   A resize changes only how many. In the middle of the page shown, whichever it is, stands the one TEMPORARY tab (`Tab.temp`, da_t8tn2xum), smaller
   and dotted: whatever opens a layout from elsewhere opens it there (`swapIn`, shell.ts), in place of the one before it. It closes
-  30 s after it is left, or at a reload, and dropped among the others by a hold and a drag it is one of them (`placeTab`). The last entry, after the last tab on whatever page that falls, is a «+» (da_18rftrrl): a pick from its chooser is a tab in that place, and the
-  «+» slides one on, turning the page with it when that one is full. With no temporary tab, a «⋯» in the middle opens the
+  20 s after it is left, a hand sweeping once round behind it (`.sweep`, da_q7v3vjf7; back on it, the sweep is off), or at a reload, and dropped among the others by a hold and a drag it is one of them (`placeTab`). The last entry, after the last tab on whatever page that falls, is a «+» (da_18rftrrl): a pick from its chooser is a tab in that place, and the
+  «+» slides one on, turning the page with it when that one is full. With no temporary tab, a «⋯» in the middle, its place as wide so no other tab moves, opens the
   chooser of every layout not on the bar (no single widget, which Change Widget's chooser has) and «+ New layout»; a tab's «Choose layout»
   swaps that tab. No other root tab is ever closed. Under 368px each tab is its icon.
   A tab's inline style is `seat(place)` alone, the place a fraction while it is dragged or slides aside: `reorder.ts` rewrites the whole of it each frame, so nothing else goes in a tab's `style` (da_zakusoko). A place is a tab's width, and the middle is part of one, so a tab past it stands at `stand(p)`.

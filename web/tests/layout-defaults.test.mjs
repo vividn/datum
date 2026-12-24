@@ -171,7 +171,7 @@ describe('The middle’s «⋯»', () => {
 				all.map((t) => t.getBoundingClientRect().toJSON()).sort((a, b) => a.left - b.left).slice(2, 4)
 			);
 			const box = await page.locator('.root-bar button.opener').boundingBox();
-			assert.ok(box.width >= 24 && box.width < left.width * 0.7, `the «⋯» is ${box.width} wide, a tab ${left.width}`);
+			assert.ok(box.width >= 24 && box.width < left.width * 0.95, `the «⋯» is ${box.width} wide, a tab ${left.width}`);
 			assert.ok(Math.abs(box.x - left.right) <= 1 && Math.abs(box.x + box.width - right.left) <= 1, `${box.x} is not between ${left.right} and ${right.left}`);
 		}, { ...PHONE, home: { names: ['welcome', 'fieldlist', 'collect', 'analyze'], active: 0, temp: null } });
 	});

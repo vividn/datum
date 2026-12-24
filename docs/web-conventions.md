@@ -504,7 +504,7 @@ rule is decided but not yet everywhere, it names the bead.
     carries `Open as tab` beside the ×. On a PHONE (`max-width: PHONE_WIDTH`, what picks `mobile`)
     and after `Open as tab`, it is the bar's temporary tab (da_t8tn2xum), between the middle two,
     slid onto (a fade under `prefers-reduced-motion`): it takes the place of the one before it, closes
-    30 s after it is left, and stays where it is dropped among the tabs. Either host pushes one history entry, so the browser's back closes the modal
+    20 s after it is left, and stays where it is dropped among the tabs. Either host pushes one history entry, so the browser's back closes the modal
     and leaves the tab, and `Open as tab`
     hands the modal's entry on rather than pushing a second. The body is the kind's own
     component in both, so there is one widget and one set of tests, and the same place dropped
