@@ -30,6 +30,13 @@ export type Stage = Record<string, Uint8Array>;
  */
 export const FROZEN_AT = 'DATUM_WEB_FROZEN_AT=';
 
+/** Ms spent reading, writing and syncing files. */
+export interface IoMs {
+	read: number;
+	write: number;
+	sync: number;
+}
+
 /** One CLI process's outcome, and where its time went. */
 export interface CliResult {
 	argv: string[];
@@ -54,6 +61,8 @@ export interface CliResult {
 		run: number;
 		flush: number;
 		tries: number;
+		/** Of `run`, in the files' handles (`timed`, #lib/wasiFs.ts); absent where nothing ran. */
+		io?: IoMs;
 	};
 }
 

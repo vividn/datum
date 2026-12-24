@@ -333,6 +333,8 @@
 	/** The sync logs open in place of the widget, and an error in them under 15 minutes old (da_xjct6cm1). */
 	let logsOpen = $state(false);
 	const alarm = $derived(!!ours?.log?.some((l) => l.error && +$now - l.at < 15 * 60_000));
+	const logText = () =>
+		[`datum ${__DATUM_VERSION__} · ${__DATUM_COMMIT__} · ${navigator.userAgent}`, ...(ours?.log ?? []).map((l) => `${clockSecondsLabel(new Date(l.at))} ${l.text}`)].join('\n');
 	/** The pane's scroller: the logs open at their newest, and a line arriving follows only a reader at the bottom (da_bsmmmbz9). */
 	let body = $state<HTMLDivElement>();
 	let logsShown = false;
@@ -1216,7 +1218,12 @@
 		{#if logsOpen}
 			<!-- The sync logs (da_xjct6cm1): the whole widget, oldest first, until Back. -->
 			<section class="logs" data-db={db}>
-				<div class="actions"><button type="button" class="command" use:act={'show'} onclick={() => (logsOpen = false)}>Back</button></div>
+				<div class="actions">
+					<button type="button" class="command" use:act={'show'} onclick={() => ((logsOpen = false), (copied = ''))}>Back</button>
+					<!-- To paste from a phone (da_1s22oxyu): the build and the browser first, as they are half the answer. -->
+					<button type="button" class="command" use:act={'copy'} onclick={() => copy('logs', logText())}>Copy</button>
+					<span role="status">{copied}</span>
+				</div>
 				<ul class="selectable">
 					{#each ours?.log ?? [] as l (l.at + l.text)}
 						<li class:failure-text={l.error}><time>{clockSecondsLabel(new Date(l.at))}</time> <span data-sync-trouble={l.trouble}>{l.text}</span></li>
@@ -1247,7 +1254,7 @@
 				onclick={() => (edit = { name: named, user: kept.user, was: named, relay: cur.relay ?? '' })}>⚙</button
 			>
 			<!-- What the sync said (da_xjct6cm1), a red «!» while an error is under 15 minutes old; the guide is the Help place's. -->
-			<button type="button" class="info open-logs" use:act={'show'} onclick={() => (logsOpen = true)}
+			<button type="button" class="info open-logs" use:act={'show'} onclick={() => ((logsOpen = true), (copied = ''))}
 				>sync logs{#if alarm}<span class="alarm" role="img" aria-label="an error in the last 15 minutes" title="an error in the last 15 minutes">!</span>{/if}</button
 			>
 		</header>

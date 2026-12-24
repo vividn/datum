@@ -217,6 +217,11 @@ describe('the sync widget', () => {
 					// Two log lines select as one, a drag from the first's time to the second's text, and Back's label not at all (da_m8g7devf).
 					const two = await dragged(page, lines.nth(1).locator('time'), lines.nth(2).locator('span'));
 					assert.match(two, /refused 1[\s\S]*phone: sent 3/);
+					// Copied whole, the build and the browser first (da_1s22oxyu).
+					await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => void (window.copiedText = t) }, configurable: true }));
+					await page.locator(`${WIDGET} .logs`).getByRole('button', { name: 'Copy' }).click();
+					await page.locator(`${WIDGET} .logs [role="status"]`, { hasText: 'Copied the logs.' }).waitFor();
+					assert.match(await page.evaluate(() => window.copiedText), /^datum \S+ · .*Mozilla[^\n]*\n[^\n]*an hour ago\n[^\n]*refused 1[^\n]*\n[^\n]*phone: sent 3[^\n]*$/);
 					const backButton = page.locator(`${WIDGET} .logs`).getByRole('button', { name: 'Back' });
 					assert.equal(await taken(backButton), '', 'a button selects nothing');
 					assert.equal(await page.locator(`${WIDGET} .grid`).count(), 0, 'the logs are the whole widget');

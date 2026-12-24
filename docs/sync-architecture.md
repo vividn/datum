@@ -144,7 +144,9 @@ A round arrives whole before it applies, so a copy whose store yields, datum.day
 asks for 256 ops first and then twice the last while one lands within 8 s
 (`Ask.round`, where both handshakes say `sizes`), and its chunks double only while
 one lands within 2 s (`LANDS`), never shrinking: a page open a few seconds keeps
-what it applied (da-vvwzl). A copy before it sends whole rounds.
+what it applied (da-vvwzl). Past its limit either still doubles after the first, and while twice the
+ops took under half again the time: a run that costs seconds whatever it brings held
+every chunk at 64 ops (da_1s22oxyu). A copy before it sends whole rounds.
 Two members in a session with one copy at once read its vector before either
 applies, and send it the same round: a copy that applied a full round it mostly
 held already sends `end` for its next vector, and that session ends there, the

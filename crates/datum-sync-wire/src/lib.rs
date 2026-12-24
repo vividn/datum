@@ -59,8 +59,9 @@
 //!   whose apply runs elsewhere ([`Store::yields`], a browser's CLI) is sent
 //!   BUSYs while it runs too, and its chunks grow (da-89ujs): each is a
 //!   process that commits, and a commit rewrites every index page the chunk
-//!   touched, however few ops it held. They double only while each lands
-//!   within [`LANDS`], so a page open a few seconds keeps what it applied,
+//!   touched, however few ops it held. They double while each lands
+//!   within [`LANDS`], or twice the ops cost little more (da_1s22oxyu), so
+//!   a page open a few seconds keeps what it applied,
 //!   and such a copy asks for small rounds at first, which double while
 //!   each lands within four (an [`Ask`]'s `round`, da-vvwzl): a round
 //!   arrives whole before it applies.
@@ -1213,7 +1214,7 @@ async fn apply(
     s: &mut SendStream,
     ops: &[String],
     rep: &mut Report,
-    size: &mut usize,
+    (size, last): (&mut usize, &mut Option<Duration>),
     (before, of): (usize, usize),
 ) -> Result<()> {
     if ops.is_empty() {
@@ -1246,7 +1247,13 @@ async fn apply(
             true => busy(s, store.apply(chunk)).await?,
         };
         *size = match store.yields() {
-            true => grown(*size, took, LANDS, MAX_CHUNK),
+            true => grown(
+                *size,
+                (took.elapsed(), chunk.len() == *size),
+                last,
+                LANDS,
+                MAX_CHUNK,
+            ),
             false => pace(*size, took),
         };
         done += chunk.len();
@@ -1275,17 +1282,29 @@ fn pace(size: usize, took: n0_future::time::Instant) -> usize {
     (pace as usize).min(MAX_CHUNK)
 }
 
-/// Twice `size` while one took under `target` since `took`, at most `most`,
-/// and otherwise `size`: a chunk that yields is a process that commits, and
-/// a round arrives whole before it applies. Each lands in seconds, so a page
-/// open a few seconds keeps what it applied, where doubling regardless asked
-/// a phone for thousands of ops in one process (da-vvwzl). Never smaller:
-/// a small process's time is mostly the process (da-89ujs).
-fn grown(size: usize, took: n0_future::time::Instant, target: Duration, most: usize) -> usize {
-    match took.elapsed() < target {
-        true => (2 * size).min(most),
-        false => size,
+/// Twice `size` while one took under `target`, at most `most`: a chunk that
+/// yields is a process that commits, and a round arrives whole before it
+/// applies. Each lands in seconds, so a page open a few seconds keeps what
+/// it applied, where doubling regardless asked a phone for thousands of ops
+/// in one process (da-vvwzl). One past it doubles too while that pays: a
+/// `full` one of twice the last's ops in under half again its time, `last`,
+/// or the first, with none to say. A run that costs seconds whatever it
+/// brings, waiting behind a phone's panes say, held a catch-up at 64 ops a
+/// chunk for good (da_1s22oxyu). Never smaller: a small process's time is
+/// mostly the process (da-89ujs).
+fn grown(
+    size: usize,
+    (took, full): (Duration, bool),
+    last: &mut Option<Duration>,
+    target: Duration,
+    most: usize,
+) -> usize {
+    let pays = full && last.is_none_or(|last| took < last * 3 / 2);
+    if took >= target && !pays {
+        return size;
     }
+    *last = Some(took);
+    (2 * size).min(most)
 }
 
 /// Sign the baselines a round's ops begin with in chunks, as [`apply`]
@@ -1328,6 +1347,8 @@ async fn exchange(
     // page closed meanwhile kept none of it.
     let sizes = rep.sizes && store.yields();
     let mut asking = FIRST_ROUND.min(self::round());
+    // How long the chunk and the round that last grew took.
+    let (mut chunk_took, mut round_took) = (None, None);
     while quiet < MAX_ROUNDS {
         let began = n0_future::time::Instant::now();
         // A peer before it is sent no `Ask`: no stub is read for it.
@@ -1454,7 +1475,8 @@ async fn exchange(
             store.more();
         }
         let had = rep.already_had;
-        apply(store, s, &lines, rep, &mut size, (before, before + left)).await?;
+        let sized = (&mut size, &mut chunk_took);
+        apply(store, s, &lines, rep, sized, (before, before + left)).await?;
         // Test knob: no end (the mutation control).
         let end = env::<u8>("DATUM_SYNC_TEST_END") != Some(0);
         // The peer filled its round, and over half of it this copy held
@@ -1467,7 +1489,8 @@ async fn exchange(
         quiet += usize::from(!full);
         last = Some(round);
         if sizes {
-            asking = grown(asking, began, 4 * LANDS, self::round());
+            let took = (began.elapsed(), more);
+            asking = grown(asking, took, &mut round_took, 4 * LANDS, self::round());
         }
     }
     // A big history hashes for minutes on each side at once (da-0mwws).

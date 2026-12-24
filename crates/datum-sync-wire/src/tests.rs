@@ -693,3 +693,33 @@ fn a_presence_line_is_told_from_an_address() {
     ));
     assert!(!is_presence(r#"{"id":"ab","addrs":[]}"#));
 }
+
+/// Chunks grow past [`LANDS`] while the time is mostly the process's own,
+/// and stop where it is the ops' (da_1s22oxyu): each run costs `fixed` ms
+/// and `per_op` µs an op.
+#[test]
+fn chunks_grow_where_a_run_costs_seconds_whatever_it_brings() {
+    let ends = |fixed: u64, per_op: u64| {
+        let (mut size, mut last) = (CHUNK, None);
+        for _ in 0..20 {
+            let took = Duration::from_micros(fixed * 1000 + per_op * size as u64);
+            size = grown(size, (took, true), &mut last, LANDS, MAX_CHUNK);
+        }
+        size
+    };
+    assert_eq!(ends(2500, 3000), 2048, "a run of 2.5 s, and 3 ms an op");
+    assert_eq!(ends(0, 60_000), 2 * CHUNK, "60 ms an op: one try");
+    assert_eq!(ends(0, 3000), 1024, "quick runs double to past LANDS");
+    // One short of its size, a round's last, says nothing of a full one's.
+    let mut last = Some(Duration::from_secs(4));
+    assert_eq!(
+        grown(
+            64,
+            (Duration::from_secs(3), false),
+            &mut last,
+            LANDS,
+            MAX_CHUNK
+        ),
+        64
+    );
+}

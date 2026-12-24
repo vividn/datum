@@ -44,7 +44,7 @@
 import { File as MemFile, OpenFile, type Fd, type PreopenDirectory } from './vendor/browser_wasi_shim/index.js';
 import { Instance } from './instance.js';
 import cliWasm from './wasm/datum-cli.wasm?url';
-import { cached, DATABASES, dbFiles, forgetCached, KEPT, MemoryHandle, opfsDirectory, Sink, staged, unkept, type Handle } from './wasiFs.js';
+import { buffered, cached, DATABASES, dbFiles, forgetCached, io, KEPT, MemoryHandle, opfsDirectory, Sink, staged, timed, unkept, type Handle } from './wasiFs.js';
 import { backupArgv, mergeArgv, opsExportArgv } from './calls.js';
 import { dbFlag } from './dbFlag.js';
 import { OPFS_DIR } from './databases.js';
@@ -398,7 +398,7 @@ async function open(): Promise<Map<string, Handle>> {
 			const file = await dir.getFileHandle(name, { create: true });
 			// Worker-only, so lib.dom does not declare it.
 			const sync = file as unknown as { createSyncAccessHandle(): Promise<Handle> };
-			const handle = await sync.createSyncAccessHandle();
+			const handle = buffered(timed(await sync.createSyncAccessHandle()));
 			// The journal is read only to roll it back: there is nothing to keep.
 			handles.set(name, name.endsWith('.db') ? cached(name, handle) : handle);
 		}
@@ -629,7 +629,9 @@ async function exec(
 	const kept = fresh ? [] : [`DATUM_KEEP_OPEN=${dbs.map(({ name }) => `/data/${name}.db`).join(',')}`];
 	const vars = ['HOME=/data', 'DATUM_HOME=/data', ...fallback, ...env, ...kept];
 	const started = performance.now();
+	const io0 = { ...io };
 	const { code, dead, trapped } = await cli.run(['datum', ...argv], vars, fds, at);
+	const spent = { read: io.read - io0.read, write: io.write - io0.write, sync: io.sync - io0.sync };
 	if (trapped) forgetCached();
 	// What a command moved or let go of in `/data` is no file a connection
 	// kept open may still point into: the next starts afresh.
@@ -658,6 +660,7 @@ async function exec(
 			.filter((name) => !moved.some(([from]) => from === name)),
 		moved,
 		started,
+		io: spent,
 		ran,
 		flushed: performance.now()
 	};
@@ -898,7 +901,8 @@ export function runCli(
 					instantiate: run.started - t2,
 					run: run.ran - run.started,
 					flush: run.flushed - run.ran,
-					tries
+					tries,
+					io: run.io
 				}
 			};
 		};

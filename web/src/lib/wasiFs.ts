@@ -26,7 +26,7 @@
 // reason the directory is: what the shim ships grows by copying itself.
 
 import { Directory, Fd, File, PreopenDirectory, SyncOPFSFile, wasi, type Inode } from './vendor/browser_wasi_shim/index.js';
-import type { Stage } from './dbProtocol.js';
+import type { IoMs, Stage } from './dbProtocol.js';
 
 /**
  * The databases that persist before any command has named another: the
@@ -93,7 +93,7 @@ export function opfsDirectory(
 	inodes = new Map<string, SyncOPFSFile>()
 ): PreopenDirectory & { moved: [string, string][]; left: Set<Handle> } {
 	const inode = (file: string, handle: Handle) => {
-		const opfs = inodes.get(file) ?? new SyncOPFSFile(handle);
+		const opfs = inodes.get(file) ?? new SyncedFile(handle);
 		opfs.handle = handle;
 		inodes.set(file, opfs);
 		return opfs;
@@ -199,6 +199,24 @@ export function staged(preopen: PreopenDirectory): Stage {
 	return Object.fromEntries([...dir.contents].flatMap(([file, inode]) => (inode instanceof File ? [[file, inode.data]] : [])));
 }
 
+/** A file whose sync tells the process of a full disk, met by what `buffered` held: SQLite then rolls back (da_1s22oxyu). */
+class SyncedFile extends SyncOPFSFile {
+	path_open(...args: Parameters<SyncOPFSFile['path_open']>) {
+		const opened = super.path_open(...args);
+		if (opened.fd_obj)
+			opened.fd_obj.fd_sync = () => {
+				try {
+					this.handle.flush();
+					return wasi.ERRNO_SUCCESS;
+				} catch (e) {
+					if (isFull(e)) return wasi.ERRNO_NOSPC;
+					throw e;
+				}
+			};
+		return opened;
+	}
+}
+
 const isFull = (e: unknown) => (e as { name?: string } | null)?.name === 'QuotaExceededError';
 
 /**
@@ -213,8 +231,7 @@ const isFull = (e: unknown) => (e as { name?: string } | null)?.name === 'QuotaE
  *   truncate  a grow that does not fit leaves the file as it was: SQLite sees
  *             success, and its next write past the old end is the short
  *             write above (it only grows a file by truncate for a size hint)
- *   flush     never throws it — the quota is spent by write and truncate —
- *             so it is left alone
+ *   flush     throws it on, for the sync to answer (`SyncedFile`)
  *
  * Only a full disk: any other exception still traps, as a bug should.
  */
@@ -240,6 +257,133 @@ function quotaAware(handle: Handle): Handle {
 			} catch (e) {
 				if (!isFull(e)) throw e;
 			}
+		}
+	};
+}
+
+/** What the files' handles have taken in all, in ms (`timed`). */
+export const io: IoMs = { read: 0, write: 0, sync: 0 };
+
+/** `handle`, its time added to `io` (da_1s22oxyu): under `cached`, so a read it answers costs nothing here. */
+export function timed(handle: Handle): Handle {
+	const time = <T>(kind: keyof IoMs, call: () => T): T => {
+		const began = performance.now();
+		try {
+			return call();
+		} finally {
+			io[kind] += performance.now() - began;
+		}
+	};
+	return {
+		getSize: () => handle.getSize(),
+		read: (buffer, options) => time('read', () => handle.read(buffer, options)),
+		write: (buffer, options) => time('write', () => handle.write(buffer, options)),
+		truncate: (to) => time('write', () => handle.truncate(to)),
+		flush: () => time('sync', () => handle.flush()),
+		close: () => handle.close()
+	};
+}
+
+const bytesOf = (b: ArrayBuffer | ArrayBufferView) => (ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b));
+
+/** The most `buffered` holds before it writes, and how far ahead it grows a file. */
+const BUFFER_BYTES = 8 << 20;
+const GROW_BYTES = 1 << 20;
+
+/**
+ * `handle`, its writes held until SQLite syncs the file, and those that follow on each other then made as one
+ * (da_1s22oxyu). Firefox takes ~0.3 ms a call whatever its size, Chromium ~0.01, and SQLite writes a journal in three
+ * calls a page: a sync's apply on Firefox spent more time writing than applying. SQLite counts on nothing written
+ * before its sync, so a worker that dies loses what a power cut would, and the journal undoes it.
+ *
+ * A file grows as it is written, ahead of the bytes, so a quota run out still fails the write that meets it (`quotaAware`);
+ * each sync cuts it to its size. One cut short before that is a journal not yet valid, or a database whose journal
+ * puts its size back. A disk full while the quota is not fails at the sync instead (`SyncedFile`), and what was not
+ * written is held still, so no later sync passes without it.
+ */
+export function buffered(handle: Handle): Handle {
+	let runs: { at: number; end: number; parts: Uint8Array[] }[] = [];
+	let bytes = 0;
+	let size = handle.getSize();
+	/** The file's own size, at least `size`. */
+	let grown = size;
+	const grow = (to: number) => {
+		handle.truncate(to);
+		grown = to;
+	};
+	const drain = () => {
+		while (runs.length) {
+			const { at, end, parts } = runs[0];
+			const whole = parts.length === 1 ? parts[0] : new Uint8Array(end - at);
+			if (parts.length > 1) parts.reduce((to, part) => (whole.set(part, to), to + part.length), 0);
+			if (handle.write(whole, { at }) !== whole.length) throw new DOMException('the disk is full', 'QuotaExceededError');
+			runs.shift();
+			bytes -= whole.length;
+		}
+		if (grown !== size) grow(size);
+	};
+	return {
+		getSize: () => size,
+		read(buffer, options) {
+			const at = options?.at ?? 0;
+			const view = bytesOf(buffer).subarray(0, Math.max(0, size - at));
+			handle.read(view, { at });
+			// What is held, over what the file has: a rollback reads its journal back on a disk with no room to write it.
+			for (const run of runs) {
+				if (run.at >= at + view.length || run.end <= at) continue;
+				let from = run.at - at;
+				for (const part of run.parts) {
+					if (from < view.length && from + part.length > 0) view.set(part.subarray(Math.max(0, -from), view.length - from), Math.max(0, from));
+					from += part.length;
+				}
+			}
+			return view.length;
+		},
+		write(buffer, options) {
+			const at = options?.at ?? 0;
+			// A copy: the bytes are the process's memory, which it writes over.
+			const part = bytesOf(buffer).slice();
+			const end = at + part.length;
+			if (end > grown) {
+				try {
+					grow(Math.max(end, grown + GROW_BYTES));
+				} catch {
+					// Near a full disk each write is made at once, and what the browser answers it stands: Chromium
+					// throws `QuotaExceededError`, Firefox writes 0 bytes, but throws another error for a truncate.
+					drain();
+					try {
+						return handle.write(buffer, options);
+					} finally {
+						size = grown = handle.getSize();
+					}
+				}
+			}
+			const last = runs.at(-1);
+			if (last?.end === at) {
+				last.parts.push(part);
+				last.end = end;
+			} else runs.push({ at, end, parts: [part] });
+			size = Math.max(size, end);
+			if ((bytes += part.length) > BUFFER_BYTES) drain();
+			return part.length;
+		},
+		truncate(to) {
+			if (to === 0) [runs, bytes] = [[], 0];
+			drain();
+			handle.truncate(to);
+			size = grown = handle.getSize();
+		},
+		flush() {
+			drain();
+			handle.flush();
+		},
+		close() {
+			try {
+				drain();
+			} catch {
+				// SQLite heard at its sync, and the journal undoes it.
+			}
+			handle.close();
 		}
 	};
 }
@@ -311,9 +455,7 @@ export function cached(name: string, handle: Handle): Handle {
 		getSize: () => size,
 		read(buffer, options) {
 			const at = options?.at ?? 0;
-			const view = ArrayBuffer.isView(buffer)
-				? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
-				: new Uint8Array(buffer);
+			const view = bytesOf(buffer);
 			const first = Math.floor(at / CHUNK);
 			const last = Math.floor((at + view.length - 1) / CHUNK);
 			for (let i = first; i <= last; i++) {
@@ -351,7 +493,12 @@ export function cached(name: string, handle: Handle): Handle {
 		},
 		flush: () => handle.flush(),
 		close() {
-			cache.stamp = stampOf(handle);
+			try {
+				cache.stamp = stampOf(handle);
+			} catch {
+				// A held write the disk has no room for: nothing kept is known to be the file's.
+				cache.stamp = '';
+			}
 			handle.close();
 		}
 	};

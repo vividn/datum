@@ -78,10 +78,13 @@ for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
 					assert.equal(await countOf(app, 'tea'), 0);
 
 					// A session that ends well is the newest line then: the page's write pushes.
-					await app.page.evaluate(() => localStorage.removeItem('datum.syncFailApply'));
+					await app.page.evaluate(() => (localStorage.setItem('datum.syncRunMs', '1200'), localStorage.removeItem('datum.syncFailApply')));
 					await app.run(['occur', 'coffee', '-y', '-t', '0900']);
 					await until(() => app.page.locator(`${PANE} .logs li`).last().innerText(), (t) => / sent \d+.*, got \d+/.test(t), 60_000);
 					await until(() => countOf(app, 'tea'), (n) => n === 1);
+					// A round that took a second says where its time went (da_1s22oxyu).
+					assert.match((await app.page.locator(`${PANE} .logs li`).allInnerTexts()).join('\n'), /round 1: got \d+ \([\d.]+ MB\), sent \d+ in [\d.]+ s, \d+ ops\/s, \d+ runs: .*queue 1\.\d s/);
+					await app.page.evaluate(() => localStorage.removeItem('datum.syncRunMs'));
 					await back(app);
 
 					await own.stop();

@@ -56,6 +56,7 @@ import { accountArgv, accountDevicesArgv, accountReadArgv, accountRecordArgv, ac
 import { announceHere, onAnyChange } from './changes.js';
 import type { SyncEvent, SyncReport, SyncRequest, TicketAbout } from './syncProtocol.js';
 import { cliError, dbOf, run, type RunResult } from './run.js';
+import { SyncTimes, type Ran } from './syncTimes.js';
 import type { ChainList, Member, Notice, PendingJoin, SyncStatus } from './syncView.js';
 import { shellSplit } from './shellSplit.js';
 import { account, accountEnv, accountPasskey, heldPrf, holdPrf, keepPasskey, keepPasskeyId, prove, provenPasskey, setAccount } from './account.js';
@@ -85,6 +86,9 @@ const GATE_KEY = 'datum.syncGateApplyAfter';
 /** Milliseconds each op of a `sync pipe apply` waits before the run, which
  * commits at its end: a test's lever for a slow phone's apply (da-vvwzl). */
 const SLOW_KEY = 'datum.syncApplyMsPerOp';
+/** Milliseconds every `sync pipe apply` waits before the run, whatever it brings: a test's lever for a phone whose
+ * every run costs seconds (da_1s22oxyu). */
+const SLOW_RUN_KEY = 'datum.syncRunMs';
 /** While set, the worker's `sync pipe verify` is never answered: a test's
  * lever for a session that has applied and not ended (da-ajk4z). */
 const HOLD_VERIFY_KEY = 'datum.syncHoldVerify';
@@ -276,10 +280,16 @@ function syncWorker(): Worker {
 			const fails = data.argv.includes('verify') ? FAIL_VERIFY_KEY : data.argv.includes('apply') ? FAIL_APPLY_KEY : '';
 			const failed = __DATUM_TEST_LEVERS__ && fails && lever(fails);
 			const post = (result: { code: number; stdout: string; stderr: string }) => worker?.postMessage({ ran: data.run, result });
+			const times = led.get(dbOf(data.argv))?.times;
+			const asked = performance.now();
+			times?.begin(data.argv, asked);
+			// Its timings ride on the result (`CliResult`), unread by the rest of the page.
+			const timed = (r: Partial<Ran>) => times?.end({ argv: data.argv, stdin: data.stdin, stdout: r.stdout ?? '', ms: r.ms, wall: performance.now() - asked }, performance.now());
 			void gate.then(() => (failed ? Promise.reject(new Error(`failed by ${fails}`)) : cli(data.argv, data.stdin, true))).then(
 				(r) => {
 					// Answered first, so a listener that throws leaves no session waiting.
 					post({ code: r.code, stdout: r.stdout, stderr: r.stderr });
+					timed(r);
 					// What a peer sent is this tab's to show once it applies, not
 					// once the session's verify, a hash of every row on both
 					// sides, is over too: seconds on a big history (da-ajk4z).
@@ -289,7 +299,7 @@ function syncWorker(): Worker {
 				},
 				// A run the database worker failed (a trap, its death) fails the
 				// session with its error, which would otherwise wait for good (da-16qzm).
-				(e) => post({ code: 1, stdout: '', stderr: String(e) })
+				(e) => (post({ code: 1, stdout: '', stderr: String(e) }), timed({}))
 			);
 		} else if ('served' in data) {
 			led.get(data.served)?.served(data);
@@ -356,16 +366,16 @@ async function gated(): Promise<void> {
 	while (lever(GATE_KEY)) await new Promise((r) => setTimeout(r, 100));
 }
 
-/** `SLOW_KEY`'s wait for an apply of `stdin`'s lines. */
+/** `SLOW_KEY`'s and `SLOW_RUN_KEY`'s wait for an apply of `stdin`'s lines. */
 function slowed(stdin?: string): Promise<void> {
 	if (!__DATUM_TEST_LEVERS__ || !stdin) return Promise.resolve();
 	let ms = 0;
 	try {
-		ms = Number(localStorage.getItem(SLOW_KEY)) || 0;
+		ms = (Number(localStorage.getItem(SLOW_KEY)) || 0) * stdin.split('\n').length + (Number(localStorage.getItem(SLOW_RUN_KEY)) || 0);
 	} catch {
 		return Promise.resolve();
 	}
-	return new Promise((r) => setTimeout(r, ms * stdin.split('\n').length));
+	return new Promise((r) => setTimeout(r, ms));
 }
 
 /** Throws while `FAIL_KEY` counts down (da-zyox0's injection, da-olsuv). */
@@ -483,6 +493,8 @@ export class Leader {
 	/** How the last session failed, with whom. */
 	failed?: string;
 	log: SyncLogLine[] = [];
+	/** Where its sessions' time goes, noted a round at a time (da_1s22oxyu). */
+	readonly times = new SyncTimes((text) => this.note(document.hidden ? `${text} (page hidden)` : text));
 	/** The peers whose last session failed: their next is logged, quiet or not. */
 	failedLast = new Set<string>();
 	/** The relay `sync relay` set for this copy, as last read (da-yts41); and the one its endpoint is bound through. */

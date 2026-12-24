@@ -226,7 +226,9 @@ laid out the same way.
   `.db` is kept for the next (`cached` in `wasiFs.ts`), across a release
   too while the file's size and change counter are unchanged, and the CLI
   holds SQLite's lock for a connection's life on wasm — a private window
-  pays ~1 ms an OPFS call, and a command made hundreds (da-o3sns). The SQLite header's change
+  pays ~1 ms an OPFS call, and a command made hundreds (da-o3sns). What it writes is held until SQLite syncs
+  the file, and what follows on is then one write (`buffered`): Firefox pays ~0.3 ms a call whatever its size,
+  and SQLite writes a journal in three calls a page (da_1s22oxyu). The SQLite header's change
   counter (offset 24) decides whether a process wrote, which is what
   `web/src/lib/changes.ts` tells the other tabs. The tab whose sync wrote is told only by
   `announceHere`: a session's or a vault pull's apply calls it, or its panes never redraw (da_0ln86829).

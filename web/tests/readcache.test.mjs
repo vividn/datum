@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { File as MemFile, OpenFile } from '../src/lib/vendor/browser_wasi_shim/index.js';
 import { Instance } from '../src/lib/instance.ts';
-import { cached, DB_FILES, forgetCached, MemoryHandle, opfsDirectory, Sink } from '../src/lib/wasiFs.ts';
+import { buffered, cached, DB_FILES, forgetCached, MemoryHandle, opfsDirectory, Sink } from '../src/lib/wasiFs.ts';
 
 const module = await WebAssembly.compile(await readFile(new URL('../src/lib/wasm/datum-cli.wasm', import.meta.url)));
 
@@ -65,6 +65,63 @@ async function seed(handles, n = 20) {
 	for (const day of ['2026-10-05', '2026-10-06', '2026-10-07'])
 		for (let i = 0; i < n; i++) await run(handles, ['occur', `f${i % 5}`, `n=${i}`, '-t', `${day} ${String(i % 24).padStart(2, '0')}:00`]);
 }
+
+describe('the held writes (da_1s22oxyu)', () => {
+	test('a file reads as if each write were made at once, and holds it all at a sync', () => {
+		let seed = 11;
+		const random = (n) => ((seed ^= seed << 13), (seed ^= seed >>> 17), (seed ^= seed << 5), (seed >>> 0) % n);
+		const [plain, raw] = [new MemoryHandle(), new MemoryHandle()];
+		const held = buffered(raw);
+		const bytes = (file) => {
+			const all = new Uint8Array(file.getSize());
+			file.read(all, { at: 0 });
+			return Buffer.from(all);
+		};
+		let next = 0;
+		for (let step = 0; step < 3000; step++) {
+			const op = random(20);
+			const at = random(3) ? next : random(plain.getSize() + 5000);
+			if (op < 12) {
+				const part = new Uint8Array(1 + random(5000)).fill(step);
+				assert.equal(held.write(part, { at }), plain.write(part, { at }));
+				// The process writes over its memory once the call is done.
+				part.fill(0);
+				next = at + part.length;
+			} else if (op < 16) {
+				const [a, b] = [new Uint8Array(random(9000)), new Uint8Array(9000)];
+				const n = held.read(a, { at });
+				assert.equal(n, plain.read(b.subarray(0, a.length), { at }), `step ${step}`);
+				assert.deepEqual(a.subarray(0, n), b.subarray(0, n), `step ${step}`);
+			} else if (op < 18) {
+				held.flush();
+				assert.ok(bytes(raw).equals(bytes(plain)), `step ${step}: the file after a sync`);
+			} else if (op === 18) {
+				const to = random(plain.getSize() + 5000);
+				held.truncate(to);
+				plain.truncate(to);
+			}
+			assert.equal(held.getSize(), plain.getSize(), `step ${step}`);
+		}
+		held.close();
+		assert.ok(bytes(raw).equals(bytes(plain)));
+	});
+
+	test('a journal’s three writes a page are one at its sync', () => {
+		let writes = 0;
+		class Counting extends MemoryHandle {
+			write(buffer, options) {
+				writes++;
+				return super.write(buffer, options);
+			}
+		}
+		const held = buffered(new Counting());
+		let at = 0;
+		for (let page = 0; page < 100; page++) for (const n of [4, 4096, 4]) at += held.write(new Uint8Array(n), { at });
+		assert.equal(writes, 0);
+		held.flush();
+		assert.equal(writes, 1);
+	});
+});
 
 describe('the cache', () => {
 	test('reads what the file holds, whatever is written, grown or cut around it', () => {
