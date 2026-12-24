@@ -58,6 +58,11 @@ pub fn ymd(date: Date) -> String {
     )
 }
 
+/// `t` as `YYYY-MM-DD HH:MM`, its day as [`ymd`] writes it.
+pub fn ymd_hm(t: DateTime) -> String {
+    format!("{} {}", ymd(t.date()), t.strftime("%H:%M"))
+}
+
 /// Parse a -d / --date argument.
 /// Supports: "+1", "-1", "0" (a day offset takes a sign), the day words
 /// "today" / "yesterday" / "tomorrow", weekday names ("sunday", "sun"),

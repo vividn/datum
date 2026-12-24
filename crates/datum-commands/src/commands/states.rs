@@ -10,9 +10,9 @@ use anyhow::Result;
 use datum_core::action::Action;
 use datum_core::db::Db;
 use datum_core::shape::is_status_state;
-use datum_core::time::Zone;
+use datum_core::time::{parse_utc, ymd_hm, Zone};
 use datum_core::visible::visible;
-use datum_parse::time::{parse_rfc3339, TimestampExt};
+use datum_parse::time::TimestampExt;
 use jiff::Timestamp;
 use serde_json::{json, Value as JsonValue};
 
@@ -111,13 +111,8 @@ pub fn format_states(listing: &JsonValue, start: bool) -> String {
             let last = match (r["count"].as_u64(), r["last_used"].as_str()) {
                 (Some(0), _) => "never".to_string(),
                 (_, None) => "timeless".to_string(),
-                (_, Some(t)) => parse_rfc3339(t).map_or_else(
-                    |_| t.to_string(),
-                    |t| {
-                        let local = Zone::host().local_naive(t);
-                        local.strftime("%Y-%m-%d %H:%M").to_string()
-                    },
-                ),
+                (_, Some(t)) => parse_utc(t)
+                    .map_or_else(|_| t.to_string(), |t| ymd_hm(Zone::host().local_naive(t))),
             };
             let state = &r["state"];
             // A `true` / `false` reads `on` / `off`, as in `tail`, and is
@@ -165,6 +160,16 @@ mod tests {
     use datum_core::field_spec::FieldSpec;
     use datum_core::test_util::{entry_builder, fresh_db};
     use datum_core::time::chrono_compat::timestamp;
+
+    /// A last use before year 0 is shown as it is stored, `-0044`.
+    #[test]
+    fn a_last_use_before_year_0_says_its_day_as_stored() {
+        let listing = json!({ "states": [
+            { "state": "on", "count": 1, "last_used": "-0044-03-15T12:00:00Z" },
+        ] });
+        let text = format_states(&listing, false);
+        assert!(text.contains(" -0044-03-15 "), "{text}");
+    }
 
     /// A declared switch field with an undeclared state typed into it:
     /// the declared ones first, in the spec's order, unused ones honestly

@@ -46,7 +46,7 @@ pub use self::builder::TimeBuilder;
 #[cfg(feature = "native")]
 pub use self::clock::{now_timestamp, system_now, system_timestamp, utc_now};
 pub use self::context::{DefaultDirection, TimeCtx};
-pub use self::date::{add_days, parse_date, ymd, DateArg};
+pub use self::date::{add_days, parse_date, ymd, ymd_hm, DateArg};
 pub use self::datum_time::DatumTime;
 pub use self::dur::{
     format_human_duration, format_iso_duration, is_whole_days, parse_duration, parse_iso_duration,

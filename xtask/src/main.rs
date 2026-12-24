@@ -281,6 +281,17 @@ const COMPILE_STEPS: &[Step] = &[
         &["nextest", "run", "--workspace", "--no-fail-fast"],
     ),
     Step::Cargo("doc-tests", &["test", "--workspace", "--doc"]),
+    Step::Cargo(
+        "datum-parse on wasm32-unknown-unknown",
+        &[
+            "build",
+            "--target",
+            "wasm32-unknown-unknown",
+            "-p",
+            "datum-parse",
+            "--no-default-features",
+        ],
+    ),
 ];
 
 /// CI jobs `check all` deliberately leaves out, printed after every run.

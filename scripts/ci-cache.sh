@@ -136,6 +136,7 @@ build)
         CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=always RUST_BACKTRACE=1
     cargo clippy --locked --workspace --all-targets -- -D warnings || true
     cargo build --locked --workspace --all-targets || true
+    cargo build --locked --target wasm32-unknown-unknown -p datum-parse --no-default-features || true
     cargo test --locked --workspace --no-run || true
     cargo test --locked -p datum-commands --test e2e --features e2e-full --no-run || true
     cargo build --locked -p xtask || true

@@ -619,6 +619,10 @@ jobs:
       - name: cargo build --workspace --all-targets
         run: /usr/bin/time -v cargo build --locked --workspace --all-targets
 
+      # crates/datum-parse/README.md says it builds there; nothing else does it.
+      - name: cargo build -p datum-parse, for wasm32-unknown-unknown
+        run: cargo build --locked --target wasm32-unknown-unknown -p datum-parse --no-default-features
+
       # Each failed test retried once; scripts/known-flakes.txt says which retry may pass green (scripts/nextest-retry.sh).
       - name: cargo nextest run --workspace
         env:

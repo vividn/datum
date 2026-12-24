@@ -3,8 +3,8 @@
 
 use anyhow::Result;
 use datum_core::db::Db;
-use datum_core::time::Zone;
-use datum_parse::time::{now_timestamp, parse_rfc3339};
+use datum_core::time::{parse_utc, ymd_hm, Zone};
+use datum_parse::time::now_timestamp;
 
 use datum_core::visible::visible;
 
@@ -157,10 +157,7 @@ fn print_info_block(name: Option<&str>, path: &std::path::Path, db: Option<&Db>)
     // (da-gscd8), which the backup step runs before each backup: its last
     // result is read here, not run again. A file it last found malformed
     // fails the command, as one found so then still is until checked again.
-    let at = |c: &check::db::Checked| {
-        let local = Zone::host().local_naive(c.at);
-        local.strftime("%Y-%m-%d %H:%M").to_string()
-    };
+    let at = |c: &check::db::Checked| ymd_hm(Zone::host().local_naive(c.at));
     match check::db::last_checked(db) {
         Err(e) => {
             eprintln!("info: file: {e}");
@@ -221,11 +218,8 @@ fn last_modified(db: &Db) -> Result<Option<String>> {
         [],
         |row| row.get(0),
     )?;
-    Ok(s.map(|iso| match parse_rfc3339(&iso) {
-        Ok(dt) => {
-            let local = Zone::host().local_naive(dt);
-            local.strftime("%Y-%m-%d %H:%M").to_string()
-        }
+    Ok(s.map(|iso| match parse_utc(&iso) {
+        Ok(t) => ymd_hm(Zone::host().local_naive(t)),
         Err(_) => iso,
     }))
 }

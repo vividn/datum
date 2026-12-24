@@ -309,6 +309,7 @@ impl TimeBuilder {
 
     /// [`build`](Self::build) against an explicit wall clock, in the host's
     /// (or `-z`'s) zone: the sides of one line share one reading of it.
+    #[cfg(feature = "native")]
     pub fn build_now(self, now: Timestamp) -> DatumTime {
         let (zone, name) = self.host_zone();
         self.build_at(now, zone, name)

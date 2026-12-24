@@ -43,8 +43,8 @@ use crate::config::resolve_week_start;
 use crate::render::colors::{field_hex, paint, parse_hex, Rgb};
 use crate::render::term_layout::clip_lines;
 use datum_parse::time::{
-    add_days, format_human_duration, resolve_timezone, Direction, DurationPrecision, TimeCtx,
-    TimestampExt, Zone, ZoneTimeline,
+    add_days, format_human_duration, resolve_timezone, ymd_hm, Direction, DurationPrecision,
+    TimeCtx, TimestampExt, Zone, ZoneTimeline,
 };
 
 mod cache;
@@ -1320,13 +1320,7 @@ fn refuse_empty_window(
     let Some(s) = start else {
         return Ok(());
     };
-    let show = |t: Timestamp| {
-        zones
-            .zone_at(t)
-            .local_naive(t)
-            .strftime("%Y-%m-%d %H:%M")
-            .to_string()
-    };
+    let show = |t: Timestamp| ymd_hm(zones.zone_at(t).local_naive(t));
     if end <= s {
         bail!(
             "empty window: the end ({}) is not after the start ({}), local time in {}{}",
