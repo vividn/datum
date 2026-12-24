@@ -722,7 +722,7 @@
 	 * (da-89vsn): it scales about the anchor, or about the window's right
 	 * edge, `at` the instant there, once now is past it (da-2x9eq).
 	 */
-	let zoom = $state.raw<{ origin: number; scale: number; raw: number; held?: string; at?: number; shift?: number } | null>(null);
+	let zoom = $state.raw<{ origin: number; scale: number; raw: number; held?: string; at?: number; shift?: number; clicked?: { x: number; y: number } } | null>(null);
 	/**
 	 * A resize's stretch (da-0zd8t): the pane's box along time over the
 	 * picture's, until the picture drawn for the box lands. vividn, 2026-12-02:
@@ -1508,7 +1508,10 @@
 	function onContextMenu(event: MouseEvent): void {
 		if (pressSpent() || !axis) return;
 		event.preventDefault();
-		holdAt(event.clientX, event.clientY);
+		const { clientX: x, clientY: y } = event;
+		// A zoom let go of is not what `axis` maps: read once its picture lands (`place`), as fingers wait for it (da_unyvw0u1).
+		if (zoom?.held) zoom = { ...zoom, clicked: { x, y } };
+		else holdAt(x, y);
 	}
 
 	// ── the zoom ───────────────────────────────────────────────────────
@@ -2298,9 +2301,12 @@
 		// while it waited — rather than wait for a picture that never comes.
 		if (zoom?.held && (!svg || history !== zoom.held || current())) {
 			pinched();
+			// Of another window than the one clicked in, no time.
+			const clicked = history === zoom.held ? zoom.clicked : undefined;
 			zoom = null;
 			return void tick().then(() => {
 				place();
+				if (clicked) holdAt(clicked.x, clicked.y);
 				const [fingered, turned] = [waited, owed];
 				waited = null;
 				owed = 0;

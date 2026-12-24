@@ -1644,6 +1644,48 @@ describe('the now section belongs to now (da-dv45l)', () => {
 		await page.keyboard.up('Control');
 	}
 
+	// da_unyvw0u1: a zoom let go of holds its stretched picture until datum's comes,
+	// and a right click in that wait read its time off the axis unstretched.
+	for (const held of [false, true])
+		test(`a right click on the line ten minutes back ${held ? 'while a zoom waits for its picture' : 'at rest'} selects ten minutes back`, async () => {
+			await withBand(async (app) => {
+				const { page } = app;
+				let line = await gridline(page, 10);
+				if (held) {
+					await page.evaluate(() => {
+						const previous = window.datum.setRunner(async (argv, ...rest) => {
+							if (argv[0] === 'nowview') await window.__gate;
+							return previous(argv, ...rest);
+						});
+					});
+					const h = await page.locator(`${NOWVIEW} .handle[data-axis="rel"]`).boundingBox();
+					const [x, y] = [h.x + h.width / 2, h.y + h.height / 2];
+					await page.mouse.move(x, y);
+					await page.mouse.down();
+					await page.mouse.move(x + (line.g.hi - x) * 0.35, y, { steps: 8 });
+					// The rule of the window let go of is laid before its picture is held back.
+					await app.idle();
+					const label = page.locator(`${NOWVIEW} svg.svg.axis-live .live-axis .tick-label`, { hasText: /^-10m$/ });
+					await label.waitFor({ state: 'attached' });
+					await page.evaluate(() => {
+						window.__gate = new Promise((r) => (window.__open = r));
+					});
+					await page.mouse.up();
+					const box = await label.boundingBox();
+					const was = line.x;
+					line = { ...line, x: box.x + box.width / 2 };
+					assert.ok(line.x - was > 20, `the zoom moved the line ${line.x - was}px`);
+				}
+				await page.mouse.click(line.x, line.y, { button: 'right' });
+				if (held) {
+					assert.notEqual(await page.locator(BAND).evaluate((b) => b.style.getPropertyValue('--zoom')), '1', 'the zoom is not held');
+					await page.evaluate(() => window.__open());
+					await page.waitForFunction((band) => document.querySelector(band).style.getPropertyValue('--zoom') === '1', BAND);
+				}
+				await saysPills(page, ['time:-qq']);
+			});
+		});
+
 	test('on now, a ctrl+wheel stretch over the middle scales the window and leaves it on now', async () => {
 		await withBand(async (app) => {
 			const { page } = app;
