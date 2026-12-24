@@ -545,8 +545,9 @@
 	 * `-age` says where the ghost was when the press landed, but each
 	 * animation starts at the next frame it gets, and on a loaded CI runner
 	 * that left the pill 53ms behind its ghost. Taking the ghost's start
-	 * time leaves nothing to drift. A ghost not drawn yet has none to take,
-	 * and then the pill, at no delay, starts on the frame the ghost does.
+	 * time leaves nothing to drift. A ghost just drawn has none until its
+	 * animation is ready, so the pill waits for that: left to start by itself
+	 * it began up to 200ms behind (da_43wrgj63). A ghost gone first rejects.
 	 * With no ghost up, or no motion (no animations at all), the delay stands.
 	 */
 	function withGhost(node: HTMLElement): void {
@@ -554,7 +555,7 @@
 		const fade = node.getAnimations()[0];
 		if (!fade || !ghost) return;
 		fade.effect?.updateTiming({ delay: 0 });
-		if (ghost.startTime !== null) fade.startTime = ghost.startTime;
+		ghost.ready.then(() => (fade.startTime = ghost.startTime), () => {});
 	}
 </script>
 
