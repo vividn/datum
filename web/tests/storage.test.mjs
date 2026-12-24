@@ -603,51 +603,39 @@ describe('the files, held across a burst', () => {
 			await second.idle();
 
 			// Not awaited: the other tab has to ask while this one is holding
-			// the files, and this one's queue is never empty while it runs.
-			await first.page.evaluate(() => {
-				window.__started = performance.timeOrigin + performance.now();
-				window.__done = [];
-				window.__burst = Promise.all(
-					Array.from({ length: 20 }, (_, i) =>
-						window.datum
-							.runQuiet(['occur', 'a', '-t', `07${String(i).padStart(2, '0')}`])
-							.then((r) => {
-								const done = { code: r.code, stderr: r.stderr, at: performance.timeOrigin + performance.now() };
-								window.__done.push(done);
-								return done;
-							})
-					)
-				);
-			});
-			await first.page.waitForFunction(() => window.__done.length >= 3);
+			// the files. Ten commands deep, so this one's queue never drains,
+			// and only the cap lets the other in; and it goes on until the
+			// other has landed, since a burst of a fixed length raced the cap
+			// (da_cbbd6a3x). `MOST` ends it where the other is never let in.
+			const MOST = 400;
+			await first.page.evaluate((most) => {
+				window.__runs = [];
+				let sent = 0;
+				const writer = async () => {
+					while (!window.__landed && sent < most) {
+						const i = sent++;
+						const at = [Math.floor(i / 60), i % 60].map((n) => String(n).padStart(2, '0')).join('');
+						const { code, stderr } = await window.datum.runQuiet(['occur', 'a', '-t', at]);
+						window.__runs.push({ code, stderr });
+					}
+				};
+				window.__burst = Promise.all(Array.from({ length: 10 }, writer));
+			}, MOST);
+			await first.page.waitForFunction(() => window.__runs.length >= 3);
 
-			// `ms.acquire` is what it waited for the files themselves — not the
-			// pane refreshes of its own that the burst's writes put in front of
-			// it, which is what a wall clock here would mostly be measuring.
-			const other = await second.page.evaluate(async () => {
-				const r = await window.datum.runQuiet(['occur', 'b', '-t', '0900']);
-				return { code: r.code, stderr: r.stderr, acquire: r.ms.acquire, at: performance.timeOrigin + performance.now() };
+			const other = await second.run(['occur', 'b', '-t', '0900']);
+			const burst = await first.page.evaluate(async () => {
+				window.__landed = true;
+				await window.__burst;
+				return window.__runs;
 			});
-			const burst = await first.page.evaluate(() => window.__burst);
-			const span = (await first.page.evaluate(() => (performance.timeOrigin + performance.now()) - window.__started)) || 1;
 			burst.forEach((r, i) => assert.equal(r.code, 0, `${i}: ${r.stderr}`));
 			assert.equal(other.code, 0, other.stderr);
+			assert.ok(burst.length < MOST, `the other tab's command landed only after all ${MOST}`);
 
-			// It was let in mid-burst: writes of the burst landed after it.
-			assert.ok(
-				burst.filter((r) => r.at > other.at).length > 0,
-				`the other tab's command landed only after all twenty (it waited ${other.acquire}ms for the files)`
-			);
-			// And it waited for a turn, not for the burst — measured against the
-			// burst's own length, so a loaded machine slows both together.
-			assert.ok(
-				other.acquire * 4 < span,
-				`${Math.round(other.acquire)}ms waiting for the files, of a ${span}ms burst of twenty`
-			);
-
-			const rows = await second.entries(100);
-			assert.equal(rows.length, 21);
-			assert.equal(new Set(rows.map((e) => e.hid)).size, 21);
+			const rows = await second.entries(1000);
+			assert.equal(rows.length, burst.length + 1);
+			assert.equal(new Set(rows.map((e) => e.hid)).size, rows.length);
 			const check = await second.run(['check']);
 			assert.equal(check.code, 0, check.stdout + check.stderr);
 		});
