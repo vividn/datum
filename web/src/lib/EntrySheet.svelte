@@ -1,16 +1,17 @@
 <!--
 	The entry modal (da_0ruluai2; vividn, 2026-12-15: «a nice modal that
-	let's you update data, and view past revisions»). One entry, three tabs:
+	let's you update data, and view past revisions»). The entries selected, three tabs:
 
-	VIEW, the entry readable: its field, time, state and each data key.
-	EDIT, its state and keys as boxes, a key added or taken out, saved as ONE
-	`update` (`updateArgv`, #lib/entry.ts), so one undo takes it back.
-	HISTORY, `history <hid> --json`: each version, newest first, with the
+	VIEW, each entry readable: its field, time, state and each data key.
+	UPDATE, their state and keys as boxes, a key added or taken out, saved as ONE
+	`update` of them all (`updateArgv`, #lib/entry.ts), so one undo takes it back.
+	A box the entries differ on is blank, and left blank changes none (da_kxl8p21r).
+	HISTORY, `history <hids> --json`: each entry's versions, newest first, with the
 	line that wrote it and what it changed, and «revert to this»
 	(`revert <hid> --to-version N`), itself one more version.
 
 	Write actions are never offered where `writes` is false (a read-only page
-	or database): no Edit tab, no revert. The writes go through the bar's
+	or database): no Update tab, no revert. The writes go through the bar's
 	`press`, so they echo there and the bar's undo takes them back.
 -->
 <script lang="ts">
@@ -18,64 +19,69 @@
 	import Sheet from './Sheet.svelte';
 	import { act } from './act.js';
 	import { entriesHistoryArgv, entryArgv, revertToVersionArgv } from './calls.js';
-	import { trail, typed, updateArgv, type Version } from './entry.js';
+	import { shared, trail, typed, updateArgv, type Version } from './entry.js';
 	import { when } from './cursor.js';
 	import { run } from './run.js';
 	import { shellJoin } from './shellSplit.js';
 	import { press } from './layout/engine.js';
 
 	interface Props {
-		hid: string;
+		hids: string[];
 		open?: boolean;
 		/** Write actions offered: false on a read-only page or database. */
 		writes?: boolean;
-		/** The tab it opens on: tail's ⋯ opens «view» or «edit/history» (da_q4pvbwkd). */
-		start?: 'view' | 'edit' | 'history';
+		/** The tab it opens on (#lib/entryActs.ts). */
+		start?: 'view' | 'update' | 'history';
 	}
 
-	let { hid, open = $bindable(false), writes = true, start = 'view' }: Props = $props();
+	let { hids, open = $bindable(false), writes = true, start = 'view' }: Props = $props();
 
 	type Entry = { hid: string; field: string; state: unknown; dur: unknown; data: Record<string, unknown> | null; at: { utc: string; timezone?: string } | null };
 
-	let tab = $state<'view' | 'edit' | 'history'>(untrack(() => (start === 'view' || writes ? start : 'view')));
-	let entry = $state.raw<Entry | null>(null);
-	let versions = $state.raw<Version[]>([]);
+	let tab = $state<'view' | 'update' | 'history'>(untrack(() => (start === 'view' || writes ? start : 'view')));
+	const ids = $derived(hids.join(','));
+	let entries = $state.raw<Entry[]>([]);
+	let trails = $state.raw<{ hid: string; versions: Version[] }[]>([]);
 	let error = $state('');
 	/** The edit boxes: key and text, in order; the state's box apart. */
 	let rows = $state<{ key: string; text: string }[]>([]);
 	let stateText = $state('');
 	let busy = $state(false);
 
-	/** The entry's state and data as `updateArgv` compares them. */
-	const before = $derived(entry ? { ...(entry.state == null ? {} : { state: entry.state }), ...(entry.data ?? {}) } : {});
+	/** The state and data the update starts from, as `updateArgv` compares them. */
+	const before = $derived(shared(entries));
+	const differs = (key: string) => (entries.length > 1 && before[key] === '' ? 'they differ' : undefined);
 
 	async function load(): Promise<void> {
-		const [got, trail] = await Promise.all([run(entryArgv(hid)), run(entriesHistoryArgv([hid]))]);
-		if (got.code !== 0) return void (error = got.stderr || `no entry ${hid}`);
+		const [got, past] = await Promise.all([run(entryArgv(ids)), run(entriesHistoryArgv(hids))]);
+		if (got.code !== 0) return void (error = got.stderr || `no entry ${ids}`);
 		try {
-			entry = JSON.parse(got.stdout);
-			versions = trail.code === 0 ? JSON.parse(trail.stdout) : [];
+			// A document each, one after another.
+			entries = got.stdout.split(/\n(?=\{)/).map((doc) => JSON.parse(doc));
+			const read = past.code === 0 ? JSON.parse(past.stdout) : [];
+			trails = hids.length > 1 ? read : [{ hid: hids[0], versions: read }];
 			error = '';
 		} catch {
-			return void (error = `could not read entry ${hid}`);
+			return void (error = `could not read entry ${ids}`);
 		}
 		reset();
 	}
 
-	/** The boxes back to the entry as it is. A box emptied takes its key out: the CLI's `key=` (and `key=""`) means that. */
+	/** The boxes back to the entries as they are. A box emptied takes its key out: the CLI's `key=` (and `key=""`) means that. */
 	function reset(): void {
-		stateText = entry?.state == null ? '' : typed(entry.state);
-		rows = Object.entries(entry?.data ?? {}).map(([key, v]) => ({ key, text: typed(v) }));
+		const { state, ...data } = before;
+		stateText = state == null ? '' : typed(state);
+		rows = Object.entries(data).map(([key, v]) => ({ key, text: typed(v) }));
 	}
 
 	$effect(() => {
-		if (open && hid) void load();
+		if (open && ids) void load();
 	});
 
 	const edited = $derived(
-		entry
-			? updateArgv(hid, before, {
-					...(stateText ? { state: stateText } : {}),
+		entries.length
+			? updateArgv(ids, before, {
+					...(stateText || before.state === '' ? { state: stateText } : {}),
 					...Object.fromEntries(rows.filter((r) => r.key.trim()).map((r) => [r.key.trim(), r.text]))
 				})
 			: null
@@ -94,38 +100,38 @@
 		}
 	}
 
-	/** What each version changed, read against the versions before it. */
-	const changed = $derived(trail(versions));
 	/** A moment holding no state has none to edit. */
-	const stateless = $derived(entry?.dur === 'MOMENT' && entry.state == null);
+	const stateless = $derived(entries.every((e) => e.dur === 'MOMENT' && e.state == null));
 	const shown = (v: unknown): string => (v == null ? '—' : typed(v));
 </script>
 
-<Sheet title="entry {hid.slice(0, 5)}" bind:open widget data-entry-sheet={hid}>
+<Sheet title={hids.length > 1 ? `${hids.length} entries` : `entry ${ids.slice(0, 5)}`} bind:open widget data-entry-sheet={ids}>
 	<div class="tabs" role="tablist">
 		<button type="button" role="tab" aria-selected={tab === 'view'} onclick={() => (tab = 'view')}>view</button>
-		{#if writes}<button type="button" role="tab" aria-selected={tab === 'edit'} onclick={() => (tab = 'edit')}>edit</button>{/if}
-		<button type="button" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>history ({versions.length})</button>
+		{#if writes}<button type="button" role="tab" aria-selected={tab === 'update'} onclick={() => (tab = 'update')}>update</button>{/if}
+		<button type="button" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>history ({trails.reduce((n, t) => n + t.versions.length, 0)})</button>
 	</div>
 	<!-- Said above what it refused, so a refused save keeps its form and edits. -->
 	{#if error}<p class="error">{error}</p>{/if}
-	{#if !entry}
+	{#if !entries.length}
 		{#if !error}<p class="quiet">…</p>{/if}
 	{:else if tab === 'view'}
-		<dl class="keys">
-			<dt>field</dt><dd>{entry.field}</dd>
-			<dt>at</dt><dd>{entry.at ? `${when(entry.at.utc)}${entry.at.timezone ? ` (${entry.at.timezone})` : ''}` : '—'}</dd>
-			{#if typeof entry.dur === 'string' && entry.dur !== 'MOMENT'}<dt>dur</dt><dd>{entry.dur}</dd>{/if}
-			<dt>state</dt><dd>{shown(entry.state)}</dd>
-			{#each Object.entries(entry.data ?? {}) as [key, v] (key)}<dt>{key}</dt><dd>{shown(v)}</dd>{/each}
-		</dl>
-	{:else if tab === 'edit' && writes}
+		{#each entries as entry (entry.hid)}
+			<dl class="keys">
+				<dt>field</dt><dd>{entry.field}</dd>
+				<dt>at</dt><dd>{entry.at ? `${when(entry.at.utc)}${entry.at.timezone ? ` (${entry.at.timezone})` : ''}` : '—'}</dd>
+				{#if typeof entry.dur === 'string' && entry.dur !== 'MOMENT'}<dt>dur</dt><dd>{entry.dur}</dd>{/if}
+				<dt>state</dt><dd>{shown(entry.state)}</dd>
+				{#each Object.entries(entry.data ?? {}) as [key, v] (key)}<dt>{key}</dt><dd>{shown(v)}</dd>{/each}
+			</dl>
+		{/each}
+	{:else if tab === 'update' && writes}
 		<form class="edit" onsubmit={(e) => (e.preventDefault(), edited && void write(edited))}>
-			{#if !stateless}<label class="row"><span>state</span><input bind:value={stateText} aria-label="state" /></label>{/if}
+			{#if !stateless}<label class="row"><span>state</span><input bind:value={stateText} aria-label="state" placeholder={differs('state')} /></label>{/if}
 			{#each rows as row, i (i)}
 				<div class="row">
 					<input class="key" bind:value={row.key} aria-label="key" placeholder="key" />
-					<input bind:value={row.text} aria-label="{row.key || 'new key'} value" />
+					<input bind:value={row.text} aria-label="{row.key || 'new key'} value" placeholder={differs(row.key)} />
 					<button type="button" class="command" use:act={'show'} aria-label="take out {row.key}" onclick={() => rows.splice(i, 1)}>×</button>
 				</div>
 			{/each}
@@ -137,24 +143,28 @@
 			</div>
 		</form>
 	{:else if tab === 'history'}
-		<ol class="versions">
-			{#each versions as v, i (v.version)}
-				<li data-version={v.version}>
-					<div class="head">
-						<b>v{v.version}</b> {v.kind} · {when(v.time)}{v.author ? ` · ${v.author}` : ''}
-						{#if writes && i > 0}<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => write(revertToVersionArgv(hid, v.version))}>revert to this</button>{/if}
-					</div>
-					{#if v.raw}<code>{v.raw}</code>{/if}
-					<ul>
-						{#each changed.get(v.version) ?? [] as c (c.key)}
-							<li class:gone={c.gone}
-								>{c.gone ? `− ${c.key}: ${shown(c.from)}` : 'from' in c ? `${c.key}: ${shown(c.from)} → ${shown(c.to)}` : `+ ${c.key}: ${shown(c.to)}`}</li
-							>
-						{/each}
-					</ul>
-				</li>
-			{/each}
-		</ol>
+		{#each trails as t (t.hid)}
+			{@const changed = trail(t.versions)}
+			{#if trails.length > 1}<h4>{entries.find((e) => e.hid === t.hid)?.field} {t.hid.slice(0, 5)}</h4>{/if}
+			<ol class="versions">
+				{#each t.versions as v, i (v.version)}
+					<li data-version={v.version}>
+						<div class="head">
+							<b>v{v.version}</b> {v.kind} · {when(v.time)}{v.author ? ` · ${v.author}` : ''}
+							{#if writes && i > 0}<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => write(revertToVersionArgv(t.hid, v.version))}>revert to this</button>{/if}
+						</div>
+						{#if v.raw}<code>{v.raw}</code>{/if}
+						<ul>
+							{#each changed.get(v.version) ?? [] as c (c.key)}
+								<li class:gone={c.gone}
+									>{c.gone ? `− ${c.key}: ${shown(c.from)}` : 'from' in c ? `${c.key}: ${shown(c.from)} → ${shown(c.to)}` : `+ ${c.key}: ${shown(c.to)}`}</li
+								>
+							{/each}
+						</ul>
+					</li>
+				{/each}
+			</ol>
+		{/each}
 	{/if}
 </Sheet>
 
@@ -183,6 +193,11 @@
 		grid-template-columns: max-content 1fr;
 		gap: 0.3rem 1rem;
 		margin: 0;
+	}
+	.keys + .keys {
+		margin-top: 0.75rem;
+		padding-top: 0.75rem;
+		border-top: 1px solid var(--tint);
 	}
 	.keys dt {
 		color: var(--quiet);

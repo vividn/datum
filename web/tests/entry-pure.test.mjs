@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { trail, updateArgv } from '#lib/entry.ts';
+import { shared, trail, updateArgv } from '#lib/entry.ts';
 
 test('a create lists its state and data; an update reads as a change from the value before, a key new as new, one taken out as gone, no stamps', () => {
 	const t = trail([
@@ -26,4 +26,15 @@ test('the edits are one update: changed keys, new keys, `key=` for one taken out
 	const before = { state: 'on', cups: 2, tags: ['a'], kind: 'latte' };
 	assert.equal(updateArgv('h', before, { state: 'on', cups: '2', tags: '["a"]', kind: 'latte' }), null);
 	assert.deepEqual(updateArgv('h', before, { state: 'off', cups: '3', tags: '["a"]', size: 'L' }), ['update', 'h', 'state=off', 'cups=3', 'size=L', 'kind=']);
+});
+
+test('several entries start from what they share, a key they differ on blank: left so it writes nothing, taken out it goes from all', () => {
+	const before = shared([
+		{ state: 'on', data: { cups: 2, kind: 'latte', size: 'L' } },
+		{ state: 'on', data: { cups: 3, kind: 'latte' } }
+	]);
+	assert.deepEqual(before, { state: 'on', cups: '', kind: 'latte', size: '' });
+	assert.equal(updateArgv('a,b', before, { state: 'on', cups: '', kind: 'latte', size: '' }), null);
+	assert.deepEqual(updateArgv('a,b', before, { state: 'on', cups: '4', kind: 'latte' }), ['update', 'a,b', 'cups=4', 'size=']);
+	assert.deepEqual(shared([{ state: null, data: null }]), {});
 });

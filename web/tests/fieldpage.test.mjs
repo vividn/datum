@@ -89,7 +89,7 @@ test("a field's page: the tail, its log, alias and entry buttons, «moment+», a
 			const row = page.locator(`${W} tbody tr[data-hid]`).first();
 			await row.click();
 			await until(() => page.locator(`${W} [data-acts="entry"]`).count(), (n) => n === 1);
-			assert.deepEqual(await until(() => listed('data-command'), (c) => c.includes('delete')), ['retime', 'retime-to', 'delete', 'view', 'edit']);
+			assert.deepEqual(await until(() => listed('data-command'), (c) => c.includes('delete')), ['delete', 'retime', 'view', 'update']);
 			await row.click();
 			await until(() => listed('data-log'), (l) => l.length === 1);
 

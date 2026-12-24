@@ -116,10 +116,10 @@
 
 	$effect(() => void ($selected.length && knowReadOnly()));
 	let entryOpen = $state(false);
-	let entryHid = $state('');
-	let entryTab = $state<'view' | 'edit'>('view');
+	let entryHids = $state.raw<string[]>([]);
+	let entryTab = $state<'view' | 'update'>('view');
 	const acts = $derived(
-		entryActs($selected, $pills, $readOnly, (tab) => ((entryHid = $selected[0]), (entryTab = tab), (entryOpen = true)))
+		entryActs($selected, $readOnly, (tab) => ((entryHids = $selected), (entryTab = tab), (entryOpen = true)))
 	);
 
 	const FOOT = [
@@ -179,7 +179,7 @@
 	<div class="acts" data-acts={$selected.length ? 'entry' : 'field'}>
 		{#if $selected.length}
 			{#each acts as a (a.key)}
-				<span data-command={a.key}>{@render round(a.label, a.icon, a.run, a.key === 'delete' || a.key === 'retime' ? 'run' : 'open')}</span>
+				<span data-command={a.key}>{@render round(a.key, a.icon, a.run, a.key === 'delete' ? 'run' : 'open')}</span>
 			{/each}
 		{:else}
 			{#each logs as l (l.label)}
@@ -240,7 +240,7 @@
 		<ChangeList {button} {epoch} ondone={() => (changing = false)} />
 	</Sheet>
 {/if}
-{#if entryOpen && entryHid}<EntrySheet hid={entryHid} bind:open={entryOpen} writes={$readOnly === false} start={entryTab} />{/if}
+{#if entryOpen && entryHids.length}<EntrySheet hids={entryHids} bind:open={entryOpen} writes={$readOnly === false} start={entryTab} />{/if}
 
 <style>
 	.page {
@@ -382,7 +382,7 @@
 		block-size: 2.2rem;
 	}
 
-	/* A column each, a long name («retime to now») wrapped in it rather than over its neighbor's. */
+	/* A column each, a long name wrapped in it rather than over its neighbor's. */
 	.acts .name {
 		inline-size: 4.8rem;
 		white-space: normal;

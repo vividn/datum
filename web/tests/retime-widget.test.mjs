@@ -1,4 +1,4 @@
-// The retime widget (da_o6w23w0z), what «retime to…» opens: the entry's time on a nowview, the nudger moving
+// The retime widget (da_o6w23w0z), what the retime button opens: the entry's time on a nowview, the nudger moving
 // it, and a confirm saying the time it retimes to. A nudge and the confirm write that time; Cancel writes
 // nothing and gives the page's selection back.
 
@@ -25,7 +25,7 @@ for (const [screen, device] of [
 			const { hid, time } = await coffee();
 			const was = Date.parse(time);
 			const open = async () => {
-				await page.evaluate((h) => window.datum.retime(h), hid);
+				await page.evaluate((h) => window.datum.retime([h]), hid);
 				await until(() => page.locator(`${SHEET} [data-confirm]`).innerText(), (t) => /10:00/.test(t));
 			};
 

@@ -165,7 +165,8 @@ export const ICONS: Record<string, string> = {
 	remark: '✎',
 	flag: '⚑',
 	update: 'Δ',
-	retime: 'M8 1.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM8 4.5V8l2.5 1.5',
+	// An arrow pointing at a clock (da_kxl8p21r).
+	retime: 'M1 8h3.5M2.8 6.2L4.6 8L2.8 9.8M10.5 3.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9zM10.5 5.8V8l1.6 1',
 	delete: 'M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9M6.7 7v4M9.3 7v4',
 	revert: '↺',
 	tail: 'M2.5 4h.01M5.5 4h8M2.5 8h.01M5.5 8h8M2.5 12h.01M5.5 12h8',

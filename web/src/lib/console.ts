@@ -141,8 +141,8 @@ export interface DatumConsole {
 	field(field?: string): Promise<RunResult | null>;
 	/** The fields list as a popup (da_lib652vs): the field tapped, or null. */
 	pickField(title?: string, readonly?: boolean): Promise<string | null>;
-	/** The retime widget opened on an entry, as the tail menu's «retime to…» will (da_q4pvbwkd). */
-	retime(hid: string): void;
+	/** The retime widget opened on entries, as the tail's retime button does. */
+	retime(hids: string[]): void;
 	/** The backup destinations' kinds (#lib/backups.ts), by name: what a plan's `kind` opens. */
 	backupKinds: Record<string, DestinationKind>;
 	/** `datum help <name>` in the Help place, as the Help button opens it (da-efruz). */

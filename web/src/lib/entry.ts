@@ -68,15 +68,25 @@ export function trail(versions: Version[]): Map<number, Change[]> {
 export const typed = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
 
 /**
+ * The state and data entries hold, as one update's start: each key any of
+ * them has, '' where they do not all hold the one value (da_kxl8p21r).
+ */
+export function shared(entries: { state: unknown; data: Record<string, unknown> | null }[]): Record<string, unknown> {
+	const all = entries.map((e): Record<string, unknown> => ({ ...(e.state == null ? {} : { state: e.state }), ...e.data }));
+	const same = (k: string) => all.every((a) => k in a && typed(a[k]) === typed(all[0][k]));
+	return Object.fromEntries(Object.keys(Object.assign({}, ...all)).map((k) => [k, same(k) ? all[0][k] : '']));
+}
+
+/**
  * The edits as ONE `update`: each key whose text changed, `key=` for one
  * taken out, `state=` where the state did. Null where nothing changed.
  */
-export function updateArgv(hid: string, before: Record<string, unknown>, after: Record<string, string>): string[] | null {
+export function updateArgv(hids: string, before: Record<string, unknown>, after: Record<string, string>): string[] | null {
 	const set = Object.entries(after)
 		.filter(([k, v]) => k && (!(k in before) || typed(before[k]) !== v))
 		.map(([k, v]) => `${k}=${v}`);
 	const gone = Object.keys(before)
 		.filter((k) => !(k in after))
 		.map((k) => `${k}=`);
-	return set.length + gone.length ? ['update', hid, ...set, ...gone] : null;
+	return set.length + gone.length ? ['update', hids, ...set, ...gone] : null;
 }

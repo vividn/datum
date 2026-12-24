@@ -116,16 +116,16 @@
 	time's line on screen stays at the same share of the body's height, and
 	otherwise the row in the middle stays in the middle (`resized`).
 
-	Down its right edge, under the pane's maximize, a column of buttons
-	(da_1xef1n3k, vividn), each off struck through and none lit: the FILTER, whether the field pill (and its state
-	pill) narrows it, which with no pill opens the fields to pick one; the
-	TARGET, whether the selection moves it (an entry, an instant, a range);
-	and the time it lists by, «at» (`hybrid`, as ever), «modify time» or
-	«create time» (`-m`), whose stamp the time column shows. Each is the
-	pane's setting, said with `onchange`. With an entry selected, a `⋯`
-	under them opens its commands (da_q4pvbwkd): «retime to» the time
-	pill or now, «retime to…» the retime widget with no pill, delete, and view and edit/history, the entry modal
-	(EntrySheet.svelte, da_0ruluai2) on that tab; a reader's copy (#lib/readonly.ts) view alone. The column is what keeps the
+	Down its right edge, under the pane's maximize, a column of four buttons
+	(da_1xef1n3k, da_kxl8p21r, vividn), an off one struck through and none lit:
+	the FILTER, whether the field pill (and its state pill) narrows it, which
+	with no pill opens the fields to pick one; the TARGET, whether the
+	selection moves it (an entry, an instant, a range); the time it lists by,
+	«at» (`hybrid`), modify or create (`-m`), whose stamp the time column
+	shows, each tap the next; and NOW, yellow with an arrow toward now while
+	now is off the screen, inverted and disabled at it. The first three are the
+	pane's setting, said with `onchange`. With entries selected, their commands
+	(#lib/entryActs.ts) take the four's place. The column is what keeps the
 	maximize off the table, so the header is the body's top line.
 -->
 <script lang="ts">
@@ -135,9 +135,10 @@
 	import StateCell from './StateCell.svelte';
 	import EntrySheet from './EntrySheet.svelte';
 	import { entryActs } from './entryActs.js';
-	import { fieldPill, pills, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
+	import { fieldPill, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
 	import { fields } from './layout/engine.js';
 	import { knowReadOnly, readOnly } from './readonly.js';
+	import { act } from './act.js';
 	import { ICONS } from './layout/icons.js';
 	import { cursor, reach, timeArg, type Cursor } from './cursor.js';
 	import { now } from './clock.js';
@@ -389,15 +390,12 @@
 		return !scroller || (top !== null && Math.abs(scroller.scrollTop - top) <= 2);
 	}
 
-	/** Which way now's line is from the reader's view, '' while it is in it: the `now ↓` / `now ↑` button. */
+	/** Which way now's line is from the reader's view, '' while it is in it: the now button's arrow. */
 	let nowOff = $state<'' | '↑' | '↓'>('');
-	/** The header's height, which `now ↑` stands under. */
-	let headPx = $state(0);
 
 	function see(): void {
 		const trs = tbody?.rows;
 		if (!scroller || !trs?.length || !visible.length) return void (nowOff = '');
-		headPx = thead?.getBoundingClientRect().height ?? 0;
 		// Now is not among the rows held: every row held is after it and the
 		// older ones are not held, or every one is before it and the newer not.
 		if (nowAt < 0) return void (nowOff = at(visible[0]) > +$now ? '↑' : '↓');
@@ -1266,26 +1264,19 @@
 
 	/** Off is the same icon struck through, in the same quiet color: nothing lights up (vividn, 2026-12-14). */
 	const SLASH = 'M3 3l18 18';
-	/** The column's menu open: the fields to pick a pill from, the metrics, or none. */
-	let menu = $state<'' | 'fields' | 'metric' | 'entry'>('');
+	/** The fields to pick a pill from, open beside the column. */
+	let picking = $state(false);
 	let tools: HTMLDivElement | undefined = $state();
-	const metricLabel = $derived(TAIL_METRICS.find((m) => m.value === metric)?.label ?? 'at');
-	/** The button's word, down the narrow column where it is longer than «at». */
-	const metricWord = $derived(metric === 'modify' || metric === 'create' ? metric : 'at');
-	/** The entry modal (da_0ruluai2), on the first entry selected. */
-	let entryOpen = $state(false);
-	/** The entry it opened on, held so a selection cleared under it leaves it open. */
-	let entryHid = $state('');
+	/** The time listed by, and the one a tap lists by next (da_kxl8p21r). */
+	const metricAt = $derived(Math.max(0, TAIL_METRICS.findIndex((m) => m.value === metric)));
+	const nextMetric = $derived(TAIL_METRICS[(metricAt + 1) % TAIL_METRICS.length]);
 
-	/** The entry modal, on the first entry selected and that tab. */
-	let entryTab = $state<'view' | 'edit'>('view');
-	const opens = (tab: 'view' | 'edit') => ((entryHid = $selected[0]), (entryTab = tab), (entryOpen = true));
-	/** The selected entries' commands under the column's `⋯` (da_q4pvbwkd, #lib/entryActs.ts). */
-	const acts = $derived(entryActs($selected, $pills, $readOnly, opens));
-	$effect(() => {
-		if ($selected.length) knowReadOnly();
-		else if (menu === 'entry') menu = '';
-	});
+	/** The entry modal (da_0ruluai2), its entries held so a selection cleared under it leaves it open. */
+	let entryOpen = $state(false);
+	let entryHids = $state.raw<string[]>([]);
+	let entryTab = $state<'view' | 'update'>('view');
+	const acts = $derived(entryActs($selected, $readOnly, (tab) => ((entryHids = $selected), (entryTab = tab), (entryOpen = true))));
+	$effect(() => void ($selected.length && knowReadOnly()));
 
 	/** A cell cut short says its whole text on hover (da-kg026). */
 	function titled(e: Event): void {
@@ -1330,80 +1321,60 @@
      beside the table in the room the body's padding keeps for it. -->
 <div class="tools" bind:this={tools} style:--body="{height}px">
 	<div class="column">
-		<button
-			type="button"
-			class="tool"
-			aria-pressed={$fieldPill ? filter : undefined}
-			aria-label={$fieldPill ? 'filter by the field pill' : 'pick a field to filter by'}
-			title={$fieldPill ? (filter ? `only ${$fieldPill}: tap for every field` : `every field: tap for only ${$fieldPill}`) : 'pick a field'}
-			onclick={() => ($fieldPill ? onchange?.({ filter: !filter }) : (menu = menu === 'fields' ? '' : 'fields'))}
-			><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.filter} />{#if $fieldPill && !filter}<path d={SLASH} />{/if}</svg></button
-		>
-		<button
-			type="button"
-			class="tool"
-			aria-pressed={following}
-			aria-label="follow the selection"
-			title={following ? 'the selection moves the tail: tap to stop' : 'the selection leaves the tail: tap to follow it'}
-			onclick={() => onchange?.({ follow: !following })}
-			><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.target} />{#if !following}<path d={SLASH} />{/if}</svg></button
-		>
-		<button
-			type="button"
-			class="tool word"
-			class:down={metricWord !== 'at'}
-			aria-haspopup="menu"
-			aria-expanded={menu === 'metric'}
-			aria-label="time: {metricLabel}"
-			title="listed by {metricLabel}"
-			onclick={() => (menu = menu === 'metric' ? '' : 'metric')}>{metricWord}</button
-		>
-		<!-- Always there (da_eabc9xz9): disabled with nothing selected, filled with the accent once a selection is its. -->
-		<button
-			type="button"
-			class="tool more"
-			disabled={!$selected.length}
-			aria-haspopup="menu"
-			aria-expanded={menu === 'entry'}
-			aria-label={$selected.length ? "the selected entry's commands" : 'select an entry for its commands'}
-			title={$selected.length ? "the selected entry's commands" : 'select an entry for its commands'}
-			onclick={() => (menu = menu === 'entry' ? '' : 'entry')}>⋯</button
-		>
+		{#if $selected.length}
+			{#each acts as a (a.key)}
+				<button type="button" class="tool" use:act={a.key === 'delete' ? 'run' : 'open'} data-command={a.key} aria-label={a.key} title={a.key} onclick={a.run}
+					><svg viewBox="0 0 16 16" class="small" aria-hidden="true"><path d={a.icon} /></svg></button
+				>
+			{/each}
+		{:else}
+			<button
+				type="button"
+				class="tool"
+				aria-pressed={$fieldPill ? filter : undefined}
+				aria-label={$fieldPill ? 'filter by the field pill' : 'pick a field to filter by'}
+				title={$fieldPill ? (filter ? `only ${$fieldPill}: tap for every field` : `every field: tap for only ${$fieldPill}`) : 'pick a field'}
+				onclick={() => ($fieldPill ? onchange?.({ filter: !filter }) : (picking = !picking))}
+				><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.filter} />{#if $fieldPill && !filter}<path d={SLASH} />{/if}</svg></button
+			>
+			<button
+				type="button"
+				class="tool"
+				aria-pressed={following}
+				aria-label="follow the selection"
+				title={following ? 'the selection moves the tail: tap to stop' : 'the selection leaves the tail: tap to follow it'}
+				onclick={() => onchange?.({ follow: !following })}
+				><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.target} />{#if !following}<path d={SLASH} />{/if}</svg></button
+			>
+			<button
+				type="button"
+				class="tool"
+				aria-label="time: {TAIL_METRICS[metricAt].label}"
+				title="listed by {TAIL_METRICS[metricAt].label}: tap for {nextMetric.label}"
+				onclick={() => onchange?.({ metric: nextMetric.value })}
+				>{#if metricAt}<span>{metric[0]}</span><small>{metric}</small>{:else}at{/if}</button
+			>
+			<!-- Yellow is now, and the arrow points to it (vividn, 2026-12-24); at now it inverts, as the nowview's word does. -->
+			<button type="button" class="tool home" disabled={!nowOff} title={nowOff ? 'back to now' : 'at now'} onclick={jump}>now{nowOff && ` ${nowOff}`}</button>
+		{/if}
 	</div>
-	{#if menu === 'fields'}
+	{#if picking}
 		<div class="menu" role="menu" aria-label="pick a field">
 			{#each $fields.filter((f) => !f.ignored) as f (f.field)}
-				<button type="button" role="menuitem" style:color={f.color} onclick={() => ((menu = ''), setFieldPill(f.field, f.color), filter || onchange?.({ filter: true }))}
+				<button type="button" role="menuitem" style:color={f.color} onclick={() => ((picking = false), setFieldPill(f.field, f.color), filter || onchange?.({ filter: true }))}
 					>{f.field}</button
 				>
 			{:else}
 				<p class="quiet">no fields yet</p>
 			{/each}
 		</div>
-	{:else if menu === 'metric'}
-		<div class="menu" role="menu" aria-label="time">
-			{#each TAIL_METRICS as m (m.value)}
-				<button
-					type="button"
-					role="menuitemradio"
-					aria-checked={m.value === metric}
-					onclick={() => ((menu = ''), onchange?.({ metric: m.value }))}>{m.label}</button
-				>
-			{/each}
-		</div>
-	{:else if menu === 'entry'}
-		<div class="menu" role="menu" aria-label="the selected entry">
-			{#each acts as a (a.key)}
-				<button type="button" role="menuitem" data-command={a.key} onclick={() => ((menu = ''), a.run())}>{a.label}</button>
-			{/each}
-		</div>
 	{/if}
 </div>
-{#if entryOpen && entryHid}<EntrySheet hid={entryHid} bind:open={entryOpen} writes={$readOnly === false} start={entryTab} />{/if}
-<!-- A menu open closes on Escape, and on a press anywhere outside the column and it. -->
+{#if entryOpen && entryHids.length}<EntrySheet hids={entryHids} bind:open={entryOpen} writes={$readOnly === false} start={entryTab} />{/if}
+<!-- The menu closes on Escape, and on a press anywhere outside the column and it. -->
 <svelte:window
-	onkeydown={(e) => e.key === 'Escape' && (menu = '')}
-	onpointerdown={(e) => menu && !tools?.contains(e.target as Node) && (menu = '')}
+	onkeydown={(e) => e.key === 'Escape' && (picking = false)}
+	onpointerdown={(e) => picking && !tools?.contains(e.target as Node) && (picking = false)}
 />
 {#if shown < 0}
 	<p class="quiet">…</p>
@@ -1412,11 +1383,6 @@
 {:else if rows.length === 0}
 	<p class="quiet empty">{empty}</p>
 {:else}
-	{#if nowOff === '↑'}
-		<div class="crown">
-			<button type="button" class="home" title="back to now" style:top="{headPx}px" onclick={jump}>now ↑</button>
-		</div>
-	{/if}
 	<table class="selectable" class:held={widths !== null} style:width={widths ? `${widthsIn}px` : null} data-keeps-place>
 		<colgroup>
 			{#each cols as key (key)}
@@ -1474,13 +1440,6 @@
 		</tbody>
 	</table>
 	<div class="slack" style:height="{extra}px"></div>
-	<!-- Now off the screen (da-cizxo): the way to it, at that edge, as the
-	     nowview's own «now» button says it; a tap is the default view. -->
-	{#if nowOff === '↓'}
-		<div class="foot">
-			<button type="button" class="home" title="back to now" onclick={jump}>now ↓</button>
-		</div>
-	{/if}
 {/if}
 
 <style>
@@ -1704,13 +1663,13 @@
 		width: var(--tools);
 		/* The body's height under the maximize, the four sharing it (da_eabc9xz9). */
 		height: calc(var(--body) - var(--under-top, 0px));
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-rows: repeat(4, minmax(0, 1fr));
+		container: tools / size;
 		gap: 4px;
 	}
 
 	.tool {
-		flex: 1 1 0;
 		width: var(--tools);
 		/* No floor: four of one would outgrow a short body and scroll it past its rows (da_x3z7ji82). */
 		min-height: 0;
@@ -1719,6 +1678,7 @@
 		padding: 2px;
 		display: grid;
 		place-items: center;
+		align-content: center;
 		border: 1px solid var(--rule);
 		border-radius: 4px;
 		background: var(--ground);
@@ -1739,30 +1699,54 @@
 		stroke-linejoin: round;
 	}
 
+	.tool svg.small {
+		stroke-width: 1.4;
+	}
+
+	.tool small {
+		font-size: min(0.7rem, var(--tools) / 4);
+	}
+
+	/* In its own row, so the other three landing (`readOnly` known) put no delete under a finger on it. */
+	.tool[data-command='view'] {
+		grid-row: 3;
+	}
+
+	.tool:global([data-act='run']) {
+		border: 3px double var(--error);
+		color: var(--error);
+	}
+
 	/* An icon in a narrow column has no room for an opener's `›`. */
 	.tool:global([data-act='open'])::after {
 		content: none;
 	}
 
-	.tool:disabled {
-		opacity: 0.4;
+	/* Now off the screen: filled with the now yellow, as the nowview's «now»
+	   button (`.nowview-now`); at now, inverted. */
+	.tool.home {
+		border-color: #ffcc00;
+		background: #ffcc00;
+		color: #000000;
+		font-weight: 600;
+	}
+
+	.tool.home:disabled {
+		background: var(--ground);
+		color: #ffcc00;
 		cursor: default;
 	}
 
-	.tool.more {
-		align-content: center;
-		font-size: min(1.5rem, var(--tools) * 0.6);
-	}
+	/* A button with room for one line, or no width for a word: the letter alone, and `now ↓` on that line. */
+	@container tools (height < 9rem) or (width < 2rem) {
+		.tool small {
+			display: none;
+		}
 
-	.tool.more:not(:disabled) {
-		background: var(--accent);
-		border-color: var(--accent);
-		color: var(--page);
-	}
-
-	.tool.down {
-		writing-mode: vertical-rl;
-		padding: 4px 0;
+		.tool.home {
+			font-size: calc(var(--tools) / 4);
+			white-space: nowrap;
+		}
 	}
 
 	/* A choice: beside the column, over the table's right. */
@@ -1791,54 +1775,10 @@
 		cursor: pointer;
 	}
 
-	.menu button[aria-checked='true'] {
-		color: var(--accent);
-	}
-
 	/* Room a kept place needs past the end: under a page, what the
 	   reader's row needs to stay put. */
 	.slack {
 		width: 100%;
-	}
-
-	/* `now ↓` and `now ↑`: no height of their own, so the count is
-	   untouched; stuck to the foot of the scrolling body, or under the
-	   header at its top, at the right. */
-	.foot,
-	.crown {
-		position: sticky;
-		height: 0;
-		z-index: 1;
-	}
-
-	.foot {
-		bottom: 0;
-	}
-
-	.crown {
-		top: 0;
-	}
-
-	/* The nowview's «now» button (`.nowview-now`): filled with the now
-	   yellow, black words. */
-	.home {
-		position: absolute;
-		right: 0;
-		padding: 1px 6px;
-		border: none;
-		border-radius: 4px;
-		background: #ffcc00;
-		color: #000000;
-		font: inherit;
-		font-size: 0.7rem;
-		font-weight: 600;
-		line-height: 1.2;
-		white-space: nowrap;
-		cursor: pointer;
-	}
-
-	.foot .home {
-		bottom: 2px;
 	}
 
 	.quiet {

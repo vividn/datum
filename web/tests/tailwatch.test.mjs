@@ -137,7 +137,7 @@ const waitTopNot = (page, hid) =>
 	);
 
 /** The tail pane's `now ↓` button, which took `↓ new`'s place (da-cizxo). */
-const marker = (page) => page.locator('section.pane[data-title="tail"] button.home');
+const marker = (page) => page.locator('section.pane[data-title="tail"] button.home:enabled');
 
 /**
  * `count` entries of field `seed`, one a minute ending at 2026-09-10 05:00
@@ -683,7 +683,7 @@ describe('scrolling up', () => {
 			assert.ok(g.shown.includes(newest), `scrolling down stopped at ${g.hids.at(-1)}, short of ${newest}`);
 			assert.equal(g.hids.at(-1), newest, 'the newest row is not last');
 			assert.ok(g.hids.length <= 300, `held ${g.hids.length} rows, past the cap`);
-			await page.waitForFunction(() => !document.querySelector('section.pane[data-title="tail"] button.home'));
+			await page.waitForFunction(() => !document.querySelector('section.pane[data-title="tail"] button.home:enabled'));
 			const [after] = await app.entries(1);
 			assert.equal(after.hid, before.hid, 'a write landed: not the case this is about');
 		});
@@ -996,7 +996,7 @@ describe('a write', () => {
 						window.__markerAtScroll = 0;
 						document.querySelector('section.pane[data-title="tail"] .body:not(.behind .body)').addEventListener(
 							'scroll',
-							() => void (window.__markerAtScroll += document.querySelectorAll('section.pane[data-title="tail"] button.home').length),
+							() => void (window.__markerAtScroll += document.querySelectorAll('section.pane[data-title="tail"] button.home:enabled').length),
 							true
 						);
 					});

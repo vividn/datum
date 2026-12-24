@@ -1,7 +1,7 @@
 // The tail's column of buttons (da_1xef1n3k, vividn): the filter, whether the
 // field pill narrows the tail, which with no pill opens the fields to pick
 // one; the target, whether the selection moves it; and the time it lists
-// by, «at», «modify time» or «create time». Each is the pane's setting and
+// by, each tap the next of at, modify and create (da_kxl8p21r). Each is the pane's setting and
 // outlives a reload. And the column, under the maximize, lets the header be
 // the body's top line.
 
@@ -120,7 +120,7 @@ test('the filter: off with a pill lists every field, and outlives a reload; with
 
 		// No pill: the fields to pick from, which a press outside closes, and the one picked is the pill.
 		await button(page, 'pick a field').click();
-		await page.locator(`${PANE} tbody tr`).first().click();
+		await page.locator(`${PANE} thead`).click({ position: { x: 5, y: 5 } });
 		await until(() => page.locator(`${PANE} .menu`).count(), (n) => n === 0);
 		await button(page, 'pick a field').click();
 		await page.locator(`${PANE} .menu [role="menuitem"]`, { hasText: 'tea' }).click();
@@ -178,36 +178,38 @@ test('the target: off, a selected time leaves the tail where it was, and outlive
 	}, DESKTOP);
 });
 
-test('the time: «at», «modify time» and «create time» each list in their order, and outlive a reload', async () => {
+test('the time: a tap cycles at → modify → create → at, each listing in its order, and it outlives a reload', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
 		await seed(app);
 		const ends = (r) => [r.hids.at(-2), r.hids.at(-1)];
 		await until(() => rows(page), (r) => r.inflight === 0 && ends(r).join() === [seedHid(COUNT - 2), seedHid(COUNT - 1)].join(), 30000);
 
-		const pick = async (label) => {
-			await button(page, 'time').click();
-			await page.locator(`${PANE} .menu`).getByRole('menuitemradio', { name: label, exact: true }).click();
-		};
-		// Seed 1 was made last: newest by create time; seed 0 changed after it: newest by modify time.
-		await pick('create time');
-		await until(() => rows(page), (r) => r.inflight === 0 && ends(r).join() === [seedHid(COUNT - 1), seedHid(1)].join());
-		assert.equal(await button(page, 'time').getAttribute('aria-label'), 'time: create time');
-
-		await pick('modify time');
+		const time = button(page, 'time');
+		const says = async (words) => assert.equal((await time.innerText()).replace(/\s+/g, ' ').trim(), words);
+		await says('at');
+		// Seed 0 was changed last: newest by modify time; seed 1 made last: newest by create time.
+		await time.click();
 		await until(() => rows(page), (r) => r.inflight === 0 && ends(r).join() === [seedHid(1), seedHid(0)].join());
+		await says('m modify');
+		assert.equal(await page.locator(`${PANE} .menu`).count(), 0, 'it opened a menu');
 		await app.reload();
 		await until(() => rows(page), (r) => r.inflight === 0 && ends(r).join() === [seedHid(1), seedHid(0)].join(), 30000);
-		assert.equal(await button(page, 'time').innerText(), 'modify');
+		await says('m modify');
 
-		await pick('at');
+		await time.click();
+		await until(() => rows(page), (r) => r.inflight === 0 && ends(r).join() === [seedHid(COUNT - 1), seedHid(1)].join());
+		await says('c create');
+
+		await time.click();
 		await until(() => rows(page), (r) => r.inflight === 0 && ends(r).join() === [seedHid(COUNT - 2), seedHid(COUNT - 1)].join());
+		await says('at');
 	}, DESKTOP);
 });
 
-// da_eabc9xz9 (vividn): the four fill the tail's height and are wide enough to tap; `⋯` is always
-// there, disabled until a selection, then filled with the accent.
-test('390x844: the buttons fill the body, 44px wide, over no cell; the ⋯ disabled, then filled', async () => {
+// da_eabc9xz9 (vividn): the four fill the tail's height and are wide enough to tap, and so do a
+// selection's four (da_kxl8p21r).
+test('390x844: the buttons fill the body, 44px wide, over no cell, with an entry selected too', async () => {
 	await withApp(
 		async (app) => {
 			const { page } = app;
@@ -231,25 +233,15 @@ test('390x844: the buttons fill the body, 44px wide, over no cell; the ⋯ disab
 						cellsRight: Math.max(...cells.map((c) => c.right))
 					};
 				}, PANE);
-			const b = await until(box, (b) => b !== null, 30000);
-			assert.ok(Math.abs(b.first - b.top) <= 3 && Math.abs(b.last - b.bottom) <= 3, `the buttons do not span the body: ${JSON.stringify(b)}`);
-			assert.ok(b.widths.every((w) => w >= 44), `a button is narrower than 44px: ${JSON.stringify(b)}`);
-			assert.ok(b.cellsRight <= b.left + 0.5, `the column lies over a cell: ${JSON.stringify(b)}`);
-
-			const dots = page.locator(`${PANE} .tools button.more`);
-			assert.ok(await dots.isDisabled(), 'the ⋯ is enabled with nothing selected');
-			assert.equal(await dots.getAttribute('title'), 'select an entry for its commands');
+			const fills = (b) => {
+				assert.ok(Math.abs(b.first - b.top) <= 3 && Math.abs(b.last - b.bottom) <= 3, `the buttons do not span the body: ${JSON.stringify(b)}`);
+				assert.ok(b.widths.every((w) => w >= 44), `a button is narrower than 44px: ${JSON.stringify(b)}`);
+				assert.ok(b.cellsRight <= b.left + 0.5, `the column lies over a cell: ${JSON.stringify(b)}`);
+			};
+			fills(await until(box, (b) => b !== null, 30000));
 			await page.locator(`${PANE} tbody tr[data-hid]`).first().click();
-			await until(() => dots.isEnabled(), (e) => e);
-			const [bg, accent] = await dots.evaluate((el) => {
-				const probe = document.createElement('i');
-				probe.style.color = 'var(--accent)';
-				el.append(probe);
-				const accent = getComputedStyle(probe).color;
-				probe.remove();
-				return [getComputedStyle(el).backgroundColor, accent];
-			});
-			assert.equal(bg, accent, 'the ⋯ is not filled with the accent once an entry is selected');
+			await page.locator(`${PANE} .tools [data-command="update"]`).waitFor();
+			fills(await box());
 		},
 		{ viewport: { width: 390, height: 844 }, home: ON_COLLECT }
 	);

@@ -86,7 +86,7 @@ const tail = (page) =>
 			marks: trs.filter((tr) => tr.matches('.now, .now-under')).length,
 			head: pane.querySelector('thead').getBoundingClientRect().bottom,
 			bottom: box.top + body.clientTop + body.clientHeight,
-			button: pane.querySelector('button.home')?.textContent ?? null
+			button: pane.querySelector('button.home:enabled')?.textContent ?? null
 		};
 	});
 
@@ -151,6 +151,24 @@ describe('the tail pane at now', () => {
 			await until(() => tail(page), (t) => t.button === 'now ↓');
 			await page.locator('section.pane[data-title="tail"] button.home').click();
 			await atHome(page, 60, 5);
+		});
+	});
+
+	test('the now button: inverted, «now» alone and disabled at now; filled yellow with its arrow off it; and no other', async () => {
+		await APP.solo(async (app) => {
+			const { page } = app;
+			await seed(app, 60, 0);
+			await atHome(page, 0, 0);
+			const pane = page.locator('section.pane[data-title="tail"]');
+			const look = () =>
+				pane.locator('button.home').evaluate((b) => {
+					const { backgroundColor, color } = getComputedStyle(b);
+					return { text: b.textContent, disabled: b.disabled, yellow: [backgroundColor, color].map((c) => c === 'rgb(255, 204, 0)') };
+				});
+			assert.deepEqual(await look(), { text: 'now', disabled: true, yellow: [false, true] });
+			await scrollBody(page, 0);
+			assert.deepEqual(await until(look, (l) => !l.disabled), { text: 'now ↓', disabled: false, yellow: [true, false] });
+			assert.equal(await pane.getByRole('button', { name: /now/ }).count(), 1, 'a second now button');
 		});
 	});
 

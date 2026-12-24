@@ -515,7 +515,7 @@ The axis counting back from now has a diamond: tap or hold it for the times it c
 
 ## Scrolling
 
-Scroll up for older entries, which load as you go, back to the start of the log; scroll down for newer. **now ↑** or **now ↓**, when the newest entries are out of view, goes back to them.
+Scroll up for older entries, which load as you go, back to the start of the log; scroll down for newer. **now ↑** or **now ↓**, the bottom button at its right edge, yellow while now is out of view, goes back to it.
 
 It follows what is chosen elsewhere: a field shows that field alone, an entry selected is scrolled to, a time is scrolled to with a dotted line at it, and a stretch of time shows only the rows inside it.
 
@@ -525,7 +525,9 @@ It follows what is chosen elsewhere: a field shows that field alone, an entry se
 
 ## Its buttons
 
-Down its right edge: the **filter**, lit while a field pill narrows the tail, which a tap turns off and on, and with no pill opens the fields to pick one; the **target**, lit while the selection moves it; and the time it lists by, **at**, **modify time** or **create time**, a tap to choose.`,
+Down its right edge, with no entry selected: the **filter**, lit while a field pill narrows the tail, which a tap turns off and on, and with no pill opens the fields to pick one; the **target**, lit while the selection moves it; the time it lists by, **at**, **modify** or **create**, each tap the next; and **now**.
+
+With one or more entries selected: **delete**, **retime**, **view**, which has their history too, and **update**, each for all of them.`,
 		props: (settings) => ({ spec: TAIL, scale: tailScale(settings), tail: tailTools(settings) }),
 		onChange: (settings, moved) => ({ ...settings, ...(moved as Record<string, unknown>) }),
 		tour: [
