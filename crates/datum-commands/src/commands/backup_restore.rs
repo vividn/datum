@@ -2588,7 +2588,7 @@ mod tests {
             slug_or_hid: Some(&notes.hid.0),
             ..Default::default()
         };
-        db.update_times(&[filter], jiff::SignedDuration::from_hours(1))
+        db.update_times(&filter, jiff::SignedDuration::from_hours(1))
             .unwrap();
         let merge = |dry_run| RestoreArgs {
             merge: true,

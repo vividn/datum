@@ -1320,6 +1320,7 @@ mod tests {
             comment: Vec::new(),
             comment_remainder: false,
             dry_run: false,
+            all_or_nothing: false,
             output: Default::default(),
         }
     }
@@ -2128,6 +2129,7 @@ mod tests {
                 DeleteArgs {
                     id_or_slug: Some(id.to_string()),
                     dry_run: false,
+                    all_or_nothing: false,
                     comment: None,
                     output: Default::default(),
                     ..Default::default()
@@ -2200,6 +2202,7 @@ mod tests {
             DeleteArgs {
                 id_or_slug: None,
                 dry_run: false,
+                all_or_nothing: false,
                 comment: None,
                 output: Default::default(),
                 ..Default::default()

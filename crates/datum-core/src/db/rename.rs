@@ -208,9 +208,8 @@ impl Db {
             !dry_run,
             |view: &super::View| {
                 let (edits, plan, renamed) = compute(view)?;
-                Ok::<_, DatumError>((edits, (plan, renamed)))
+                Ok((edits, (plan, renamed)))
             },
-            DEFAULT_ID_DELIMITER,
             kind,
             |tx, (plan, _)| {
                 for hid in &plan.delete {

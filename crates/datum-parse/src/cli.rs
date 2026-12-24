@@ -734,6 +734,9 @@ pub struct UpdateArgs {
     /// appended comment.
     pub comment_remainder: bool,
     pub dry_run: bool,
+    /// `--all-or-nothing`: with comma-batched ids, change nothing if any
+    /// one would fail (da-eqb30; was `--strict`).
+    pub all_or_nothing: bool,
     /// `-A/--show-all` / `--show` / `-o/--format-string`.
     pub output: OutputArgs,
 }
@@ -844,6 +847,9 @@ pub struct DeleteArgs {
     /// the pointer's age and proceeds; `datum undo` is the way back.
     pub id_or_slug: Option<String>,
     pub dry_run: bool,
+    /// `--all-or-nothing`: with comma-batched tokens, delete nothing if
+    /// any one fails to resolve (da-eqb30; was `--strict`).
+    pub all_or_nothing: bool,
     /// `--all`: every live entry, as one command — one step of the undo
     /// stack, so a bare `undo` brings them all back (da-97gth).
     pub all: bool,

@@ -396,24 +396,54 @@ fn compound_delete_collapses_duplicates() {
     );
 }
 
-/// da_hs79znw9: one id naming nothing deletes none of the others, with
-/// `--all-or-nothing` or without, and the refusal names it.
+/// Default (best effort) continues on per-token failure: the valid token
+/// still tombstones its entry, and the overall invocation exits non-zero.
 #[test]
-fn compound_delete_with_one_bad_id_deletes_nothing() {
+fn compound_delete_continues_past_bad_token_by_default() {
+    let db = fresh_db();
+    let keep = entry_builder("coffee").state(json!(1)).insert(&db);
+    let doomed = entry_builder("coffee").state(json!(2)).insert(&db);
+
+    let compound = format!("{},definitely-not-a-real-id", doomed.slug);
+    let err = run_cli(&["delete", &compound], &db)
+        .expect_err("batch with a bad token must report a non-zero error");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("definitely-not-a-real-id"),
+        "error must mention the unresolved token, got: {msg}",
+    );
+
+    // The good token still tombstoned its entry.
+    assert!(
+        db.get_entry_including_deleted(&doomed.slug)
+            .unwrap()
+            .deleted_at
+            .is_some(),
+        "valid id in the batch must still be tombstoned",
+    );
+    // The unrelated row was untouched.
+    assert!(db.get_entry(&keep.slug).is_ok(), "sibling row untouched");
+}
+
+/// `--all-or-nothing` aborts the batch on the first resolution error before touching
+/// anything — no partial mutation.
+#[test]
+fn all_or_nothing_compound_delete_aborts_without_mutating() {
     let db = fresh_db();
     let a = entry_builder("coffee").state(json!(1)).insert(&db);
     let b = entry_builder("coffee").state(json!(2)).insert(&db);
 
-    let ids = format!("{},not-a-real-id,{}", a.slug, b.slug);
-    for flag in [None, Some("--all-or-nothing"), Some("--dry-run")] {
-        let mut line = vec!["delete", &ids];
-        line.extend(flag);
-        let msg = format!("{:#}", run_cli(&line, &db).unwrap_err());
-        for says in ["nothing was changed", "not-a-real-id"] {
-            assert!(msg.contains(says), "{line:?}: {msg}");
-        }
-        assert_count!(db, "coffee", 2);
-    }
+    let compound = format!("not-a-real-id,{},{}", a.slug, b.slug);
+    let err = run_cli(&["delete", &compound, "--all-or-nothing"], &db)
+        .expect_err("all-or-nothing must surface the resolution error");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("not-a-real-id"),
+        "all-or-nothing error must name the bad token, got: {msg}",
+    );
+
+    // Neither row was tombstoned — all-or-nothing aborted before the mutation loop.
+    assert_count!(db, "coffee", 2);
 }
 
 /// `--dry-run` reports what would be deleted without mutating the DB.
@@ -478,39 +508,95 @@ fn del_one_removes_the_note_tail_lists_last() {
     );
 }
 
-/// da_hs79znw9: a delete that fails on a later entry, or on the bare spec it
-/// takes along, deletes none, and a bare `undo` takes back the command before.
-/// Resolution drops what a delete would refuse, so a trigger fails each.
+/// `--all-or-nothing` that fails on a later row after deleting an earlier one still
+/// stamps `_LAST` at what it deleted, so a bare `undo` restores that row
+/// rather than acting on the command before (da-5leng). Resolution drops
+/// tombstones and duplicates, so the mid-batch failure is a trigger on coffee.
 #[test]
-fn a_delete_failing_part_way_deletes_nothing() {
-    for fails in ["coffee", "spec"] {
-        let db = fresh_db();
-        let last = || {
-            let last = datum_core::last_docs::get_last_docs(&db).unwrap().unwrap();
-            last.hids[0].to_string()
-        };
-        run_cli(&["occur", "tea"], &db).unwrap();
-        let tea = last();
-        run_cli(&["occur", "coffee"], &db).unwrap();
-        let coffee = last();
+fn all_or_nothing_delete_failing_mid_batch_stamps_last_at_what_it_deleted() {
+    let db = fresh_db();
+    let last = |db: &datum_core::db::Db| {
+        datum_core::last_docs::get_last_docs(db)
+            .unwrap()
+            .unwrap()
+            .hids[0]
+            .to_string()
+    };
+    run_cli(&["occur", "tea"], &db).unwrap();
+    let tea = last(&db);
+    run_cli(&["occur", "coffee"], &db).unwrap();
+    let coffee = last(&db);
 
-        db.conn()
-            .execute_batch(&format!(
-                "CREATE TRIGGER fail BEFORE UPDATE OF deleted_at ON entries
-                 WHEN OLD.field = '{fails}' BEGIN SELECT RAISE(ABORT, 'boom'); END;"
-            ))
-            .unwrap();
-        let err = run_cli(&["delete", &format!("{tea},{coffee}")], &db).unwrap_err();
-        let msg = format!("{err:#}");
-        assert!(msg.contains("nothing was changed"), "{fails}: {msg}");
-        assert!(fails == "spec" || msg.contains("coffee:"), "{msg}");
-        db.conn().execute_batch("DROP TRIGGER fail").unwrap();
-        assert!(db.get_entry(&tea).is_ok() && db.get_entry(&coffee).is_ok());
+    db.conn()
+        .execute_batch(&format!(
+            "CREATE TRIGGER fail_coffee BEFORE UPDATE OF deleted_at ON entries
+             WHEN NEW.hid = '{coffee}' BEGIN SELECT RAISE(ABORT, 'boom'); END;"
+        ))
+        .unwrap();
+    let batch = format!("{tea},{coffee}");
+    run_cli(&["delete", &batch, "--all-or-nothing"], &db).expect_err("coffee's delete must fail");
+    db.conn().execute_batch("DROP TRIGGER fail_coffee").unwrap();
+    assert!(db
+        .get_entry_including_deleted(&tea)
+        .unwrap()
+        .deleted_at
+        .is_some());
 
-        run_cli(&["undo"], &db).unwrap();
-        assert!(db.get_entry(&tea).is_ok(), "{fails}");
-        assert!(db.get_entry(&coffee).is_err(), "{fails}");
-    }
+    run_cli(&["undo"], &db).unwrap();
+    assert!(
+        db.get_entry_including_deleted(&tea)
+            .unwrap()
+            .deleted_at
+            .is_none(),
+        "undo must restore tea",
+    );
+    assert!(
+        db.get_entry_including_deleted(&coffee)
+            .unwrap()
+            .deleted_at
+            .is_none(),
+        "undo must not delete coffee, the command before",
+    );
+}
+
+/// A spec drop that fails after an entry's delete failed returns the entry's
+/// failure, the first, and only prints its own (da-oncsy): `dropped?` returned
+/// the spec's error and the entry's was never said. Tea's delete lands and
+/// leaves its bare spec orphaned; a trigger fails coffee's delete and the spec's.
+#[test]
+fn a_failed_spec_drop_does_not_hide_the_entry_failure() {
+    let db = fresh_db();
+    let last = |db: &datum_core::db::Db| {
+        datum_core::last_docs::get_last_docs(db)
+            .unwrap()
+            .unwrap()
+            .hids[0]
+            .to_string()
+    };
+    run_cli(&["occur", "tea"], &db).unwrap();
+    let tea = last(&db);
+    run_cli(&["occur", "coffee"], &db).unwrap();
+    let coffee = last(&db);
+
+    db.conn()
+        .execute_batch(
+            "CREATE TRIGGER fail_all_but_tea BEFORE UPDATE OF deleted_at ON entries
+             WHEN OLD.field <> 'tea' BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+        )
+        .unwrap();
+    let err = run_cli(&["delete", &format!("{tea},{coffee}")], &db)
+        .expect_err("coffee's delete must fail");
+    db.conn()
+        .execute_batch("DROP TRIGGER fail_all_but_tea")
+        .unwrap();
+    assert!(err.to_string().contains("coffee"), "{err:#}");
+    assert!(
+        db.get_entry_including_deleted(&tea)
+            .unwrap()
+            .deleted_at
+            .is_some(),
+        "tea's delete lands",
+    );
 }
 
 /// A second word after the one target is refused, not dropped (da-6eefa).

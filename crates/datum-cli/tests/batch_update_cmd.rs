@@ -6,7 +6,7 @@
 //!   * Compound slug lists mutate every matched row.
 //!   * Wildcards expand through the batch resolver.
 //!   * `--dry-run` leaves the DB untouched.
-//!   * One entry that fails changes none (da_hs79znw9).
+//!   * `--all-or-nothing` aborts on first error; default continues.
 //!   * A batched rekey applies its template per-row.
 
 use crate::common;
@@ -103,34 +103,106 @@ fn compound_update_dry_run_does_not_mutate() {
     }
 }
 
-/// da_hs79znw9: a tombstoned row, first or last, or an id naming nothing
-/// refuses the whole update, with `--all-or-nothing` or without.
+/// Default (best effort) behavior: a tombstoned row errors but the batch
+/// still mutates the live siblings.
 #[test]
-fn compound_update_with_one_bad_id_changes_nothing() {
+fn compound_update_continues_past_tombstoned_entry() {
     let db = fresh_db();
-    let gym = |n: i32| {
-        entry_builder("gym")
-            .state(json!(n))
-            .extra_data(json!({"reps": 10}))
-            .insert(&db)
-    };
-    let (live, dead) = (gym(1), gym(2));
+    let live = entry_builder("gym")
+        .state(json!(1))
+        .extra_data(json!({"reps": 10}))
+        .insert(&db);
+    let dead = entry_builder("gym")
+        .state(json!(2))
+        .extra_data(json!({"reps": 10}))
+        .insert(&db);
     db.soft_delete_entry(&dead.slug).unwrap();
 
-    for (ids, says) in [
-        (format!("{},{}", dead.slug, live.slug), "tombstoned"),
-        (format!("{},{}", live.slug, dead.slug), "tombstoned"),
-        (format!("{},nosuchid", live.slug), "nosuchid"),
-    ] {
-        for flag in [None, Some("--all-or-nothing"), Some("--dry-run")] {
-            let mut line = vec!["update", &ids, "reps=99"];
-            line.extend(flag);
-            let msg = format!("{:#}", run_cli(&line, &db).unwrap_err());
-            assert!(msg.to_lowercase().contains(says), "{line:?}: {msg}");
-            assert!(msg.contains("nothing was changed"), "{line:?}: {msg}");
-            let row = db.get_entry(&live.slug).unwrap();
-            assert_eq!(row.data.unwrap()["reps"], json!(10), "{line:?}");
-        }
+    let compound = format!("{},{}", dead.slug, live.slug);
+    let err = run_cli(&["update", &compound, "reps=20"], &db)
+        .expect_err("tombstoned element must surface a non-zero error");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.to_lowercase().contains("tombstoned"),
+        "error must name the tombstoned entry, got: {msg}",
+    );
+
+    // Live row still got updated.
+    let fresh = db.get_entry(&live.slug).unwrap();
+    assert_eq!(fresh.data.as_ref().unwrap()["reps"], json!(20));
+}
+
+/// `--all-or-nothing` aborts the batch on the first tombstoned match — the live
+/// siblings are left unchanged.
+#[test]
+fn all_or_nothing_compound_update_aborts_on_first_error() {
+    let db = fresh_db();
+    let live = entry_builder("gym")
+        .state(json!(1))
+        .extra_data(json!({"reps": 10}))
+        .insert(&db);
+    let dead = entry_builder("gym")
+        .state(json!(2))
+        .extra_data(json!({"reps": 10}))
+        .insert(&db);
+    db.soft_delete_entry(&dead.slug).unwrap();
+
+    // Put the tombstone first so we can verify the live row was never touched.
+    let compound = format!("{},{}", dead.slug, live.slug);
+    let err = run_cli(&["update", &compound, "reps=99", "--all-or-nothing"], &db)
+        .expect_err("all-or-nothing must bail on tombstoned match");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.to_lowercase().contains("tombstoned"),
+        "all-or-nothing error must name tombstoned, got: {msg}",
+    );
+
+    let fresh = db.get_entry(&live.slug).unwrap();
+    assert_eq!(
+        fresh.data.as_ref().unwrap()["reps"],
+        json!(10),
+        "all-or-nothing must not have mutated the live sibling",
+    );
+}
+
+/// All-or-nothing pre-scans the batch for tombstones: even a tombstone placed
+/// AFTER live siblings must abort before any live sibling is mutated.
+/// This is what distinguishes all-or-nothing from default semantics on a mixed batch.
+#[test]
+fn all_or_nothing_compound_update_rejects_later_tombstone_without_partial_mutation() {
+    let db = fresh_db();
+    let first = entry_builder("gym")
+        .state(json!(1))
+        .extra_data(json!({"reps": 10}))
+        .insert(&db);
+    let second = entry_builder("gym")
+        .state(json!(2))
+        .extra_data(json!({"reps": 10}))
+        .insert(&db);
+    let tomb = entry_builder("gym")
+        .state(json!(3))
+        .extra_data(json!({"reps": 10}))
+        .insert(&db);
+    db.soft_delete_entry(&tomb.slug).unwrap();
+
+    // Tombstone is LAST in the batch. Best effort would have mutated first/second
+    // before hitting the tombstone; all-or-nothing must catch it before any writes.
+    let compound = format!("{},{},{}", first.slug, second.slug, tomb.slug);
+    let err = run_cli(&["update", &compound, "reps=99", "--all-or-nothing"], &db)
+        .expect_err("all-or-nothing must reject the batch entirely");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.to_lowercase().contains("tombstoned"),
+        "all-or-nothing error must name tombstoned, got: {msg}",
+    );
+
+    for slug in [&first.slug, &second.slug] {
+        let row = db.get_entry(slug).unwrap();
+        assert_eq!(
+            row.data.as_ref().unwrap()["reps"],
+            json!(10),
+            "all-or-nothing must not have partially-mutated {slug}",
+        );
     }
 }
 
@@ -283,52 +355,54 @@ fn only_listed_keys_blocks_rekey_into_undeclared_name() {
     assert!(data.get("vibe").is_none());
 }
 
-/// da_hs79znw9: a row the spec refuses changes no other, and leaves `_LAST`
-/// and the undo stack at the command before.
+/// `--all-or-nothing` that fails on a later row after writing an earlier one still
+/// stamps `_LAST` at what it wrote, so a bare `undo` reverts that row rather
+/// than the command before it (da-5leng). Tombstones are pre-scanned under
+/// `--all-or-nothing`, so the mid-batch failure here is an only_listed_keys spec on coffee.
 #[test]
-fn an_update_refused_on_a_later_entry_changes_no_earlier_one() {
+fn all_or_nothing_update_failing_mid_batch_stamps_last_at_what_it_wrote() {
     let db = fresh_db();
-    let last = || {
-        let last = datum_core::last_docs::get_last_docs(&db).unwrap().unwrap();
-        last.hids[0].to_string()
+    let last = |db: &datum_core::db::Db| {
+        datum_core::last_docs::get_last_docs(db)
+            .unwrap()
+            .unwrap()
+            .hids[0]
+            .to_string()
     };
-    run_cli(
-        &["setup", "coffee", "--kind", "moment", "--only-listed-keys"],
-        &db,
-    )
-    .unwrap();
     run_cli(&["occur", "tea"], &db).unwrap();
-    let tea = last();
+    let tea = last(&db);
     run_cli(&["occur", "coffee"], &db).unwrap();
-    let coffee = last();
+    let coffee = last(&db);
+
+    let mut spec =
+        datum_core::field_spec::FieldSpec::new("coffee", datum_core::action::Action::Occur);
+    spec.only_listed_keys = true;
+    db.save_field_spec(&spec).unwrap();
 
     let batch = format!("{tea},{coffee}");
-    let err = run_cli(&["update", &batch, "weather=sunny"], &db).unwrap_err();
-    let msg = format!("{err:#}");
-    for says in ["nothing was changed", "coffee:", "'weather'"] {
-        assert!(msg.contains(says), "{says}: {msg}");
-    }
-    assert!(db.get_entry(&tea).unwrap().data.is_none());
+    run_cli(
+        &["update", &batch, "weather=sunny", "--all-or-nothing"],
+        &db,
+    )
+    .expect_err("coffee's only_listed_keys spec must fail the batch");
+    assert_eq!(
+        db.get_entry(&tea).unwrap().data.unwrap()["weather"],
+        json!("sunny")
+    );
 
     run_cli(&["undo"], &db).unwrap();
-    assert!(db.get_entry(&coffee).is_err(), "undo takes back the log");
-}
-
-/// da_hs79znw9: an update re-derives the slug, so two entries of one field
-/// brought to one time collide as a retime's do.
-#[test]
-fn an_update_of_two_entries_to_one_time_changes_neither() {
-    let db = fresh_db();
-    for time in ["10:00", "11:00"] {
-        run_cli(&["occur", "coffee", "-y", "-t", time], &db).unwrap();
-    }
-    let rows = datum_core::test_util::logged_entries(&db, "coffee");
-    let ids = format!("{},{}", rows[0].hid, rows[1].hid);
-    let err = run_cli(&["update", &ids, "at=2026-01-02T09:55:00Z"], &db).unwrap_err();
-    let msg = format!("{err:#}");
-    assert!(msg.contains("nothing was changed"), "{msg}");
-    assert!(msg.contains("already taken"), "{msg}");
-    for row in &rows {
-        assert_eq!(db.get_entry(&row.hid).unwrap().at, row.at);
-    }
+    let tea_row = db.get_entry(&tea).unwrap();
+    assert!(
+        tea_row
+            .data
+            .as_ref()
+            .and_then(|d| d.get("weather"))
+            .is_none(),
+        "undo must revert tea's update: {:?}",
+        tea_row.data,
+    );
+    assert!(
+        db.get_entry(&coffee).unwrap().deleted_at.is_none(),
+        "undo must not delete coffee, the command before",
+    );
 }

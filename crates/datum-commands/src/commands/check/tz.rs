@@ -252,7 +252,7 @@ pub(super) fn fix_declared(db: &Db, entries: &[Entry]) -> Result<FixReport> {
                 slug_or_hid: Some(&hid),
                 ..Default::default()
             };
-            let moved = db.set_start_time(&[filter], true, |own| {
+            let moved = db.set_start_time(&filter, true, |own| {
                 Ok(DatumTime::from_utc_and_tz(own.utc(), zone)?
                     .with_uncertainty(own.uncertainty.clone()))
             })?;
