@@ -162,8 +162,8 @@ describe('a first visit', () => {
 			assert.equal(await page.locator(PREVIEW).count(), 0);
 			await row(page, listed[0].field).click();
 			await drawn(page, listed[0].field).waitFor();
-			// The chores kit is offered beside the chores.
-			assert.equal(await page.locator(`${SETUP} section[data-theme="home & chores"] button.install`).count(), 1);
+			// The chores kit is not offered while it is unfinished (da_oh0tt3va).
+			assert.doesNotMatch(await page.locator(`${SETUP} section[data-theme="home & chores"]`).innerText(), /\bkit\b/i);
 			assert.deepEqual(app.errors, []);
 		}, { ...DESKTOP, home: null, desk: null });
 	});
@@ -246,30 +246,6 @@ describe('a first visit', () => {
 			assert.deepEqual(app.errors, []);
 		}, { ...DESKTOP, home: null, desk: null });
 	});
-});
-
-test('the chores kit button shows what the kit brings; cancel installs nothing, install installs it and opens its chores tab', async () => {
-	await withApp(async (app) => {
-		const { page } = app;
-		const kits = async () => (await app.run(['kit', 'list'])).stdout;
-		await toSetup(page);
-		const install = page.locator(`${SETUP} button.install`);
-		const dialog = page.locator('dialog.confirm');
-		await install.click();
-		await dialog.waitFor();
-		assert.match(await dialog.innerText(), /chores/, 'the dry run is not shown');
-		await dialog.getByRole('button', { name: 'cancel', exact: true }).click();
-		await dialog.waitFor({ state: 'detached' });
-		await app.idle();
-		assert.doesNotMatch(await kits(), /chores/);
-
-		await install.click();
-		await dialog.getByRole('button', { name: 'install', exact: true }).click();
-		await dialog.waitFor({ state: 'detached' });
-		await until(kits, (listed) => /^chores\s/m.test(listed));
-		await until(() => front(page), (name) => name === 'chores');
-		assert.deepEqual(app.errors, []);
-	}, { ...DESKTOP, home: null, desk: null });
 });
 
 /** A line the bar logs each example with, once it is saved, the data that line stores, and the state where it stores one. */

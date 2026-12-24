@@ -24,11 +24,6 @@
 	record the keys a row of it holds. Start tracking sets it up as shown, its place included, and opens its
 	page here (vividn, 2026-12-22: «stay in the fields widget and just go to that fields page»), the tour of a
 	person's first field waiting for collect. A field that exists says so, and its button opens its page.
-
-	Home & chores ends with the chores kit, for chores on a schedule: its
-	button shows what the kit brings and installs it on a yes, as `kit
-	install` at the prompt does, then opens the kit's chores tab, which the
-	button opens from then on.
 -->
 <script module lang="ts">
 	import { premadeArgv } from '#lib/calls.ts';
@@ -50,7 +45,6 @@
 
 <script lang="ts">
 	import { act } from '#lib/act.ts';
-	import { confirm } from '#lib/confirm.ts';
 	import { untrack } from 'svelte';
 	import { fieldCalled, fieldNameHint } from '#lib/fieldName.ts';
 	import { openField, openMade, previewed } from '#lib/fieldWidget.ts';
@@ -60,8 +54,6 @@
 	import { bandArgv } from '#lib/calls.ts';
 	import { chosen, specArgv, VERBS, type Example, type Verb } from '#lib/track.ts';
 	import { fields, press } from './engine.js';
-	import { open, taken as named } from './shell.js';
-	import { refreshKits } from './store.js';
 
 	let premade = $state<Premade | null>(null);
 	let failed = $state(false);
@@ -136,26 +128,6 @@
 		await openMade(e.field);
 		if (first) owe(e.field);
 	}
-
-	/** The chores kit, installed once its dry run is seen and agreed to, then its tab; installed, its tab. */
-	let chored = $state(false);
-	void refreshKits()
-		.then(() => named('chores'))
-		.then((t) => (chored = t));
-	async function chores(): Promise<void> {
-		if (chored) return void open('chores');
-		const toml = (await import('../../../../kits/chores.toml?raw')).default;
-		const argv = ['kit', 'install', '-'];
-		const seen = await run([...argv, '--dry-run'], toml);
-		if (seen.code !== 0) return void press([...argv, '--dry-run'], undefined, toml);
-		const text = `${seen.stdout.trim()}\n\nA kit can add SQL views and commands to your database; install only kits you trust.`;
-		if (!(await confirm(text, 'install'))) return;
-		if ((await press([...argv, '--yes'], undefined, toml)).code !== 0) return;
-		chored = true;
-		// The kit's layouts are cached: read again, so its chores tab is one to open.
-		await refreshKits();
-		await open('chores');
-	}
 </script>
 
 <div class="home">
@@ -180,15 +152,6 @@
 						>
 					{/each}
 				</div>
-				{#if theme === 'home & chores'}
-					<p class="kit">
-						Chores on a schedule, each due again some days after it is done: the chores kit adds
-						<code>newchore</code> and <code>chorelist</code>.
-						<button type="button" class="install" use:act={'open'} onclick={chores}
-							>{chored ? 'Open the chores tab' : 'Install the chores kit'}</button
-						>
-					</p>
-				{/if}
 			</section>
 		{/each}
 	</div>
@@ -294,7 +257,6 @@
 	}
 
 	.quiet,
-	.kit,
 	.kind {
 		margin: 0;
 		color: var(--quiet);
@@ -354,7 +316,6 @@
 		text-align: center;
 	}
 
-	.install,
 	.chip,
 	.yours,
 	.setup,
@@ -368,11 +329,6 @@
 		color: var(--ink);
 		font: inherit;
 		cursor: pointer;
-	}
-
-	.install {
-		display: block;
-		margin-block-start: 0.35rem;
 	}
 
 	/* The design's card (da-thlic): its heading over its one row. */

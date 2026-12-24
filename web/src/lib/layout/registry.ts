@@ -899,8 +899,6 @@ Over the list, the **sort**: A–Z, recency (last entry first), frequency (entri
 
 Fields ready to set up, by theme, in a list that scrolls on its own. Tap one and manual setup, at the foot, becomes its preview: its kind, what it shows, a day of it as the day pictures draw it, and its options (another kind, **lbs** or **kg**, **show label**). Its **×**, or a second tap on it, closes it. **Start tracking** sets it up as shown and opens its page. A field you have already says so, and its button opens its page.
 
-Under home & chores, **Install the chores kit** adds chores on a schedule; it says what it installs, and **install** installs it and opens its chores tab.
-
 ## Manual setup
 
 At the foot, a field of your own: type its name and press **setup**, or Enter. Where you track one of that name the button says **edit**, and opens its page.
