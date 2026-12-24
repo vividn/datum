@@ -81,12 +81,14 @@
 	import type { NodeId, Pane as PaneNode, Split, Tab } from './types.js';
 	import { isSplit } from './types.js';
 	import { apply, editing, layout } from './current.js';
-	import { EMPTY_KIND, floorOf, rootFloorOf, setRatios, setTall, soleWidgetOf } from './tree.js';
+	import { EMPTY_KIND, floorOf, hidesPanel, rootFloorOf, setRatios, setTall, soleWidgetOf } from './tree.js';
 	import { maximized, maximizedIn } from './maximize.js';
 	import { KINDS, legibleOfKind, snapsOfKind } from './registry.js';
 	import { resizing } from './resizing.js';
 	import { keyOf, session, setSession, withSession } from './session.js';
 	import { modifyWidget } from './mode.js';
+	import { fieldPill } from '#lib/bar.ts';
+	import { newField } from '#lib/fieldWidget.ts';
 	import { QUIET_MS, settled } from '#lib/run.ts';
 
 	let {
@@ -108,6 +110,9 @@
 		locked?: boolean;
 		lone?: boolean;
 	} = $props();
+
+	/** A field's own page is what the fields tab shows (FieldsWidget.svelte). */
+	const paged = $derived($fieldPill !== null && $newField === null);
 
 	/**
 	 * The border between two children, in pixels — the gap between panes,
@@ -599,7 +604,7 @@
 			{least}
 			{tall}
 			kept={pane.id === rootId}
-			barred={pane.id === rootId && active?.input === false && tab.input !== false}
+			barred={pane.id === rootId && hidesPanel(active, paged) && !hidesPanel(tab, paged)}
 			still={!!$editing && !isSplit(content) && (content.kind !== EMPTY_KIND || fixed) && !(KINDS[content.kind]?.modifies && !fixed)}
 			lit={!fixed && !!$editing?.pane}
 		>

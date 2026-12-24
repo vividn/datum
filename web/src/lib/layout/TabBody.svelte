@@ -92,7 +92,7 @@
 		/** A root tab: behind, it is clipped rather than hidden or inert. */
 		kept?: boolean;
 		/**
-		 * A root tab behind one that shows no input bar (Home's), which shows it: drawn already
+		 * A root tab behind one that hides the control panel (Home's), which shows it: drawn already
 		 * short of the bar's room, so nothing in it moves when it comes in front and the bar
 		 * arrives (da_fnhwvum4).
 		 */
@@ -214,9 +214,9 @@
 		inset: 0;
 		padding: inherit;
 	}
-	/* The input bar's height under it, `--bar-room`, less what stands there with none (routes/+layout.svelte). */
+	/* The control panel's height under it, which the tab in front hides (routes/+layout.svelte). */
 	.behind.barred {
-		bottom: calc(var(--bar-room) - var(--bar-height));
+		bottom: calc(var(--bar-room) + var(--last-room));
 	}
 	.behind:not(.kept) {
 		visibility: hidden;

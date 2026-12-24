@@ -597,7 +597,7 @@ describe('the arrow folds the output, and a drag does too', () => {
 
 	// Every load starts closed, and the output pops over the page (da_u6ng35af). vividn, 2026-12-14:
 	// «Let's make closed by default, when it opens it does not shrink the page, when you click off of
-	// it, it closes again». A fresh device goes to Collect, whose bar runs commands (Fields' filters, da_8yxtotzd).
+	// it, it closes again». A fresh device goes to Collect, since Home hides the bar (da_3lfcvrct).
 	const toCollect = (page) => rootTab(page, 'collect').click();
 
 	for (const [name, screen] of [['phone', PHONE.viewport], ['desktop', { width: 1280, height: 900 }]])

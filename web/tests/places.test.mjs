@@ -539,7 +539,7 @@ describe('a place on a phone', () => {
 // instead do `sync run`» (da-5lpeg): it syncs, as `datum sync` does.
 describe('the ways into Sync, on a fresh phone', () => {
 	const fresh = { ...PHONE, home: null };
-	// What is typed is typed on Collect, whose bar runs commands.
+	// Home hides the input bar (da_3lfcvrct), so what is typed is typed on Collect.
 	const typing = { ...PHONE, home: ON_COLLECT };
 
 	test('a typed bare `sync` in no chain says so, and how to start one, and opens nothing (da-5lpeg)', async () => {

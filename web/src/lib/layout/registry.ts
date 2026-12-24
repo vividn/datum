@@ -893,7 +893,7 @@ Over the list, the **sort**: A–Z, recency (last entry first), frequency (entri
 
 ## Tracking something new
 
-**+ new field**, at the foot, opens what to track here, in the list's place; **‹** goes back. Type in the input bar and the list narrows to the fields whose names hold what you typed, with the presets that do under **presets**; the button reads **Track** and what you typed, which sets up a new field of that name, or **Edit** where it is a field's name, which opens its page. Tap a preset to see it. Here the bar runs no command: Enter is the button.
+**+ new field**, at the foot, opens what to track here, in the list's place; **‹** goes back. Type in the line under it and the list narrows to the fields whose names hold what you typed, with the presets that do under **presets**; the button reads **Track** and what you typed, which sets up a new field of that name, or **Edit** where it is a field's name, which opens its page. Tap a preset to see it. The line runs no command: Enter is the button.
 
 ## What do you want to track?
 

@@ -158,7 +158,8 @@
 		return reverse ? out.reverse() : out;
 	});
 	const q = $derived((query ?? typed).trim());
-	const mine = $derived((readonly ? sorted : fieldsTaking(sorted, $lengthAsked)).filter((f) => f.field.toLowerCase().includes(q.toLowerCase())));
+	// A length set elsewhere filters nothing where the bar is hidden, and the dur bubble that takes it off with it (da_3lfcvrct).
+	const mine = $derived((readonly || query === undefined ? sorted : fieldsTaking(sorted, $lengthAsked)).filter((f) => f.field.toLowerCase().includes(q.toLowerCase())));
 	const taken = $derived(new Set(all.map((f) => f.field)));
 	const presets = $derived(q ? examples.filter((e) => !taken.has(e.field) && e.field.toLowerCase().includes(q.toLowerCase())) : []);
 	/** The field the text names, whatever its case: its own spelling first. */

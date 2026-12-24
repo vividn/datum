@@ -1,7 +1,7 @@
 <!--
 	THE TIME CONTROLS, a phone's: the ISO date (da_k6s1nekc), the clock, which is the time pill (da_utq2we9i), and the
 	dur bubble (da_soo21fn6), evenly spaced in a small section of their own over the input bar (da_wf1dkjjt, vividn's
-	design session of 2026-12-23), or over the last command's strip on a page with no input bar. The rough patch is over it. They straddled the tab bar's top
+	design session of 2026-12-23). The rough patch is over it. They straddled the tab bar's top
 	line from da_3ly03xq7 until then. A wide screen has them before the input's `❯` (PromptBar.svelte).
 -->
 <script lang="ts">

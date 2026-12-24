@@ -179,9 +179,17 @@ const kept = (page) =>
 /** `kept` once the boot has written its last key, which it does after the page is ready. */
 const booted = (page) => until(() => kept(page), ({ keys }) => keys.includes('datum.layout.saves.v1.datum'));
 
+/** The bar's box, on Collect: Home hides it (da_3lfcvrct). */
+async function box(page) {
+	await page.evaluate(() => window.datum.shell.open('collect'));
+	const input = page.locator('.prompt-bar input');
+	await input.waitFor();
+	return input;
+}
+
 /** Type `line` at the bar and wait until the store holds it. */
 async function typed(page, line) {
-	const input = page.locator('.prompt-bar input');
+	const input = await box(page);
 	await input.fill(line);
 	await input.press('Enter');
 	await until(() => kept(page), ({ cli }) => cli.includes(line));
@@ -214,14 +222,18 @@ for (const tabs of [1, 2])
 					await ready(p);
 					assert.equal(new URL(p.url()).search, '');
 					assert.equal(await p.evaluate(() => sessionStorage.getItem('mark')), null);
-					await p.locator('.prompt-bar input').press('ArrowUp');
-					assert.equal(await p.locator('.prompt-bar input').inputValue(), '');
 				}
 				const now = await booted(page);
 				assert.deepEqual(now.cli, []);
 				assert.deepEqual(now.keys, first);
 				assert.notEqual(await page.evaluate(() => localStorage.getItem('datum-client-id')), clientId);
 				assert.ok(!(await files(page)).some((f) => f.startsWith('other.db')));
+				for (const p of pages) {
+					await p.bringToFront();
+					const input = await box(p);
+					await input.press('ArrowUp');
+					assert.equal(await input.inputValue(), '');
+				}
 			},
 			{ viewport: DESKTOP, home: null }
 		);

@@ -166,6 +166,15 @@ export function soleWidgetOf(tab: Tab | undefined): { tab: Tab; widget: Widget }
 	return only && !isSplit(only.content) ? { tab: only, widget: only.content } : undefined;
 }
 
+/**
+ * Whether root tab `tab` in front hides the control panel, the time controls, the input bar and the output
+ * (`input: false`), its page not asking for it back: the fields tab with a field's own page open (`paged`) does.
+ * da_3lfcvrct, vividn, 2026-12-24: «hide the control panel on the root fields tab. However, when a field is selected
+ * on the fields tab, show the control panel again, because then you're more in data entry mode again».
+ */
+export const hidesPanel = (tab: Tab | undefined, paged: boolean): boolean =>
+	tab?.input === false && !(paged && soleWidgetOf(tab)?.widget.kind === 'fieldlist');
+
 // ---- the canon -------------------------------------------------------
 
 /**

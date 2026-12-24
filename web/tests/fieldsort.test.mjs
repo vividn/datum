@@ -36,7 +36,7 @@ test('the bar sorts, reverses, draws pills, zooms to its ends, and keeps each ac
 			const sort = bar.locator('[aria-label="sort"]');
 			await sort.waitFor();
 			assert.equal(await bar.locator('button').count(), 5, 'sort, view, smaller, bigger and the one button');
-			const line = page.locator('.prompt-bar input');
+			const line = page.locator(`${W} input.filter`);
 			await line.fill('a');
 			await sort.waitFor({ state: 'detached' });
 			assert.equal(await bar.locator('button').count(), 1, 'over a filtered list, the one button');

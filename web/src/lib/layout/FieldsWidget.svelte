@@ -14,6 +14,7 @@
 	import { fieldPill, role, setFieldPill, text } from '#lib/bar.ts';
 	import { newField } from '#lib/fieldWidget.ts';
 	import { recover } from './basics.js';
+	import { layout } from './current.js';
 	import { fields } from './engine.js';
 	import FieldBasics from './FieldBasics.svelte';
 	import FieldPage from './FieldPage.svelte';
@@ -39,15 +40,21 @@
 	});
 	const paged = $derived($fieldPill === null ? undefined : $fields.find((f) => f.field === $fieldPill));
 
-	// The list takes the input bar as its filter while it is on screen (da_8yxtotzd): what is typed there narrows it,
-	// and Enter is the list's button, so nothing is logged. Given back, the bar is the command line, emptied.
+	// The list has a filter line of its own, but on a tab whose «Input bar» is on takes the bar as its filter while it is
+	// on screen (da_8yxtotzd): what is typed there narrows it, and Enter is the list's button, so nothing is logged. Given
+	// back, the bar is the command line, emptied.
 	const onScreen = getContext<Readable<boolean> | undefined>('tab-shown') ?? readable(true);
+	/** The tab in front has no bar, as last seen on screen, so a swipe away changes nothing. */
+	let barless = $state(true);
+	$effect.pre(() => {
+		if ($onScreen) barless = $layout.root.tabs[$layout.root.active]?.input === false;
+	});
 	let picker: { enter: () => void } | undefined = $state();
 	// A field pilled is its page (da_69ufnlrt), whatever stood there.
 	$effect.pre(() => {
 		if ($fieldPill !== null) $newField = null;
 	});
-	const filtering = $derived($onScreen && $newField === null && !paged);
+	const filtering = $derived($onScreen && !barless && $newField === null && !paged);
 	$effect(() => {
 		if (!filtering) return;
 		const mine = { placeholder: 'filter fields, or type what you want to track', enter: () => picker?.enter() };
@@ -68,7 +75,7 @@
 	{:else if paged}
 		{#key paged.field}<FieldPage button={paged} about={counted(tallies, paged.field)} {epoch} onback={() => closePage(() => setFieldPill(null))} />{/key}
 	{:else}
-		<FieldPicker bind:this={picker} query={filtering ? $text : ''} {epoch} {settings} {onchange} {tallies} onpick={(field, color) => openPage(field, () => setFieldPill(field, color))} />
+		<FieldPicker bind:this={picker} query={barless ? undefined : filtering ? $text : ''} {epoch} {settings} {onchange} {tallies} onpick={(field, color) => openPage(field, () => setFieldPill(field, color))} />
 	{/if}
 </Pane>
 

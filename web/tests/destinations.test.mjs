@@ -1,7 +1,7 @@
 // The root tabs are a bar of destinations (da_ny50xf4t): at the foot of a phone, a rail down a wide screen.
 // One ordered list, the bar showing its first that fit (da_i6mpb36b): six at a phone's foot, the brand in their
 // middle, as many as fit down the rail under it; anything opened from elsewhere is a temporary tab (temptab.test.mjs).
-// Every one shows the input bar (da_8yxtotzd), unless a person turns it off on a tab.
+// Home and the fields list hide the control panel (da_3lfcvrct), and a person's «Input bar» switch hides or shows it on any.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +11,8 @@ import { until } from './support/until.mjs';
 
 before(startApp);
 after(stopApp);
+
+const FIELDS = '.host[data-widget="fieldlist"]';
 
 /** The bar's places in the order drawn, each its word (the «+» has none). */
 const bar = (page) =>
@@ -214,23 +216,90 @@ test('how many a page shows is by the room: the rail shows every placed one that
 		{ viewport: { width: 1200, height: 800 }, home: PLACED }
 	));
 
-// da_8yxtotzd, vividn, 2026-12-21: «let's show the input bar again on every screen».
-test('every built-in screen shows the input bar, Home and Fields too', () =>
+// da_3lfcvrct, vividn, 2026-12-24: «hide the control panel on the home screen again. hide the control panel on the root
+// fields tab. However, when a field is selected on the fields tab, show the control panel again».
+for (const [name, screen] of [['phone', PHONE], ['desktop', DESKTOP]])
+	test(`Home and the fields list have no control panel and give the page its room; a field's page slides it in (${name})`, () =>
+		withApp(
+			async (app) => {
+				const { page } = app;
+				await app.run(['setup', 'coffee', '--kind', 'moment']);
+				await app.redraw();
+				const bar = page.locator('.prompt-bar');
+				const clocks = page.locator('[data-time-bubble]').filter({ visible: true });
+				const strip = page.locator('.last-strip');
+				const spare = () =>
+					page.evaluate(() => document.querySelector('.pages').getBoundingClientRect().bottom - document.querySelector('main').getBoundingClientRect().bottom);
+				const hidden = async (on) => {
+					await bar.waitFor({ state: 'hidden' });
+					assert.equal(await clocks.count(), 0, `time controls on ${on}`);
+					assert.equal(await strip.count(), 0, `the output's strip on ${on}`);
+					assert.ok(Math.abs(await spare()) < 1, `the page on ${on} leaves ${await spare()}px`);
+				};
+				await page.locator('.host.welcome').waitFor();
+				await hidden('Home');
+
+				await rootTab(page, 'fieldlist').click();
+				await rootTab(page, 'fieldlist').and(page.locator('[aria-selected="true"]')).waitFor();
+				await hidden('the fields list');
+
+				await page.evaluate(() => {
+					window.__slides = [];
+					const animate = Element.prototype.animate;
+					Element.prototype.animate = function (frames, timing) {
+						if (this.matches('.prompt-bar')) window.__slides.push(frames.at(0).transform);
+						return animate.call(this, frames, timing);
+					};
+				});
+				await page.locator(`${FIELDS} button.row[data-field="coffee"]`).click();
+				await page.locator(`${FIELDS} [data-field-page="coffee"]`).waitFor();
+				await page.locator('.prompt-bar input').waitFor();
+				await clocks.first().waitFor();
+				assert.equal(await strip.count(), 1);
+				assert.ok((await spare()) > 20, 'the control panel lies over the page');
+
+				await page.locator(`${FIELDS} [data-field-page="coffee"] .back`).click();
+				await hidden('the list again');
+				assert.deepEqual(await page.evaluate(() => window.__slides), ['translateY(100%)', 'none'], 'it slides up, then down');
+				assert.deepEqual(app.errors, []);
+			},
+			{ ...screen, home: null }
+		));
+
+test('with «Input bar» turned on on Fields, the bar is the list\'s filter and no command line', () =>
 	withApp(
-		async ({ page }) => {
-			const input = page.locator('.prompt-bar input');
-			for (const tab of ['welcome', 'fieldlist', 'collect']) {
-				await rootTab(page, tab).click();
-				await rootTab(page, tab).and(page.locator('[aria-selected="true"]')).waitFor();
-				await input.waitFor();
-				assert.ok(await input.isVisible(), `no input bar on ${tab}`);
-			}
+		async (app) => {
+			const { page } = app;
+			for (const f of ['coffee', 'mood']) await app.run(['setup', f, '--kind', 'moment']);
+			await app.redraw();
+			await modifying(page, inputBar(page));
+			const line = page.locator('.prompt-bar input');
+			await line.waitFor();
+			assert.match(await line.getAttribute('placeholder'), /filter fields/);
+			assert.equal(await page.locator(`${FIELDS} input`).count(), 0, 'a second text box');
+			const seen = await app.spyOnRunner();
+			await line.fill('co');
+			const rows = page.locator(`${FIELDS} button.row[data-field]`);
+			await until(() => rows.evaluateAll((all) => all.map((b) => b.dataset.field).join()), (f) => f === 'coffee');
+			// ↑ recalls no history over it, and a space completes nothing.
+			await line.press('ArrowUp');
+			assert.equal(await line.inputValue(), 'co');
+			await line.press('End');
+			await line.press('Space');
+			assert.equal(await line.inputValue(), 'co ');
+			await app.idle();
+			assert.deepEqual(await seen(), [], 'the line ran a command');
 		},
-		{ ...PHONE, home: null }
+		{
+			...PHONE,
+			home: 'fieldlist',
+			prepare: (context) =>
+				context.addInitScript(() => localStorage.setItem('datum.repl.v1', JSON.stringify({ scrollback: [], history: ['moment recalled'] })))
+		}
 	));
 
 // da_fnhwvum4, vividn, 2026-12-14: «The tabs should be prerendered at the correct height … the input bar slides up
-// into place (quickly 200ms …)». Collect, swiped in from Fields with its input bar turned off, keeps one box from the first
+// into place (quickly 200ms …)». Collect, swiped in from Fields (no control panel either), keeps one box from the first
 // frame it shows to the last, and the bar slides up from under the page and down again.
 test("a tab coming in front of one with no input bar is drawn at its height already, and the bar slides", () =>
 	withApp(
@@ -238,7 +307,6 @@ test("a tab coming in front of one with no input bar is drawn at its height alre
 			const bar = page.locator('.prompt-bar');
 			await rootTab(page, 'fieldlist').click();
 			await rootTab(page, 'fieldlist').and(page.locator('[aria-selected="true"]')).waitFor();
-			await modifying(page, inputBar(page));
 			await bar.waitFor({ state: 'hidden' });
 			await rested(page, page.locator('main'), { tapped: true });
 			// Each frame from here: the box of Collect's layout (the split its widget bar is in), however far a slide has

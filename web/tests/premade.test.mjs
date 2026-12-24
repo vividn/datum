@@ -92,7 +92,8 @@ describe('a first visit', () => {
 	// scrolls independently. if you select a preset, the manual setup section turns into preset dialog, rather than a
 	// modal popping up. It can get bigger to do this. The preset in the list get highlighted. Tapping it again close
 	// the preset dialog, revealing the manual setup section again».
-	for (const [device, size] of [['desktop', DESKTOP], ['phone', PHONE]])
+	// The desktop is short enough that the catalog overflows with no control panel under it (da_3lfcvrct).
+	for (const [device, size] of [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', PHONE]])
 		test(`on a ${device}, the catalog scrolls over a foot that stays put; a preset tap presses its row and opens its preview there, a second tap gives manual setup back`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;

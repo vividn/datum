@@ -16,12 +16,11 @@
 	import OutputTab from '#lib/OutputTab.svelte';
 	import UndoIcon from '#lib/UndoIcon.svelte';
 
-	/** The page in front has no input bar, so no output to open. */
-	let { inputless = false, inert = false }: { inputless?: boolean; inert?: boolean } = $props();
+	let { inert = false }: { inert?: boolean } = $props();
 </script>
 
 <div class="last-strip" {inert}>
-	{#if $marks && !inputless && !$output && !$inLog && !$outputless}
+	{#if $marks && !$output && !$inLog && !$outputless}
 		<!-- Keyed on the object, so a second command restarts the fade. -->
 		{#key $marks}
 			<div class="last" style="--fade: {$marks.failed ? ERROR_MS : ACTION_MS}ms" use:grip>

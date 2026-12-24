@@ -104,7 +104,7 @@ test('the setup names the change lesson `change`, and a tutorial set up when it 
 			const { page } = app;
 			await press(page, 'Tutorial', 'tutorial');
 			await until(() => history(page), (h) => h.length === 1);
-			// The output opens to be read (da_u6ng35af): no rest to wait for.
+			// Home draws no input bar, so the output opens unseen, to be read (da_u6ng35af): no rest to wait for.
 			await dragBar(page, -40);
 			const output = page.locator('.prompt-bar .section.output');
 			const setup = () => output.innerText();

@@ -5,6 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { HELD_AT, ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
+import { applyButton, enterLayoutMode, modifyBar } from './support/layout.mjs';
 import { finger } from './support/press.mjs';
 import { until } from './support/until.mjs';
 
@@ -140,8 +141,23 @@ for (const [widget, home, seen] of [
 ])
 	test(`${widget} shows the fields that take what is set, and all of them once it is taken off`, () =>
 		withFields(async ({ page }) => {
-			if (home !== 'collect') await page.locator(`.root-bar [data-layout="${home}"]`).click();
 			const shows = (want) => until(() => seen(page), (got) => got.join() === want);
+			if (home !== 'collect') {
+				// Fields hides the control panel, so a length set on Collect hides no field there, until its «Input bar» is on.
+				await drag(page, -30);
+				await says(page, '←10m set');
+				await page.locator(`.root-bar [data-layout="${home}"]`).click();
+				await page.locator(DUR).waitFor({ state: 'hidden' });
+				await shows('coffee,nap,person,room');
+				await enterLayoutMode(page);
+				await modifyBar(page).getByRole('button', { name: 'layout settings' }).click();
+				await page.getByRole('menuitemcheckbox', { name: 'Input bar', exact: true }).click();
+				await page.keyboard.press('Escape');
+				await applyButton(page).click();
+				await page.locator('.frame[data-layout-mode]').waitFor({ state: 'detached' });
+				await shows('nap,room');
+				await tap(page);
+			}
 			await shows('coffee,nap,person,room');
 			await drag(page, -30);
 			await shows('nap,room');

@@ -81,7 +81,6 @@
 	import Brand from '#lib/Brand.svelte';
 	import DbPicker from './DbPicker.svelte';
 	import { picking } from '#lib/dbPool.ts';
-	import TimeBubble from '#lib/TimeBubble.svelte';
 	import { accept, discard, enter, exits, onKey as onModeKey } from './mode.js';
 	import { offers, widgetOptions } from './options.js';
 	import { keyOf, session } from './session.js';
@@ -114,8 +113,7 @@
 	/** The root's `Split`: an arrow is a side of the whole layout (`addEdge`). */
 	const SIDE: Record<Toward, BarEdge> = { left: 'left', right: 'right', up: 'top', down: 'bottom' };
 
-	/** The page shows no input bar (routes/+layout.svelte), so the wide screen's clock before its `❯` is the rail's (da_1bnp5g0t). */
-	let { inputless = false, keyboard = false }: { inputless?: boolean; keyboard?: boolean } = $props();
+	let { keyboard = false }: { keyboard?: boolean } = $props();
 	const tabs = $derived($layout.root.tabs);
 	/** How many places fit down the rail, measured; the bottom bar's are `BAR_TABS`. */
 	let fits = $state(BAR_TABS);
@@ -793,7 +791,6 @@
 	class:rail={wide.current}
 	class:keyboard
 	class:narrow={narrow.current && !wide.current}
-	class:clocked={wide.current && inputless}
 	class:modified={dirty}
 	class:sliding={slid !== 0}
 	style:--pages={pages}
@@ -807,10 +804,6 @@
 	<!-- THE BRAND (da_3ly03xq7): under the tabs, at the left on a phone (da_wf1dkjjt, vividn's design session of
 	     2026-12-23), and at the rail's foot on a wide screen, where the clock stands before the prompt's `❯` (PromptBar). -->
 	<div class="brand-block" style:--len={currentDb().length}><Brand /></div>
-	{#if wide.current && inputless}
-		<!-- Live, not restored: this one is the clock, and the time pill with a time chosen. -->
-		<span class="stamp"><TimeBubble /></span>
-	{/if}
 	{#if $picking}
 		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->
 		<DbPicker {places} seat={(p) => seat(p, 0, 1, BAR_TABS)} />
@@ -1087,36 +1080,6 @@
 		padding: 4px 2px calc(4px + var(--brand-room));
 		border-top: none;
 		border-right: 1px solid var(--rule);
-	}
-
-	/* With no input bar, the clock it held stands over the brand at the rail's foot (da_1bnp5g0t). */
-	.root-bar.rail.clocked {
-		padding-block-end: calc(4px + var(--brand-room) + 1.4rem);
-	}
-
-	.stamp {
-		position: absolute;
-		z-index: 6;
-		inset-block-end: calc(4px + var(--brand-room));
-		inset-inline-start: 50%;
-		translate: -50% 0;
-		/* The rail's width, 4.75rem, holds HH:MM:SS at this size and not at the phone's, and no ‹ › beside it. */
-		--bubble-pad: 0;
-		border-radius: 10px;
-		outline: 1px solid var(--rule);
-		outline-offset: -1px;
-		background: var(--ground);
-		color: var(--ink-bright);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 0.9rem;
-		line-height: 1.2;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-	}
-
-	.stamp :global(.bubble::after),
-	.stamp :global(.clock::before) {
-		content: none;
 	}
 
 	/* THE PAGES' DOTS (da_3bm7lfg2): quiet, in the middle of the brand's row, or over the rail's tabs. Each is

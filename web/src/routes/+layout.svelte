@@ -32,7 +32,6 @@
 	import { attach, glideEnds, logHeight, shown } from '#lib/log.ts';
 	import PromptBar from '#lib/PromptBar.svelte';
 	import LastStrip from '#lib/LastStrip.svelte';
-	import TimeRow from '#lib/TimeRow.svelte';
 	import Waiting from '#lib/Waiting.svelte';
 	import Damaged from '#lib/Damaged.svelte';
 	import { damaged } from '#lib/damaged.ts';
@@ -45,8 +44,9 @@
 	import { boot as bootEngine } from '#lib/layout/engine.ts';
 	import { besideBar, boot as bootShell, openPlace } from '#lib/layout/shell.ts';
 	import { layout } from '#lib/layout/current.ts';
-	import { PHONE_WIDTH } from '#lib/layout/defaults.ts';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { hidesPanel } from '#lib/layout/tree.ts';
+	import { fieldPill } from '#lib/bar.ts';
+	import { newField } from '#lib/fieldWidget.ts';
 	import { approving, joining } from '#lib/syncView.ts';
 	import { get, toStore } from 'svelte/store';
 	import { colorOf, currentDb, DEFAULT_DB, INTERNAL_DB, refusedDb } from '#lib/database.ts';
@@ -68,11 +68,12 @@
 	/** A widget's demo (da-2fxiz): its page alone, which boots what it needs itself (DemoPlayer.svelte). */
 	const demo = page.route.id === '/demo';
 	/**
-	 * The root tab in front shows no input bar (Home's, da_ny50xf4t): the bar and its log are not drawn, and take no room.
+	 * The root tab in front hides the control panel (`hidesPanel`): the time controls, the input bar, the output with its
+	 * log and the last command's strip are not drawn, and take no room. da_3lfcvrct, vividn, 2026-12-24: «bring back the
+	 * idea of different pages being able to hide the control panel (input/output/time sections)».
 	 */
 	const front = $derived($layout.root.tabs[$layout.root.active]);
-	const inputless = $derived(front?.input === false);
-	const phone = new MediaQuery(`(max-width: ${PHONE_WIDTH}px)`);
+	const inputless = $derived(hidesPanel(front, $fieldPill !== null && $newField === null));
 
 	// The input bar slides up into place as a tab that shows it comes in front, and down out of sight as one that
 	// does not (da_fnhwvum4), vividn, 2026-12-14: «the input bar slides up into place (quickly 200ms but with some
@@ -95,9 +96,11 @@
 		if (!slides) return;
 		void tick().then(() => {
 			const below = { transform: 'translateY(100%)' };
+			// Going, the page has the strip's room too.
+			const gone = { transform: 'translateY(calc(100% + var(--last-room)))' };
 			const placed = { transform: 'none' };
 			const bar = mine === turn ? pages?.querySelector('.prompt-bar') : null;
-			sliding = bar?.animate(shows ? [below, placed] : [placed, below], { duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+			sliding = bar?.animate(shows ? [below, placed] : [placed, gone], { duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 			// On a clock and not the animation's end: a bar remounted meanwhile (a database switched) never slid.
 			if (!shows) setTimeout(() => mine === turn && (leaving = false), SLIDE_MS);
 		});
@@ -254,7 +257,7 @@
 	data-glide-ends={$glideEnds}
 >
 	<!-- Behind a sheet beside the bar, all but the bar is inert (da-njt0f). -->
-	<div class="veiled" inert={$besideBar}><RootBar {inputless} {keyboard} /></div>
+	<div class="veiled" inert={$besideBar}><RootBar {keyboard} /></div>
 	{#if $damaged !== null}<Damaged db={$damaged} />{:else}<Waiting />{/if}
 
 	<!-- The page. Moved by the bar and by nothing else: see the header. -->
@@ -283,10 +286,8 @@
 		<div class="veiled" class:gone={inputless} inert={$besideBar}><BarLog /></div>
 		<!-- Leaving, it is gone but for the slide: `aria-hidden` too, since a role query that skips no `inert` would find two choosers (da_j2a70qai). -->
 		<div class="veiled" class:gone={inputless && !leaving} class:leaving inert={leaving} aria-hidden={leaving || undefined}><PromptBar /></div>
-		<!-- With no input bar a phone keeps the time controls, as the rail keeps the clock (RootBar.svelte). -->
-		{#if inputless && phone.current}<div class="veiled" inert={$besideBar}><TimeRow /></div>{/if}
 	</div>
-	<LastStrip {inputless} inert={$besideBar} />
+	{#if !inputless}<LastStrip inert={$besideBar} />{/if}
 	<PlaceModal />
 	<RetimeSheet />
 </div>
@@ -425,9 +426,9 @@
 		}
 	}
 
-	/* No input bar (`inputless`): the dashboard is the whole page, but for a phone's time controls. */
+	/* No control panel (`inputless`): the dashboard is the whole page. */
 	.shell.inputless {
-		--bar-height: var(--time-room);
+		--bar-height: 0px;
 	}
 
 	/* The page: the dashboard, the log, the bar. `overflow: hidden` and a
@@ -466,11 +467,11 @@
 		display: none;
 	}
 
-	/* Sliding away over a page that shows no input bar: at its foot, at its own height. */
+	/* Sliding away over a page that hides it: from where it stood, over the strip's room, at its own height. */
 	.veiled.leaving > :global(.prompt-bar) {
 		--bar-height: var(--bar-room);
 		position: absolute;
-		inset: auto 0 0;
+		inset: auto 0 var(--last-room);
 	}
 
 	.notice {

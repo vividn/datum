@@ -105,7 +105,7 @@ export interface Tab {
 	 * which a layout's settings pick. Absent: its destination's, or the generic layout's. Saved as `tall`.
 	 */
 	icon?: string;
-	/** `false`: the input bar is not shown while this root tab is in front (Home's, da_ny50xf4t). Saved as `tall`. */
+	/** `false`: the control panel is hidden while this root tab is in front (`hidesPanel`, tree.ts). Saved as `tall`. */
 	input?: false;
 	/** The root bar's one TEMPORARY tab (da_t8tn2xum): in its middle, gone 20 s after it is left. The device's, never saved with the layout. */
 	temp?: true;
