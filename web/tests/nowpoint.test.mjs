@@ -569,15 +569,13 @@ describe('a drag along the band pans the window', () => {
 			await page.waitForTimeout(350);
 			// Rightward: the content follows the finger, so the window looks
 			// EARLIER by the ten minutes of band it traveled.
+			// Read under the pointer, not off the box's middle, which is not the
+			// window's: the box holds the now strip too (da_geof2jrh).
+			const under = await instantUnder(page, middle.x);
 			await drag(page, middle, { x: middle.x + 10 * perMinute(g), y: g.y });
-
-			const centred = await until(
+			await until(
 				() => instantUnder(page, middle.x),
-				(t) => Math.abs(t - ((g.from + g.to) / 2 - 10 * MINUTE)) <= 90_000
-			);
-			assert.ok(
-				Math.abs(centred - ((g.from + g.to) / 2 - 10 * MINUTE)) <= 90_000,
-				`centred on ${new Date(centred).toISOString()}, not ~14:35`
+				(t) => Math.abs(t - (under - 10 * MINUTE)) <= 10_000
 			);
 			// The picture slides, now's section off its right edge with now
 			// (da-dv45l), and the button off now is the way back to it. The

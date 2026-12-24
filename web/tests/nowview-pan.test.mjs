@@ -241,6 +241,52 @@ describe('a nowview pan stops at now, and a flick coasts', () => {
 		);
 	});
 
+	// da_geof2jrh, vividn: «from now, flick to the right to go with momentum into the past. double tap on
+	// some part in the middle of the nowview to select at time, everything shifts in a jarring way». The
+	// picture a selection asks for stood half the now strip aside of the one on now, slid; and the second
+	// tap snapped to the ruler's own zero, the first tap's pill, and made it relative: a second ruler.
+	test('a double tap after a flick into the past selects an absolute time: the band stays where it is, and the ruler changes once', async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				const box = await seeded(app);
+				await record(page);
+				await flick(page, { x: box.x + 40, y: box.y + box.height / 2 }, 160);
+				await settle(page);
+				await app.idle();
+				const asks = () => page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview'));
+				const before = (await asks()).length;
+				// Clear of every clock mark and gridline, which a tap snaps to, and low in the band, off the coffees.
+				const spot = await page.locator(BAND).evaluate((band) => {
+					const r = band.getBoundingClientRect();
+					const lines = [...band.querySelectorAll('svg.svg :is(.gridline, .clock-mark)')].map((l) => l.getBoundingClientRect()).map((l) => l.left + l.width / 2);
+					const clear = (x) => Math.min(...lines.map((l) => Math.abs(l - x)));
+					const xs = Array.from({ length: 120 }, (_, i) => r.left + r.width / 2 - 60 + i);
+					return { x: xs.reduce((a, b) => (clear(b) > clear(a) ? b : a)), y: r.top + r.height * 0.75 };
+				});
+				await record(page);
+				const cdp = await page.context().newCDPSession(page);
+				const t0 = Date.now() / 1000;
+				for (const at of [0, 0.15]) {
+					await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 1, ...spot }], timestamp: t0 + at });
+					await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: t0 + at + 0.04 });
+					// The first tap's picture is drawn before the second, as a quick one is in his hand.
+					await page.locator(`${PANE} .nowview-pills .pill.time`).waitFor();
+					await app.idle();
+				}
+				await cdp.detach();
+				const frames = await settle(page, 90);
+				const moved = frames.map((f) => shift(frames[0], f)).filter((d) => !(Math.abs(d) <= 0.5));
+				assert.deepEqual(moved, [], 'the band moved under the double tap');
+				const asked = (await asks()).slice(before);
+				assert.ok(asked.length > 0, 'the control: the selection asked for a picture');
+				assert.deepEqual(asked.filter((a) => a.includes('--axis-now')), [], 'the second tap made the time relative');
+				assert.deepEqual(app.errors, []);
+			},
+			{ ...TOUCH, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
+		);
+	});
+
 	// da-4gwp5: the speed a lift carries is read over the 80ms before the LIFT, as the bar's
 	// and collect's are (`speedOver`, #lib/grip.ts, da-5rr8f), not before the last move: a
 	// finger at rest sends no moves, so one that stopped and held let go at the speed it had
@@ -517,7 +563,7 @@ describe('a nowview pan stops at now, and a flick coasts', () => {
 					later.every((d) => Math.abs(d) <= 0.5),
 					`the band moved after the touch: ${later.filter((d) => Math.abs(d) > 0.5)}`
 				);
-				assert.equal(await page.locator(`${PANE} .nowview-margin .margin-pill`).count(), 0, 'the touch that stopped the coast selected a time');
+				assert.equal(await page.locator(`${PANE} .nowview-pills .pill`).count(), 0, 'the touch that stopped the coast selected a time');
 				assert.deepEqual(app.errors, []);
 			},
 			{ ...TOUCH, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }

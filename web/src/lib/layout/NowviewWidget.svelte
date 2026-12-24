@@ -1292,7 +1292,9 @@
 		if (!axis) return;
 		const pos = along(x, y);
 		// The window's own kind first, which a mark of the other standing on it does not displace.
-		const [rel, abs] = [gridlines(), gridlines('.clock-mark')];
+		// Not the ruler's zero, the pill it counts from: a double tap's second would make its first's time relative (da_geof2jrh).
+		const zero = counted ? posOf(+counted.at) : NaN;
+		const [rel, abs] = [gridlines().filter((p) => !(Math.abs(p - zero) < 1)), gridlines('.clock-mark')];
 		const p = snapTo(pos, offNow ? [...abs, ...rel] : [...rel, ...abs]);
 		const at = instantAlong(p);
 		const kind = p === pos ? undefined : (offNow ? abs.includes(p) : !rel.includes(p)) ? 'abs' : 'rel';
@@ -2029,8 +2031,9 @@
 		const target = middle === undefined ? Date.now() - minutes * 30_000 : Date.parse(middle);
 		if (middle === askedFor || !Number.isFinite(target)) return 0;
 		// From the middle of the window the picture was drawn for, at its
-		// scale: what a slide moves is time.
-		const drewAbout = askedFor ? Date.parse(askedFor) : (readDrawn(svgEl())?.now ?? NaN) - minutes * 30_000;
+		// scale: what a slide moves is time. One at a pill does not flow, and
+		// its first stretch ends at its now (da_geof2jrh).
+		const drewAbout = askedFor ? Date.parse(askedFor) : (readDrawn(svgEl())?.now ?? unmoved.to) - minutes * 30_000;
 		if (Number.isFinite(drewAbout)) return (drewAbout - target) / msPerPx(unmoved);
 		const [lo, hi] = ends();
 		return (lo + hi) / 2 - (unmoved.lo + (target - unmoved.from) / msPerPx(unmoved));
