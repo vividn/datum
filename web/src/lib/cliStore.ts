@@ -223,7 +223,18 @@ export function forget(db: string): void {
 }
 
 /** The purges ordered elsewhere that this database's scrollback was cleared for, by notice subject. */
-const PURGED_KEY = `${STORE_KEY}.purged`;
+const purgedKey = (db: string): string => `${keyOf(db)}.purged`;
+const PURGED_KEY = purgedKey(currentDb());
+
+/** The database itself gone from this device (`forgetAll`, #lib/db.ts): its purges' marks go with what it ran. */
+export function forgetWhole(db: string): void {
+	forget(db);
+	try {
+		localStorage.removeItem(purgedKey(db));
+	} catch {
+		// As in `forget`.
+	}
+}
 
 /**
  * This copy purged by another member's order (da-pvoai), `n` the notice the

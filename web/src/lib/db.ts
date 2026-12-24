@@ -5,15 +5,17 @@
 // one command out, one process's outcome back, and the storage it ran on.
 
 import type { CliResult, DbCommand, DbMessage, DbRequest, DbResponse, Stage, StorageKind } from './dbProtocol.js';
-import { announceChange, announceMoved, renamedAway } from './changes.js';
+import { announceChange, announceMoved, forgetMoves, renamedAway } from './changes.js';
+import { forgetWhole } from './cliStore.js';
 import { answered, blocked, upgrading } from './waiting.js';
 import { DAMAGED, damaged } from './damaged.js';
 import { currentDb, DEFAULT_DB } from './database.js';
 import { dbFlag } from './dbFlag.js';
+import { forgetIcons } from './dbPool.js';
 import { dbOf } from './run.js';
 import { echoedFields } from './echo.js';
-import { moveDays } from './heldDays.js';
-import { moveShell } from './layout/draft.js';
+import { forgetDays, moveDays } from './heldDays.js';
+import { forgetCopies, moveShell } from './layout/draft.js';
 
 export type { StorageKind };
 
@@ -135,9 +137,10 @@ export function leave(now: boolean): void {
 }
 
 /**
- * Nothing this page still holds is written again (da_pbub977r): a factory reset clears every store, and what
- * saves on a timer or on `pagehide` would write the old state back. At the stores and the worker, not in
- * each module that saves, so one added later is held too. There is no way back but a load.
+ * Nothing this page still holds is written again (da_pbub977r): a factory reset clears every store, a sign-out
+ * its databases' (`forgetAll`), and what saves on a timer or on `pagehide` would write the old state back.
+ * At the stores and the worker, not in each module that saves, so one added later is held too. There is no
+ * way back but a load.
  */
 function latch(): void {
 	Storage.prototype.setItem = () => {};
@@ -149,10 +152,15 @@ function latch(): void {
 }
 
 const resets = typeof document === 'undefined' ? null : new BroadcastChannel('datum-reset');
-resets?.addEventListener('message', ({ data: home }) => {
+resets?.addEventListener('message', ({ data: { home, dbs } }: MessageEvent<{ home: string; dbs?: string[] }>) => {
+	// A tab on a database that stays goes on as it was.
+	if (dbs && !dbs.includes(currentDb())) return;
+	// Here too: this tab may have saved after the clearing one did, and before it heard.
+	const gone = dbs && forgetKept(dbs);
 	latch();
-	// The resetting tab holds the files until its page goes: this tab loads once all is cleared.
-	void navigator.locks.request('datum-cli-files', () => {
+	// The clearing tab holds the files until its page goes: this tab loads once all is cleared.
+	void navigator.locks.request('datum-cli-files', async () => {
+		await gone;
 		sessionStorage.clear();
 		location.replace(home);
 	});
@@ -160,8 +168,32 @@ resets?.addEventListener('message', ({ data: home }) => {
 
 /** `latch` this tab and every other, which then loads `home` once this one lets the files go. */
 export function latchAll(home: string): void {
-	resets?.postMessage(home);
+	resets?.postMessage({ home });
 	latch();
+}
+
+/**
+ * What this browser keeps by database beside the files, gone for `dbs`. Called before `latch`, which refuses
+ * the store of days its open.
+ */
+async function forgetKept(dbs: string[]): Promise<void> {
+	dbs.forEach(forgetWhole);
+	forgetCopies(dbs);
+	forgetIcons(dbs);
+	forgetMoves(dbs);
+	await forgetDays(dbs).catch(() => {});
+}
+
+/**
+ * Nothing kept of `dbs`, whose files «Sign out and clear this device» removed (da_g9ye1pyb): this tab, which
+ * loads next, and every other tab on one of them, which then loads `home`, forget them and are latched.
+ */
+export async function forgetAll(dbs: string[], home: string): Promise<void> {
+	resets?.postMessage({ home, dbs });
+	const gone = forgetKept(dbs);
+	latch();
+	await gone;
+	if (dbs.includes(currentDb())) sessionStorage.clear();
 }
 
 /** Whether nothing is out: every request sent to the worker has answered. */

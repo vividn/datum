@@ -140,6 +140,15 @@ export async function moveDays(from: string, to: string): Promise<void> {
 	await new Promise((resolve) => (tx.oncomplete = tx.onerror = tx.onabort = resolve));
 }
 
+/** `dbs`' kept days gone, and none of theirs kept again by this page (`forgetAll`, #lib/db.ts). */
+export async function forgetDays(dbs: string[]): Promise<void> {
+	for (const db of dbs) loaded.delete(db);
+	const tx = (await open())?.transaction(STORE, 'readwrite');
+	if (!tx) return;
+	for (const db of dbs) tx.objectStore(STORE).delete(rowsOf(db));
+	await new Promise((resolve) => (tx.oncomplete = tx.onerror = tx.onabort = resolve));
+}
+
 /** Write `row`, if any, and drop from `kept` and the store the dates past `MONTH` of each size and the sizes past `SIZES` of each group. */
 function write(db: string, kept: Kept, row?: Row): void {
 	const old: [string, string][] = [];

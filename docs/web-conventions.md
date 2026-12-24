@@ -56,6 +56,9 @@ writing it down.
    A factory reset leaves none of it, in any open tab: `latchAll` (`db.ts`, da_pbub977r) stops
    `setItem`, IndexedDB's `open` and the CLI worker before the stores are cleared, so a module that
    saves on a timer or on `pagehide` needs no latch of its own.
+   «Sign out and clear this device» leaves none of what is kept BY one of the databases it clears
+   (`forgetAll`, `db.ts`, da_g9ye1pyb) and keeps the rest, layouts and settings: a new store keyed by
+   database is added to `forgetKept` there.
    ⚠ *A closed list rots at BOTH ends, and this one had done both by the time it was read again.
    `log.ts` and `tuning.ts` were missing, and they are the rule's best statements of itself. And
    “the widget picker's last choice” was never real: no key for it exists today, and none existed

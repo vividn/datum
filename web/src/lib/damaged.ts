@@ -95,13 +95,15 @@ async function names(dir: FileSystemDirectoryHandle): Promise<string[]> {
 /**
  * Every file of each of `dbs` removed, and the page loaded at `home` (da_2k5n0l1i): SignOut.svelte's
  * «Sign out and clear this device». The files' lock is held until the page goes, as `wipeAll`'s is, so no
- * command makes one again and no worker reads one it kept.
+ * command makes one again and no worker reads one it kept. `forget` clears what else the browser keeps of
+ * them (`forgetAll`, #lib/db.ts), once every file is gone.
  */
-export function removeAll(dbs: string[], home: string): Promise<void> {
+export function removeAll(dbs: string[], home: string, forget: () => Promise<void>): Promise<void> {
 	return withDir(async (dir) => {
 		const names: string[] = [];
 		for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) if (dbs.some((db) => ofDb(db, name))) names.push(name);
 		for (const name of names) await dir.removeEntry(name);
+		await forget();
 		location.replace(home);
 		await new Promise(() => {});
 	});

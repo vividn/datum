@@ -37,6 +37,24 @@ export const STALE = 'datum.stale.v1';
 /** The fields bar as it last stood (`lastBar` in engine.ts, da-ch6oc): a copy too, and goes with them. */
 export const FIELDS = 'datum.fields.v1';
 
+/** A field's edit not yet written (basics.ts): the next load runs it. */
+export const HELD_EDIT = 'datum-field-basics';
+
+/**
+ * What `dbs` left under the keys above, each one database's and naming it, and their held saves, gone: the
+ * databases cleared from this device (`forgetAll`, #lib/db.ts). Their tabs and layouts stay, this device's own.
+ */
+export function forgetCopies(dbs: string[]): void {
+	for (const key of [STALE, FIELDS, HELD_EDIT]) {
+		try {
+			if (dbs.includes(JSON.parse(get(key) ?? 'null')?.db)) set(key, null);
+		} catch {
+			// Unreadable, so nobody's: its reader passes over it too.
+		}
+	}
+	for (const db of dbs) set(SAVES + db, null);
+}
+
 function set(key: string, value: string | null): void {
 	for (const retry of [false, true]) {
 		try {

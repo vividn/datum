@@ -74,6 +74,17 @@ function moves(): { from: string; to: string; at: number }[] {
 	}
 }
 
+/** The moves from or to `dbs` dropped: the databases cleared from this device (`forgetAll`, #lib/db.ts). */
+export function forgetMoves(dbs: string[]): void {
+	try {
+		const kept = moves().filter((m) => !dbs.includes(m.from) && !dbs.includes(m.to));
+		if (kept.length) localStorage.setItem(MOVED_KEY, JSON.stringify(kept));
+		else localStorage.removeItem(MOVED_KEY);
+	} catch {
+		// Refused: nothing was kept.
+	}
+}
+
 /**
  * Follow every move of this tab's database it missed, one after another, to where they lead.
  * Not in a frame (a guide's demo, da-2fxiz), which is no tab and shares the tab's record.

@@ -38,6 +38,12 @@ icons.subscribe((all) => {
 		// Storage refused: the icons hold for this page alone.
 	}
 });
+// Another tab's change is this one's, or this one's next would write back an icon that tab dropped.
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => e.key === KEY && icons.set(stored()));
+
+/** `dbs`' icons dropped: the databases cleared from this device (`forgetAll`, #lib/db.ts). */
+export const forgetIcons = (dbs: string[]): void =>
+	icons.set(Object.fromEntries(Object.entries(stored()).filter(([db]) => !dbs.includes(db))));
 
 /**
  * Read the open database's icon, or set it to `icon` first, and keep it. A name this page cannot draw is kept as

@@ -156,3 +156,106 @@ test('the only device: its own words, and clearing asks a second time before del
 		assert.match(await cli(app, ['tail']), /coffee/);
 	}, FRESH);
 });
+
+/** The databases with a day's picture kept (#lib/heldDays.ts), after `put`'s rows, one for each it names, are kept too. */
+const heldDbs = (page, put = []) =>
+	page.evaluate(
+		(put) =>
+			new Promise((resolve, reject) => {
+				const request = indexedDB.open('datum-held-days', 1);
+				request.onupgradeneeded = () => request.result.createObjectStore('days', { keyPath: ['db', 'size', 'date'] });
+				request.onerror = () => reject(request.error);
+				request.onsuccess = () => {
+					const tx = request.result.transaction('days', 'readwrite');
+					const store = tx.objectStore('days');
+					for (const db of put) store.put({ db, size: 'layer', date: '2026-01-01', svg: '<svg/>', at: 1 });
+					const all = store.getAll();
+					tx.oncomplete = () => (request.result.close(), resolve([...new Set(all.result.map((row) => row.db))].sort()));
+				};
+			}),
+		put
+	);
+
+/** Type `line` at the bar and wait until the store holds it. */
+async function typed(page, line) {
+	const input = page.locator('.prompt-bar input');
+	await input.fill(line);
+	await input.press('Enter');
+	await until(
+		() => page.evaluate((line) => Object.entries(localStorage).some(([k, v]) => k.startsWith('datum.repl.v1') && v.includes(line)), line),
+		Boolean
+	);
+}
+
+/** What a sign-out keeps, being the device's and no database's: its layouts and tabs, its settings, and what it was told once. */
+const KEPT = /^datum(\.layout\.|\.bar\.|\.command-pane\.|\.tour|-client-id$|-device-|-username$|-help-open$|\.accountPasskey|\.onePasskeyNotNow$|\.sync|\.pkarrRelay$|\.liftHoldMs$)/;
+
+for (const tabs of [1, 2])
+	test(`clearing with ${tabs === 1 ? 'one tab' : 'two tabs'} open leaves nothing kept of the account’s database, in any tab, and all of another’s (da_g9ye1pyb)`, async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await cli(app, ['sync', 'new-invite', '--expires', '1d']);
+			const local = await app.newTab('?db=other');
+			await typed(local.page, 'occur water');
+			await local.page.evaluate(() => (window.mark = 'here'));
+			await page.bringToFront();
+			await typed(page, 'occur coffee');
+			await typed(page, 'occur tea');
+			const pages = [page];
+			if (tabs === 2) {
+				const second = await app.newTab('');
+				await typed(second.page, 'occur milk');
+				pages.push(second.page);
+				await page.bringToFront();
+			}
+			await signedInAsAdmin(app);
+			assert.deepEqual(await heldDbs(page, ['datum', 'other']), ['datum', 'other']);
+			// As a visit leaves them: an icon each, a rename, an edit not yet written and a purge's mark.
+			await page.evaluate(() => {
+				localStorage.setItem('datum-db-icons', JSON.stringify({ datum: 'sun', other: 'moon' }));
+				localStorage.setItem('datum.db.moved', JSON.stringify([{ from: 'old', to: 'datum', at: 1 }, { from: 'was', to: 'other', at: 1 }]));
+				localStorage.setItem('datum-field-basics', JSON.stringify({ db: 'datum', argv: ['occur', 'secret'] }));
+				localStorage.setItem('datum.repl.v1.purged', '["purge:x"]');
+				localStorage.setItem('datum.stale.v1', JSON.stringify({ db: 'datum', copies: { x: 'coffee' } }));
+			});
+
+			const sheet = await openSheet(app);
+			await sheet.locator('[data-out="clear"]').click();
+			const dialog = page.locator('dialog.confirm');
+			await dialog.locator('input').fill('delete');
+			const loaded = Promise.all(pages.map((p) => p.waitForEvent('load', { timeout: 60_000 })));
+			await dialog.getByRole('button', { name: 'delete for good' }).click();
+			await loaded;
+
+			for (const p of pages) {
+				await p.bringToFront();
+				await ready(p);
+				await p.locator('.prompt-bar input').press('ArrowUp');
+				assert.equal(await p.locator('.prompt-bar input').inputValue(), '');
+			}
+			assert.equal(await local.page.evaluate(() => window.mark), 'here', 'a tab on another database is not loaded again');
+			const kept = await page.evaluate(() => ({ ...localStorage }));
+			assert.doesNotMatch(JSON.stringify(kept), /coffee|milk|secret/);
+			// What the fresh `datum` writes for itself at a load, and `other`'s own.
+			const ofOther = ['datum.repl.v1:other', 'datum-db-icons', 'datum.db.moved'];
+			const anew = ['datum.fields.v1', 'datum.stale.v1'];
+			assert.deepEqual(Object.keys(kept).filter((k) => !KEPT.test(k) && !anew.includes(k)).sort(), ofOther.sort());
+			assert.match(kept['datum.repl.v1:other'], /occur water/);
+			assert.deepEqual(JSON.parse(kept['datum-db-icons']), { other: 'moon' });
+			assert.deepEqual(JSON.parse(kept['datum.db.moved']).map((m) => m.to), ['other']);
+			assert.ok((await heldDbs(page)).includes('other'));
+			assert.equal(
+				await page.evaluate(
+					() =>
+						new Promise((resolve) => {
+							const request = indexedDB.open('datum-held-days', 1);
+							request.onsuccess = () => {
+								const row = request.result.transaction('days').objectStore('days').get(['datum', 'layer', '2026-01-01']);
+								row.onsuccess = () => (request.result.close(), resolve(row.result ?? null));
+							};
+						})
+				),
+				null
+			);
+		}, FRESH);
+	});

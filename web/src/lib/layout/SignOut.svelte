@@ -19,6 +19,7 @@
 	import { confirm } from '#lib/confirm.ts';
 	import { removeAll } from '#lib/damaged.ts';
 	import { currentDb, INTERNAL_DB } from '#lib/database.ts';
+	import { forgetAll } from '#lib/db.ts';
 	import { listDatabases } from '#lib/databases.ts';
 	import { cliError, type RunResult } from '#lib/run.ts';
 	import { deliverMs, syncedSince, unheld } from '#lib/sync.ts';
@@ -101,7 +102,7 @@
 			setAccount(null);
 			const mine = plan!.mine.map((m) => m.db);
 			plan = null;
-			if (clear && mine.length) await removeAll(mine, mine.includes(currentDb()) ? resolve('/') : location.href);
+			if (clear && mine.length) await removeAll(mine, mine.includes(currentDb()) ? resolve('/') : location.href, () => forgetAll(mine, resolve('/')));
 		});
 </script>
 

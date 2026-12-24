@@ -14,9 +14,9 @@ import { renameFieldArgv } from '#lib/calls.ts';
 import { ask, choose } from '#lib/confirm.ts';
 import { currentDb } from '#lib/database.ts';
 import { run } from '#lib/run.ts';
+import { HELD_EDIT as KEY } from './draft.js';
 import { press, renamed } from './engine.js';
 
-const KEY = 'datum-field-basics';
 
 /** `wrote` runs once it is written, in this load alone. */
 type Held = { db: string; argv: string[]; wrote?: () => void };
