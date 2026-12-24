@@ -15,6 +15,10 @@
 // to fall into»). Every tab stands at a PLACE along the bar, a fraction while
 // it moves, and springs to the one it is due; the tab that is up is at the
 // pointer's. How a place is drawn is the bar's (`seat`).
+// Held at the first or last place, it turns the bar's page and goes along
+// (da_h0gdlb52, vividn, 2026-12-24: «dragging root tabs to the edges should
+// switch to the next page over if it is there so that the tabs don't get
+// stuck on their tab page»), and again each `DWELL_MS` it stays there.
 // Letting go moves the tab; Escape and a cancelled pointer put it back, the
 // same springs taking it there. Either way the click the drag leaves behind
 // is swallowed, so a drag never also switches or opens the menu.
@@ -31,6 +35,8 @@ import { HOLD_MS, swallowTail } from '#lib/hold.ts';
 
 /** How far a mouse moves before a press is a drag, and a finger before it is a swipe. */
 const SLOP = 6;
+/** How long a tab that is up is held at an end before the page turns. */
+const DWELL_MS = 600;
 /** The springs, `ω` and `ζ`: a small overshoot, settled in about 250 ms; under `prefers-reduced-motion`, none and shorter. */
 const SPRING = [26, 0.6];
 const PLAIN = [32, 1];
@@ -48,6 +54,10 @@ export interface Reordering {
 	tabs: string;
 	/** Move the tab at `from` so that it ends at `to`, counted without the temporary tab. */
 	move: (from: number, to: number) => void;
+	/** Turn the page `by`, the tab at `from` going along, drawn before this returns; whether there is one that way. */
+	turn: (from: number, by: number) => boolean;
+	/** A drag that turned pages was given up: the first page again, the tab in its place. */
+	back: () => void;
 	/**
 	 * A tab held and let go without moving, or asked for its context menu:
 	 * whether it acted, since a context menu it did nothing with is left
@@ -87,6 +97,12 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 	/** The pointer along the bar, and the index the tab would land at: `from`, until it moves. */
 	let x = 0;
 	let to = -1;
+	/** The place it was picked up from, whatever page shows now. */
+	let origin = 0;
+	/** The end it is held at, -1 or 1, the wait there, and whether it has turned a page. */
+	let edge = 0;
+	let dwell: ReturnType<typeof setTimeout> | undefined;
+	let turned = false;
 	/** Where place 0 begins along the bar, and how far apart the places are. */
 	let first = 0;
 	let pitch = 1;
@@ -135,7 +151,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 			if (!m) moving.set(tab, (m = { place: { at: held.places[i], speed: 0 }, up: { at: 0, speed: 0 } }));
 			if (dragging && tab === up) {
 				const ends = [held.places[0], held.places[tabs.length - 1]];
-				m.place = { at: Math.min(Math.max(ends[0], held.places[press!.from] + (x - begun()) / pitch), ends[1]), speed: 0 };
+				m.place = { at: Math.min(Math.max(ends[0], origin + (x - begun()) / pitch), ends[1]), speed: 0 };
 			} else busy = spring(m.place, due) || busy;
 			busy = spring(m.up, tab === up && (still || dragging) ? 1 : 0) || busy;
 			// Until it has settled, where `data-dragging` ends as it is let go.
@@ -162,6 +178,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		x = along(event);
 		press = { id: event.pointerId, x: event.clientX, y: event.clientY, tab, from: all().indexOf(tab) };
 		to = rest();
+		origin = held.places[press.from];
 		const touch = event.pointerType === 'touch';
 		timer = setTimeout(() => {
 			still = true;
@@ -222,14 +239,35 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		if (!press) return;
 		const { from } = press;
 		to = held.places.filter((p, i) => i !== from && i !== held.temp && first + (p + 0.5) * pitch < x).length;
+		const at = (x - first) / pitch;
+		// Not until it has moved: a tab held still at an end is a hold.
+		const end = !wandered ? 0 : at < 1 ? -1 : at >= held.places[held.places.length - 1] ? 1 : 0;
+		if (end !== edge) {
+			clearTimeout(dwell);
+			edge = end;
+			if (end) dwell = setTimeout(over, DWELL_MS);
+		}
 		run();
+	}
+
+	/** Held at an end for `DWELL_MS`: the page turned, if there is one, and the wait begun again. */
+	function over() {
+		if (!press || !held.turn(press.from, edge)) return;
+		turned = true;
+		press.from = all().indexOf(press.tab);
+		// Lost if the page's tabs were put in around it.
+		press.tab.setPointerCapture(press.id);
+		edge = 0;
+		track();
 	}
 
 	function up(event: PointerEvent) {
 		if (!press || event.pointerId !== press.id) return;
-		const moved = dragging && (to !== rest() || (press.from === held.temp && wandered)) ? [press.from, to] : null;
+		const moved = dragging && (turned || to !== rest() || (press.from === held.temp && wandered)) ? [press.from, to] : null;
 		const stayed = still && !wandered && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP;
 		const [tab, dragged, from, bin] = [press.tab, dragging, press.from, binned(event)];
+		// Let go on the page shown, which `end` would turn back.
+		if (moved) turned = false;
 		end();
 		if (bin) held.close(from);
 		else if (moved) held.move(moved[0], moved[1]);
@@ -248,6 +286,10 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 	/** The tab let go, for the springs to settle; a drag's click swallowed. */
 	function end() {
 		clearTimeout(timer);
+		clearTimeout(dwell);
+		edge = 0;
+		if (turned) held.back();
+		turned = false;
 		if (dragging) {
 			swallowTail();
 			held.carry();

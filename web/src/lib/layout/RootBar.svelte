@@ -61,7 +61,7 @@
 	«sync paused» (da-wlbyx), a session's apply (da-a7oa4), and the ⚠ of a sync notice (da-8fucg).
 -->
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { flushSync, tick } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { Tween, prefersReducedMotion } from 'svelte/motion';
 	import { cubicOut } from 'svelte/easing';
@@ -164,9 +164,35 @@
 		watch.observe(el);
 		return () => watch.disconnect();
 	});
+	/** A tab a drag has taken over to another page (da_h0gdlb52), where it stands until it is let go, and the page it came from. */
+	let guest: { id: string; to: number; page: number } | null = $state(null);
+	const order = $derived.by(() => {
+		const b = own.find((b) => b.tab.id === guest?.id);
+		return b ? own.filter((o) => o !== b).toSpliced(guest!.to, 0, b) : own;
+	});
+	/** Turn the page under the tab that is up, taking it along; the temporary one is on every page. No wrapping round. */
+	function turnWith(from: number, by: number): boolean {
+		const { tab } = bar[from];
+		const to = page + by;
+		// The last page may hold the «+» alone, where only a tab more, the temporary one, has a place.
+		if ($editing || to < 0 || to * places >= count + (tab.temp ? 1 : 0)) return false;
+		guest = { id: tab.id, to: Math.min(to * places + (by > 0 ? places : 1), count) - 1, page: guest?.page ?? page };
+		turned = to;
+		flushSync();
+		return true;
+	}
+	/** A dragged tab let go at `to` of the page shown, which stays shown, wherever the tab in front is. */
+	async function drop(from: number, to: number) {
+		const at = page * places + to;
+		const placed = placeTab(bar[from].tab.id, at);
+		guest = null;
+		await tick();
+		turned = Math.floor(at / places);
+		await placed;
+	}
 	/** The tabs page `k` shows, each by its index in the list and where it stands, the temporary one in the middle. */
 	const shownOn = (k: number) => {
-		const on = own.slice(k * places, (k + 1) * places).map((b, p) => ({ ...b, at: stand(p) }));
+		const on = order.slice(k * places, (k + 1) * places).map((b, p) => ({ ...b, at: stand(p) }));
 		return temp ? on.toSpliced(half, 0, { ...temp, at: half }) : on;
 	};
 	const bar = $derived(shownOn(page));
@@ -808,10 +834,19 @@
 			temp: bar.findIndex((b) => b.tab.temp),
 			size: middle,
 			seat,
-			move: (from, to) => void attempt(() => placeTab(bar[from].tab.id, page * places + to)),
+			move: (from, to) => void attempt(() => drop(from, to)),
+			turn: turnWith,
+			back: () => {
+				if (guest) turned = guest.page;
+				guest = null;
+			},
 			carry: (over) => (carried = over),
 			bin: () => bin,
-			close: (from) => close(bar[from].i),
+			close: (from) => {
+				const { i } = bar[from];
+				guest = null;
+				close(i);
+			},
 			hold: (tab) => tab.getAttribute('aria-selected') === 'true' && (enter(), true)
 		}}
 	>

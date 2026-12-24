@@ -338,3 +338,150 @@ test('a phone on its side has them at the top corners of the rail', () =>
 		},
 		{ ...PHONE, viewport: { width: 844, height: 390 }, resize: true, home: THREE }
 	));
+
+/** `name`'s tab picked up, by a finger or a mouse, to be moved to a point and let go. */
+async function pickUp(page, name, touch) {
+	const box = await page.locator(`nav.root-bar .tabs:not(.passing) [data-layout="${name}"]`).boundingBox();
+	let [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+	const cdp = await page.context().newCDPSession(page);
+	const send = (type) =>
+		touch
+			? cdp.send('Input.dispatchTouchEvent', { type: { down: 'touchStart', move: 'touchMove', up: 'touchEnd' }[type], touchPoints: type === 'up' ? [] : [{ x, y }] })
+			: type === 'move' ? page.mouse.move(x, y) : page.mouse[type]();
+	if (!touch) await page.mouse.move(x, y);
+	await send('down');
+	await page.locator(`nav.root-bar [data-layout="${name}"][data-dragging]`).waitFor();
+	return {
+		async to(x1, y1) {
+			const [x0, y0] = [x, y];
+			for (let i = 1; i <= 8; i++) {
+				[x, y] = [x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8];
+				await send('move');
+			}
+		},
+		off: () => send('up')
+	};
+}
+
+/** Eight tabs: six, then two and the «+». */
+const EIGHT = { names: [...HOME.names, 'docs'], active: 2, temp: null };
+
+// da_h0gdlb52, vividn, 2026-12-24: «dragging root tabs to the edges should switch to the next page over if it is there
+// so that the tabs don't get stuck on their tab page».
+for (const [where, opts, touch] of [
+	['at a phone’s foot', PHONE, true],
+	['down the rail', { viewport: { width: 1280, height: 480 } }, false]
+])
+	test(`${where}, a tab held at the bar's end turns the page and is dropped there, and back again`, () =>
+		withApp(
+			async (app) => {
+				const { page, errors } = app;
+				/** The page's tabs, down the rail or across. */
+				const tabs = () =>
+					page.locator('nav.root-bar .tabs:not(.passing) [role="tab"]').evaluateAll(
+						(all, side) => all.sort((a, b) => a.getBoundingClientRect()[side] - b.getBoundingClientRect()[side]).map((t) => t.dataset.layout),
+						touch ? 'left' : 'top'
+					);
+				const shows = (names) => until(tabs, (now) => now.join() === names.join());
+				const dot = (n) => page.locator(`nav.root-bar .dot.on[aria-label^="page ${n} of"]`).waitFor();
+				const settled = () => until(() => page.locator('nav.root-bar [data-lifted]').count(), (n) => n === 0);
+				await until(tabs, (now) => now.length >= 4);
+				const one = await tabs();
+				const two = EIGHT.names.slice(one.length);
+				assert.ok(two.length >= 2 && two.length < one.length, `the pages are ${one} and ${two}`);
+				const ends = await page.locator('nav.root-bar .tabs').evaluate((strip) => {
+					const all = [...strip.children].map((t) => t.getBoundingClientRect());
+					const mid = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+					return [mid(all[0]), mid(all.at(-1))];
+				});
+				const [first, last] = touch ? [[ends[0][0] - 8, ends[0][1]], [ends[1][0] + 8, ends[1][1]]] : [[ends[0][0], ends[0][1] - 8], [ends[1][0], ends[1][1] + 8]];
+				const [moved, ...rest] = one;
+
+				// Given up on page two, it is back in its place on page one.
+				let held = await pickUp(page, moved, touch);
+				await held.to(...last);
+				await dot(2);
+				await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })));
+				await dot(1);
+				await held.off();
+				await shows(one);
+				await settled();
+
+				// On to page two, where the far end turns nothing, though pages wrap; let go there, at its last place.
+				held = await pickUp(page, moved, touch);
+				await held.to(...last);
+				await dot(2);
+				if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/carried-${touch ? 'phone' : 'rail'}.png` });
+				await page.waitForTimeout(1500);
+				await dot(2);
+				await held.off();
+				const there = [...two.slice(1), moved];
+				await shows(there);
+				await settled();
+				await dot(2);
+				assert.equal(await page.locator('[role="menu"]').count(), 0);
+				await app.reload();
+				await dot(1);
+				await shows([...rest, two[0]]);
+				await page.locator('nav.root-bar .dot').nth(1).click();
+				await shows(there);
+
+				// And back to page one, at its first place.
+				held = await pickUp(page, moved, touch);
+				await held.to(...first);
+				await dot(1);
+				await held.off();
+				await shows(one);
+				await settled();
+				await app.reload();
+				await shows(one);
+				assert.deepEqual(errors, []);
+			},
+			{ ...opts, home: EIGHT, prepare: (context) => context.addInitScript(() => localStorage.setItem('datum.layout.wrap.v1', 'on')) }
+		));
+
+test('the temporary tab held at the end goes to a page of the «+» alone and is kept there; another tab does not', () =>
+	withApp(
+		async ({ page, errors }) => {
+			await page.evaluate(() => window.datum.shell.openPlace('docs'));
+			await page.locator('nav.root-bar [data-layout="docs"][aria-selected="true"]').waitFor();
+			await until(() => bar(page), (b) => b.join() === [...FIRST.slice(0, 3), 'docs', ...FIRST.slice(3)].join());
+			const box = await page.locator('nav.root-bar').boundingBox();
+			const end = [box.x + box.width - 8, box.y + 20];
+			let held = await pickUp(page, 'welcome', true);
+			await held.to(...end);
+			await page.waitForTimeout(1500);
+			await page.locator('nav.root-bar .dot.on[aria-label="page 1 of 2"]').waitFor();
+			await held.off();
+			await until(() => page.locator('nav.root-bar [data-lifted]').count(), (n) => n === 0);
+			held = await pickUp(page, 'docs', true);
+			await held.to(...end);
+			await page.locator('nav.root-bar .dot.on[aria-label="page 2 of 2"]').waitFor();
+			await held.off();
+			await until(() => bar(page), (b) => b.join() === 'docs,+');
+			assert.equal(await page.locator('nav.root-bar .tab.temp').count(), 0);
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, home: { names: FIRST, active: 0, temp: null } }
+	));
+
+// The ✕ is da_rdhya8ik's: over on another page it closes the tab that is up, not the one in its place on the first.
+test('a tab taken over to the next page and let go on the ✕ there is the one closed', () =>
+	withApp(
+		async ({ page, errors }) => {
+			await until(() => bar(page), (b) => b.join() === FIRST.join());
+			const box = await page.locator('nav.root-bar').boundingBox();
+			const slot = await page.locator('nav.root-bar .opener').boundingBox();
+			const y = slot.y + slot.height / 2;
+			const held = await pickUp(page, 'fieldlist', true);
+			await held.to(box.x + box.width - 8, y);
+			await page.locator('nav.root-bar .dot.on[aria-label="page 2 of 2"]').waitFor();
+			await held.to(slot.x + slot.width / 2, y);
+			await page.locator('nav.root-bar .closer.over').waitFor();
+			await held.off();
+			const left = EIGHT.names.filter((name) => name !== 'fieldlist');
+			await until(() => page.evaluate(() => window.datum.layout.current().root.tabs.map((t) => t.layout)), (now) => now.join() === left.join());
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, home: EIGHT }
+	));
