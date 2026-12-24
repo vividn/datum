@@ -107,7 +107,7 @@ laid out the same way.
   a `FAILED` or a red `ERROR!` that opens the output on a tap. ON A PHONE that tab is in a plain strip in the output's shade, a row of the shell's between the input
   and the tabs (`LastStrip.svelte`, da_wf1dkjjt), the command's undo right after it (`undoable`, `undoNewest`, layout/engine.ts),
   both fading, and then the row is empty. The ROUGH PATCH, whose swipe turns the root tabs (`.swipe-strip`, PaneFrame.svelte), is the gap
-  between the widgets and the time controls, 48px on a phone (40 on one up to 700px tall) so a thumb on it is clear of the clock (da_su5inevc); a swipe is what it started on's. The `❯` is a button that opens the output
+  between the widgets and the time controls, 29px on a phone (24 on one up to 700px tall; da_su5inevc, da_k8vmb16m); a swipe is what it started on's. The `❯` is a button that opens the output
   section and shuts it, turning a quarter and filling as far as it is open (da_zyy0ghv5, da_qtkrvhn2). No command widget opens over it (da_l7mntrg4):
   the commands for the entries selected are a row under their cards in Collect (`ENTRY_COMMANDS`, `#lib/commands.ts`). OVER the bar is the history, oldest first and the
   newest nearest the input (`#lib/BarLog.svelte`), its rows scrolling as

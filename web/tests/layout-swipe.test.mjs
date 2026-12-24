@@ -141,7 +141,7 @@ describe('the swipe strip', () => {
 			async ({ page }) => {
 				assert.equal(await shown(page), 'main');
 				const [strip, bar] = await Promise.all([STRIP, '.prompt-bar'].map((s) => box(page, s)));
-				assert.ok(strip.height >= 40, `the strip is ${strip.height}px tall`);
+				assert.ok(Math.abs(strip.height - 24) <= 1, `the strip is ${strip.height}px tall`);
 				assert.equal(strip.width, bar.width, 'edge to edge');
 				assert.ok(Math.abs(strip.y + strip.height - bar.y) <= 0.5, `the strip ends at ${strip.y + strip.height}, the bar starts at ${bar.y}`);
 				assert.equal((await page.locator(STRIP).textContent()).trim(), '', 'the strip has words at rest');
@@ -224,6 +224,7 @@ describe('the swipe strip', () => {
 				async ({ page }) => {
 					const clock = '.time-row [data-time-bubble]';
 					const strip = await box(page, STRIP);
+					assert.ok(Math.abs(strip.height - 29) <= 1, `the strip is ${strip.height}px tall`);
 					const time = await box(page, clock);
 					const [patch, row] = [strip.y + strip.height / 2, time.y + time.height / 2];
 					const x = width / 2;
@@ -232,7 +233,7 @@ describe('the swipe strip', () => {
 						for (let y = Math.ceil(top); y < foot; y++) if (document.elementFromPoint(x, y)?.closest('.swipe-strip')) n++;
 						return n;
 					}, [x, strip.y, time.y]);
-					assert.ok(clear >= 42, `${clear}px of the patch over the clock are its own`);
+					assert.ok(clear >= 23, `${clear}px of the patch over the clock are its own`);
 					const pills = () => page.evaluate(() => window.datum.bar.pills().map((p) => p.text));
 
 					await swipe(page, x, row, -100, patch - row);
@@ -364,7 +365,7 @@ describe('the swipe strip', () => {
 		await withApp(
 			async ({ page }) => {
 				const strip = await box(page, STRIP);
-				assert.ok(strip.height >= 40, `the strip is ${strip.height}px tall at 412×563`);
+				assert.ok(Math.abs(strip.height - 24) <= 1, `the strip is ${strip.height}px tall at 412×563`);
 				await swipe(page, 250, strip.y + strip.height / 2, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 			},

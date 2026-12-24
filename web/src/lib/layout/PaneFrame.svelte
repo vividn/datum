@@ -2034,25 +2034,25 @@
 	   (da-sz4f6), vividn, 2026-10-31: «increase the height of the rough patch
 	   x1.3»: 16px to 20.8px. Set on the page rather than the section, so
 	   the bar's warnings stand over the strip, not under it (PromptBar.svelte,
-	   da-ahwmc). On a phone it is 48px (da_su5inevc), vividn, 2026-12-24: «increase the
-	   margin between the widgets and the time controls and make this the new
-	   rough patch», a finger's 44px clear of the clock's own reach over its
-	   row, so a swipe meant for the page does not take hold of the clock. */
+	   da-ahwmc). On a phone it is the margin between the widgets and the time
+	   controls (da_su5inevc), 28.8px (da_k8vmb16m), vividn, 2026-12-24: «that
+	   rough patch is way too big now. it eats up too much real estate like
+	   that. let's make it 60% of it's current width», which was 48px. */
 	:global(:root:has(section.stripped)) {
 		--strip-rise: 0px;
 		--strip-height: calc(0.75rem + var(--strip-rise));
 	}
 	@media (max-width: 720px) {
 		:global(:root:has(section.stripped)) {
-			/* Over the page's own 0.75rem: 48px in all. */
-			--strip-rise: 2.25rem;
+			/* Over the page's own 0.75rem: 28.8px in all. */
+			--strip-rise: 1.05rem;
 			--tall-more: var(--strip-rise);
 		}
 	}
-	/* A short phone's is 40px: at 390×664 Collect's rows have too little room under 48 (collect-rest and collect-kinds tests) */
+	/* A short phone's is 24px, 60% of its 40: at 390×664 Collect's rows have little room (collect-rest and collect-kinds tests) */
 	@media (max-width: 720px) and (max-height: 700px) {
 		:global(:root:has(section.stripped)) {
-			--strip-rise: 1.75rem;
+			--strip-rise: 0.75rem;
 		}
 	}
 	@media (min-width: 721px) and (min-height: 600px) {
