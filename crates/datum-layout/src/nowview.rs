@@ -636,8 +636,10 @@ pub const DEFAULT_DAY_HEIGHT: f64 = 250.0;
 /// Then a sixteenth, until vividn, 2026-10-26: «Make the "now" section a
 /// bit wider with a yellow now written under it» (da-6csum); then a tenth,
 /// until vividn, 2026-10-27: «increase the size of the now section some
-/// too, maybe twice as big» (da-dv45l).
-pub const NOW_STRIP_FRACTION: f64 = 1.0 / 5.0;
+/// too, maybe twice as big» (da-dv45l); then a fifth, until vividn,
+/// 2026-12-24: «reduce the width of the now section a bit maybe to 66% of
+/// its current width» (da_cnywesj8).
+pub const NOW_STRIP_FRACTION: f64 = 0.66 / 5.0;
 
 /// The knobs `datum nowview` exposes that affect geometry. Everything else
 /// nowview needs is derived — that derivation is [`nowview_config`], and it
@@ -1051,7 +1053,7 @@ mod config_tests {
     /// scale, 99px of a 15m window's 400 — a tenth since da-6csum, and a
     /// fifth since da-dv45l.
     #[test]
-    fn now_strip_is_a_fifth_of_the_plot_at_any_window() {
+    fn now_strip_is_the_same_share_of_the_plot_at_any_window() {
         for history_minutes in [5.0, 15.0, 360.0] {
             let geom = NowviewGeometry {
                 history_minutes,
@@ -1060,7 +1062,11 @@ mod config_tests {
             };
             let cfg = nowview_config(Vec::new(), 0, 0, None, &geom);
             assert_eq!(cfg.width, 400.0);
-            assert_eq!(cfg.right_panel_width, 396.0 / 5.0, "{history_minutes}m");
+            assert_eq!(
+                cfg.right_panel_width,
+                396.0 * NOW_STRIP_FRACTION,
+                "{history_minutes}m"
+            );
         }
     }
 
@@ -1130,25 +1136,25 @@ mod config_tests {
         };
         let (at, min) = (1_000_000_i64, 60_000);
         let cfg = nowview_config(Vec::new(), at, at + 60 * min, Some(at), &geom);
-        assert_eq!(cfg.right_panel_width, 80.0);
-        // 80px of a 320px half hour is 7.5 minutes more.
+        assert!((cfg.right_panel_width - 52.8).abs() < 1e-9);
+        // 52.8px of a 347.2px half hour is 4m33.7s more.
         let day = &cfg.days[0];
         assert_eq!(
             (day.start_ms, day.end_ms),
-            (at - 15 * min, at + 22 * min + 30_000)
+            (at - 15 * min, at + 15 * min + 273_732)
         );
         assert_eq!(day.spans.len(), 1);
-        assert_eq!((day.spans[0].lo, day.spans[0].hi), (0.0, 1.25));
+        assert_eq!(day.spans[0].lo, 0.0);
+        assert!((day.spans[0].hi - 400.0 / 347.2).abs() < 1e-9);
         let ticks = cfg.axis_ticks_override.unwrap();
         let labels: Vec<&str> = ticks.iter().map(|t| t.label.as_str()).collect();
         assert_eq!(
             labels,
-            vec!["t-15m", "t-10m", "t-5m", "", "t+5m", "t+10m", "t+15m", "t+20m"]
+            vec!["t-15m", "t-10m", "t-5m", "", "t+5m", "t+10m", "t+15m"]
         );
         let at = |label: &str| ticks.iter().find(|t| t.label == label).unwrap().time_pos;
-        assert!((at("") - 160.0).abs() < 1e-9);
-        assert!((at("t+15m") - 320.0).abs() < 1e-9);
-        assert!((at("t+20m") - 320.0 * 35.0 / 30.0).abs() < 1e-9);
+        assert!((at("") - 173.6).abs() < 1e-9);
+        assert!((at("t+15m") - 347.2).abs() < 1e-9);
     }
 
     /// da-zccjs: the ticks count from the instant, not from the window's
@@ -1167,7 +1173,7 @@ mod config_tests {
             ticks.into_iter().map(|t| t.label).collect()
         };
         // Now an hour after the middle: the window runs -75m to -45m, and on
-        // to -37m30s in the strip's room.
+        // to -40m26s in the strip's room.
         let l = labels(nowview_config(
             Vec::new(),
             middle,
@@ -1175,7 +1181,7 @@ mod config_tests {
             None,
             &geom,
         ));
-        assert_eq!((l[0].as_str(), l[l.len() - 1].as_str()), ("-75m", "-40m"));
+        assert_eq!((l[0].as_str(), l[l.len() - 1].as_str()), ("-75m", "-45m"));
         // A selected time 5m after the middle: -20m to +10m, its own tick
         // unlabelled, where the dashed line is.
         let cfg = nowview_config(Vec::new(), middle, middle, Some(middle + 5 * min), &geom);
@@ -1257,8 +1263,8 @@ mod config_tests {
         let ticks = cfg.axis_ticks_override.unwrap();
         let at = |label: &str| ticks.iter().find(|t| t.label == label).unwrap().time_pos;
         assert!((at("+45m") - 0.0).abs() < 1e-9);
-        assert!((at("+50m") - 320.0 / 6.0).abs() < 1e-9);
-        assert!((at("+80m") - 320.0 * 35.0 / 30.0).abs() < 1e-9);
+        assert!((at("+50m") - 347.2 / 6.0).abs() < 1e-9);
+        assert!((at("+75m") - 347.2).abs() < 1e-9);
     }
 
     /// da-9g3bf: a centred window holding now has the now strip at now, and
@@ -1273,7 +1279,7 @@ mod config_tests {
         // The window is the instant ± 15m; now is 5m before the instant.
         let cfg = nowview_config(Vec::new(), 1_000_000, 1_000_000 - 300_000, None, &geom);
         assert_eq!(cfg.now_ms, 1_000_000 - 300_000);
-        let strip = 400.0 / 5.0;
+        let strip = 400.0 * NOW_STRIP_FRACTION;
         assert_eq!(cfg.right_panel_width, strip);
         let extent = 400.0 - strip;
         let ticks = cfg.axis_ticks_override.unwrap();

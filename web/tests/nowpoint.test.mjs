@@ -1258,9 +1258,9 @@ describe('on a phone', () => {
 				const g = await geometry(page);
 				const axis = await page.locator(`${BAND} svg.svg path.axis`).boundingBox();
 				const y = axis.y + axis.height / 2;
-				// 7½ and 13 minutes back: off every five-minute gridline, which a
+				// 18 and 13 minutes back: clear of the diamond, and off every five-minute gridline, which a
 				// tap on the band would snap to and a scrub does not.
-				const [a, b] = [at(g, 7.5), at(g, 13)];
+				const [a, b] = [at(g, 18), at(g, 13)];
 				await finger(page, { x: a.x, y }, { x: b.x, y });
 				const want = await instantUnder(page, b.x);
 				const got = await until(
@@ -1524,6 +1524,7 @@ const section = (page) =>
 	page.locator(NOWVIEW).evaluate((root) => {
 		const ends = (r) => r && [r.left, r.right];
 		const middle = (el) => el && ((r) => (r.left + r.right) / 2)(el.getBoundingClientRect());
+		const box = (el) => el && ((r) => [r.left, r.top, r.width, r.height])(el.getBoundingClientRect());
 		// The picture's own box, which the band holds, as `geometry` reads it.
 		const band = root.querySelector('svg.svg').closest('.picture').getBoundingClientRect();
 		// The chunk where it is on screen at all: one slid off the band is none.
@@ -1533,10 +1534,10 @@ const section = (page) =>
 		return {
 			band: ends(band),
 			chunk: chunk && chunk.right > band.left + 0.5 && chunk.left < band.right - 0.5 ? ends(chunk) : null,
+			slot: box(root.querySelector('svg.svg rect.now-strip')),
 			word: word && { at: middle(word), shown: getComputedStyle(word).visibility !== 'hidden' },
 			button: button && {
-				at: middle(button),
-				half: button.getBoundingClientRect().width / 2,
+				box: box(button),
 				text: button.textContent.trim(),
 				fill: getComputedStyle(button).backgroundColor,
 				ink: getComputedStyle(button).color
@@ -1556,7 +1557,7 @@ describe('the now section belongs to now (da-dv45l)', () => {
 		['a desktop', {}],
 		['a phone', { ...PHONE, ready: toNowviewTab }]
 	]) {
-		test(`on ${size}: a fifth of the band at the end, at now as it pans, gone with now, and «now →» brings the default back`, async () => {
+		test(`on ${size}: at the end of the band, at now as it pans, gone with now, and «now →», its size, brings the default back`, async () => {
 			await withBand(async (app) => {
 				const { page } = app;
 				await app.spyOnRunner();
@@ -1564,19 +1565,19 @@ describe('the now section belongs to now (da-dv45l)', () => {
 				const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 3, `${what}: ${a} is not ${b}`);
 				const width = (s) => s.band[1] - s.band[0];
 
-				// The default: the strip at the right edge, a fifth of the band
-				// (twice the tenth it was), «now» written in yellow under it,
+				// The default: the strip at the right edge, two thirds of the
+				// fifth of the band it was (da_cnywesj8), «now» written in yellow under it,
 				// and no button.
 				const home = await section(page);
 				near(home.chunk[1], home.band[1], 'on now, the strip ends');
-				const strip = (width(home) - 4) / 5;
-				assert.ok(home.chunk[1] - home.chunk[0] >= strip - 8, `a strip of ${home.chunk[1] - home.chunk[0]}px, not ~${strip}`);
+				const strip = ((width(home) - 4) * 0.66) / 5 - 6;
+				assert.ok(Math.abs(home.chunk[1] - home.chunk[0] - strip) <= 0.5, `a strip of ${home.chunk[1] - home.chunk[0]}px, not ~${strip}`);
 				assert.equal(home.button, null, 'a button on the default window');
 				assert.equal(home.word?.shown, true, '«now» is not written under the strip');
 
 				// Three minutes into the past: now is still on screen, and the
 				// strip with it, moved off toward the right edge, the yellow
-				// button on the axis saying the way.
+				// button where it stood saying the way.
 				await pan(page, 3);
 				const edging = await until(
 					() => section(page),
@@ -1596,7 +1597,9 @@ describe('the now section belongs to now (da-dv45l)', () => {
 				);
 				assert.equal(past.chunk, null, `a section in a window now is not in: ${JSON.stringify(past)}`);
 				assert.equal(past.button.text, 'now →');
-				near(past.button.at + past.button.half, past.band[1], 'the button is not at the right edge');
+				// In the section's place, to the pixel.
+				for (const s of [edging, past])
+					assert.deepEqual(s.button.box.map(Math.round), home.slot.map(Math.round), `the button is not the section's box: ${JSON.stringify(s)}`);
 
 				// On past now (da-v8gzq): the window stops at now, the default
 				// again, with no button.

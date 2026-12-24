@@ -2,17 +2,19 @@
 // by topic so each stays well inside test.mjs's 300 s file cap (da-5rpcr): the
 // nowview's pane, its handles and their wheel, and a pinch.
 
+import assert from 'node:assert/strict';
 import { pane } from './layout.mjs';
+import { until } from './until.mjs';
 
 export const PANE = 'section.pane[data-title="nowview"]';
 
 /**
- * The handle, on the relative axis: on its rightmost tick (da-273ug), so its
- * words are that tick's, whatever the window reaching back `_far`.
+ * The handle, on the relative axis: a fifth of the way back from the window's
+ * end (da_cnywesj8), whatever the window reaching back `_far`.
  */
 export const handle = (page, _far, pane = PANE) => page.locator(`${pane} .nowview-handles .handle[data-axis="rel"]`);
 
-/** A handle's words: the time of the tick it stands on. */
+/** A handle's words: the time it stands at. */
 export const handleWords = (page, far = '-', pane = PANE) => handle(page, far, pane).getAttribute('data-at');
 
 /** A relative time's words (`-1h30m`, `t-45s`) as signed minutes. */
@@ -147,32 +149,27 @@ export const farIs = (page, far, pane = PANE) =>
 	);
 
 /**
- * Wait until each handle of the nowview in `pane` stands on a labelled tick of
- * its axis shown, within a pixel, and says its time (da-273ug): a relative
- * label's words, or a clock label's, which may be its seconds alone (`:30`).
+ * Where the handle of the nowview in `pane` stands along time, and a fifth of the
+ * history back from its now edge, where it should (da_cnywesj8): the history
+ * ends a 6px gap short of the now section's room.
  */
-export const onTicks = (page, pane = PANE) =>
-	page.waitForFunction((pane) => {
-		const p = document.querySelector(pane);
-		const hs = [...(p?.querySelectorAll('.nowview-handles .handle') ?? [])];
-		return (
-			hs.length > 0 &&
-			hs.every((h) => {
-				const y = !!h.closest('.vertical');
-				const along = (e) => {
-					const b = e.getBoundingClientRect();
-					return y ? b.top + b.height / 2 : b.left + b.width / 2;
-				};
-				return [...p.querySelectorAll(`svg.svg .tick-label`)].some(
-					(l) =>
-						getComputedStyle(l).visibility !== 'hidden' &&
-						l.previousElementSibling &&
-						Math.abs(along(l.previousElementSibling) - along(h)) <= 1 &&
-						(h.dataset.at === l.textContent || h.dataset.at.endsWith(l.textContent))
-				);
-			})
-		);
-	}, pane);
+export const fifth = (page, pane = PANE) =>
+	page.locator(pane).evaluate((p) => {
+		const y = !!p.querySelector('.nowview.vertical');
+		const [frame, h] = [p.querySelector('svg.svg').closest('.picture'), p.querySelector('.nowview-handles .handle')].map((e) => e?.getBoundingClientRect());
+		if (!h) return null;
+		const [lo, hi] = y ? [frame.top, frame.bottom] : [frame.left, frame.right];
+		const end = hi - 2 - Number(p.querySelector('.now-slot').getAttribute(y ? 'height' : 'width')) - 6;
+		return { at: y ? h.top + h.height / 2 : h.left + h.width / 2, fifth: end - (end - lo - 2) / 5 };
+	});
+
+/** Wait until the handle stands there, within a pixel; returns where. */
+export async function onFifth(page, pane = PANE) {
+	const stands = (f) => !!f && Math.abs(f.at - f.fifth) <= 1;
+	const f = await until(() => fifth(page, pane), stands);
+	assert.ok(stands(f), `the diamond is not a fifth back: ${JSON.stringify(f)}`);
+	return f;
+}
 
 /** A layout of one nowview pane, as the `main` tab's draft. */
 export const soloNowview = (settings) =>

@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { startApp, stopApp } from './support/app.mjs';
 import { finger } from './support/press.mjs';
 import { until } from './support/until.mjs';
-import { bothWays, NOWVIEW, withAxes, read, pt, pillsOf, ticksOf, rightmost } from './support/nowaxes.mjs';
+import { bothWays, NOWVIEW, withAxes, read, pt, pillsOf } from './support/nowaxes.mjs';
+import { onFifth } from './support/nowview.mjs';
 
 before(startApp);
 after(stopApp);
@@ -59,11 +60,11 @@ bothWays((vertical) => {
 	});
 
 	// vividn, on #1445: «small white diamonds, 2:1 ratio so they are longer
-	// along the axis than sticking out», and 2026-11-13 (da-273ug): «on the
-	// first tick mark of each axis … By first I mean furthest to the right».
-	test('one white 2:1 diamond, on the relative axis’s line and its rightmost tick, none on the clock’s, a press on it no scrub, and no label under it', async () => {
+	// along the axis than sticking out», and 2026-12-24 (da_cnywesj8): «always
+	// put the white triangle 1/5 of the way down the history».
+	test('one white 2:1 diamond, on the relative axis’s line a fifth of the history back, none on the clock’s, a press on it no scrub, and no label under it', async () => {
 		await withAxes(vertical, async ({ page }) => {
-			const ticks = await ticksOf(page);
+			await onFifth(page, NOWVIEW);
 			const seen = await page.locator(NOWVIEW).evaluate((root) => {
 				const svg = root.querySelector('svg.svg');
 				const y = !!svg.querySelector('[data-lo][data-axis="y"]');
@@ -108,9 +109,7 @@ bothWays((vertical) => {
 				assert.deepEqual([h.along, h.out], [20, 10], `${h.axis}: ${h.along} along, ${h.out} out`);
 				assert.match(h.clip, /^polygon/);
 				assert.equal(h.fill, seen.stroke === 'white' ? 'rgb(255, 255, 255)' : seen.stroke);
-				const tick = rightmost(ticks[h.axis]);
-				assert.ok(Math.abs(h.place - tick.at) <= 1, `${h.axis} stands at ${h.place}, its rightmost tick at ${tick.at}: ${JSON.stringify(ticks[h.axis])}`);
-				assert.equal(h.at, tick.word);
+				assert.equal(h.at, '-6m');
 				assert.ok(Math.abs(h.off) <= 1, `${h.axis} is ${h.off}px off its line`);
 				assert.deepEqual(h.under, []);
 			}

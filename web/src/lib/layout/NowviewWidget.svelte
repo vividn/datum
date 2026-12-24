@@ -138,7 +138,7 @@
 	THE NOW SECTION is the CLI's strip of each field's current state, and it
 	belongs to now (da-dv45l, vividn: «it is no longer pinned on the side,
 	but rather it just disappears when panning around»): at the timeline's
-	end on now, a fifth of the picture, and off now standing at now on the
+	end on now, an eighth of the picture, and off now standing at now on the
 	timeline, moving off with it, gone once now is out of the window. A time
 	pill draws no section (vividn: «For selected times, don't display the
 	outset block, just have the nowview as it would be with a dashed line and
@@ -155,16 +155,18 @@
 	vividn: «any time the view is panned off the default, the "now" label
 	under the now section becomes a filled in yellow button with black now
 	written on it. Clicking that button restores the default.» So off now
-	the yellow «now →» is a BUTTON laid over the «now» under the strip, and
-	held to the edge now lies beyond once the strip has gone off it (an
-	arrow says which way), which takes the window back AND the time-based
+	the yellow «now →» is a BUTTON the size of the section and in its place
+	at the window's end, whichever way now lies (its arrow points there), so
+	nothing beside it moves as one becomes the other (da_cnywesj8, vividn,
+	2026-12-24: «just turn it into a button of the same size … so it doesn't
+	jump around as much»), which takes the window back AND the time-based
 	pills away with it — and keeps the window's length: «stretching should
 	always leave now where it is», and a stretch alone does not leave now.
 	It is there from the frame a drag, a coast or a pinch takes the band off
 	now, and goes in the frame one brings it back (da-y6jzs); and the picture
 	on now is kept drawn meanwhile (CliPane's `standby`), so a press, mid-coast
 	or with a run out, shows it at once and asks for nothing.
-	On now with a pill it reads «reset». `← selection` appears when a
+	On now with a pill it is a small «reset» over the «now» under the strip. `← selection` appears when a
 	selection exists that the window does not contain (vividn's second
 	«maybe»).
 
@@ -350,7 +352,7 @@
 	/**
 	 * How many windows the picture is drawn either side (da-vnfr3): SURROUND,
 	 * or three of the longest coast where a window is too short for that to
-	 * hold them — a window being the band, less the now strip's fifth — so a
+	 * hold them — a window being the band, less the now strip's share — so a
 	 * picture asked where a pan lets go holds the next drag and its coast
 	 * either way (`holds`). Never past REACH_MS for that: each day it reaches
 	 * is a day of data asked, and a 12h window on a 100px band wanted 49
@@ -360,7 +362,7 @@
 	 */
 	const surroundOf = (minutes: number) => {
 		const reachable = REACH_MS / (minutes * 60_000);
-		const coast = Math.ceil((3 * COAST_PX) / (0.8 * bandPx));
+		const coast = Math.ceil((3 * COAST_PX) / (0.868 * bandPx));
 		return Math.min(Math.max(SURROUND, coast), reachable < SURROUND ? reachable : Math.floor(reachable));
 	};
 	const surround = $derived(surroundOf(minutes));
@@ -1061,6 +1063,8 @@
 	let landedOn: { pill?: string } | null = null;
 	/** The pill the press in hand is on, as `onPillDown` hands it to `begin`. */
 	let pillDown: string | undefined;
+	/** Whether the press in hand went down on the «now» button: a drag or a pinch from it is the band's, and still, it is the button's click. */
+	let onHome = false;
 	/**
 	 * The press on the handle's axis just out of the diamond, which may be its (da-5whsm,
 	 * vividn: «if you click immediately below it and start dragging left and
@@ -1135,12 +1139,13 @@
 	function begin(event: PointerEvent): void {
 		if (event.button > 0) return;
 		caughtUp();
+		onHome = !!(event.target as Element | null)?.closest('.nowview-now');
 		press = {
 			x: event.clientX,
 			y: event.clientY,
 			inNow: inNowRegion(event.clientX, event.clientY),
 			atOnce: event.shiftKey,
-			twice: secondTap(event)
+			twice: !onHome && secondTap(event)
 		};
 		// A time axis SCRUBS (da-xg1vi, vividn: «if you touch in the time
 		// axis and drag around, in this case, do not pan but rather be able to
@@ -1148,7 +1153,7 @@
 		// wherever it goes until the lift. The clock's is absolute and stops
 		// a few px either side of a dot or a state change; the relative one's
 		// is relative and not snapped, which is the point (da-b9glf).
-		const on = pillDown ? (pillDown === SPAN_ID || $pointed?.rel !== undefined ? 'rel' : 'abs') : axisAt(press.x, press.y, markOf(event.target) ? 2 : AXIS_REACH_PX);
+		const on = onHome ? null : pillDown ? (pillDown === SPAN_ID || $pointed?.rel !== undefined ? 'rel' : 'abs') : axisAt(press.x, press.y, markOf(event.target) ? 2 : AXIS_REACH_PX);
 		if (on) {
 			mode = 'scrub';
 			scrubbing = on;
@@ -1187,6 +1192,7 @@
 		pressedAt = event.timeStamp;
 		onMark = markOf(event.target);
 		last = { x: event.clientX, y: event.clientY };
+		if (onHome) return void (waiting = null);
 		const home = el?.getBoundingClientRect();
 		waiting = home ? { x: event.clientX - home.x, y: event.clientY - home.y } : null;
 		clearTimeout(held);
@@ -1365,8 +1371,15 @@
 	const slidOff = $derived(
 		zoom && !zoom.held && zoom.at !== undefined ? !scaledHome(zoom) : panned && axis ? panned > nowPan() + 0.5 : offNow
 	);
-	/** Whether the button under the section shows: «now» off now, «reset» at a pill (da-zccjs). */
+	/** Whether a button home shows: «now» off now, «reset» at a pill (da-zccjs). */
 	const homeward = $derived(slidOff || !!pill);
+	/** What it says: a pan in hand is only ever off now into the past. */
+	const homeWord = $derived.by(() => {
+		void $minute;
+		if (!slidOff) return 'reset';
+		const ahead = !panned && middleOf(middle) > middleOf(undefined);
+		return `now ${vertical ? (ahead ? '↑' : '↓') : ahead ? '←' : '→'}`;
+	});
 
 	/** The band's slide for `raw` px: the finger's as far as now, and ever less of it past now. */
 	function stopAtNow(raw: number): number {
@@ -1448,6 +1461,8 @@
 		const still = Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP_PX;
 		if (landedOn?.pill && still && event.timeStamp - axisPressed > DOUBLE_MS)
 			($pills.find((p) => p.id === landedOn?.pill)?.locked ? toggleLockPill : removePill)(landedOn.pill);
+		// The click a drag off the button leaves is not a press of it.
+		if (onHome && !(still && undecided(mode))) swallowTail();
 		// Still, a press under a diamond is the time it would have been at once.
 		if (underHandle) {
 			if (still) {
@@ -1468,7 +1483,7 @@
 		// where there is none. A still LONG one is the time wherever it
 		// lands. One that traveled is a scroll the browser took, and points
 		// nowhere. One that stopped a coast was only that.
-		if (!caught && !pressSpent() && still && undecided(mode)) {
+		if (!onHome && !caught && !pressSpent() && still && undecided(mode)) {
 			picking = true;
 			const entry = mode === 'press' && inspectMark(markOf(event.target) ?? onMark, event, svgEl());
 			picking = false;
@@ -1885,12 +1900,11 @@
 	let roomy = $state(true);
 
 	/**
-	 * A diamond HANDLE on the relative axis's line (da-tglm6): on its labelled tick
-	 * nearest the anchor (`tickNear`, da-273ug), so it stands on a gradation,
-	 * and a drag from it to the far end zooms in as far as the window holds
-	 * ticks; where the axis shows none, halfway from the window's far end to
-	 * the anchor, or the window's middle where the anchor is off the window or
-	 * next to its far end. With no pill the anchor's place is the window's
+	 * A diamond HANDLE on the relative axis's line (da-tglm6): a fifth of the way
+	 * from the anchor back to the window's far end (`PRESET`), whatever the zoom
+	 * (da_cnywesj8, vividn, 2026-12-24: «always put the white triangle 1/5 of the
+	 * way down the history, even when on a custom zoom»), or of the way back from
+	 * the window's end where the anchor is off the window or next to its far end. With no pill the anchor's place is the window's
 	 * end, where now is on now, so a pan leaves the diamond put (da-2x9eq), and a
 	 * pill keeps it where it stood with none (`bare`, da-5whsm). Its words
 	 * (`-15m`, which it does not draw) say the time at the diamond, its
@@ -1915,7 +1929,9 @@
 	 */
 	function clearFar(): void {
 		const now = drawn ? drawn.now + slid : Infinity;
-		const line = Number.isFinite(now) ? posOf(now) : Infinity;
+		// The section's clock hangs over the history where it is the longer (da_cnywesj8).
+		const clock = drawn && el?.querySelector('svg.svg .now-clock')?.getBoundingClientRect();
+		const line = Math.min(Number.isFinite(now) ? posOf(now) : Infinity, clock ? (axis?.y ? clock.top : clock.left) - 4 : Infinity);
 		for (const l of el?.querySelectorAll<SVGElement>('svg.svg .clock-label') ?? []) {
 			// Its mark, which datum draws just before it, holds the instant; a
 			// millisecond spares `drawn.now`'s rounding.
@@ -1935,48 +1951,19 @@
 
 	/** Where the handle stands, from where the window starts: written only when it moved, being read at every slide. */
 	let handleAt = 0;
-	/** The instant of the tick it stands on, where it stands on one. */
-	let handleTick: number | null = null;
-	let handleHalfway = false;
+	/** Whether it stands back from the anchor; from the window's end, where not. */
+	let handleAnchored = false;
 	/**
 	 * How far along the window the handle stands with no pill, a share of it:
 	 * a pill keeps it there, as now leaving the view does, across a resize
 	 * too, the now strip being a fixed share (da-5whsm, vividn: «the white
 	 * diamonds in the nowview still shift places if you select a time. They
 	 * should stay in the same place»). None from a pick on the ladder until its
-	 * picture lands, whose tick is then the place, pill or not.
+	 * picture lands, whose fifth is then the place, pill or not.
 	 */
 	let bare: number | null = null;
 	/** Whether the anchor stands under the handle, which then counts and scales from the window's right edge, as panned past now. */
 	let handleNear = false;
-
-	/**
-	 * The labelled tick of the relative axis nearest `end` along it, a diamond
-	 * short of it at least and inside the window from `lo` (da-273ug, vividn:
-	 * «on the first tick mark of each axis, then it is always aligned to some
-	 * major degredation, and also let's you zoom in more easily», «By first I
-	 * mean furthest to the right»): where its mark is on screen, and its
-	 * instant, its label's words from the instant they count from. In a window
-	 * ruled at a step of the ladder, none nearer than that step's own, which
-	 * may stand as near `end` as it does. A label hidden (`clearCut`) is none.
-	 */
-	function tickNear(svg: SVGSVGElement, lo: number, end: number): { pos: number; at: number } | null {
-		const live = svg.classList.contains('axis-live') ? '.live-axis ' : '';
-		const step = Math.round(stepMinutes(stepOf(history) ?? '') * 60_000);
-		let best: { pos: number; at: number } | null = null;
-		for (const l of svg.querySelectorAll<SVGElement>(`${live}.tick-label`)) {
-			const mark = l.previousElementSibling;
-			if (l.style.visibility === 'hidden' || !l.textContent || !mark) continue;
-			const r = mark.getBoundingClientRect();
-			const pos = axis?.y ? r.top + r.height / 2 : r.left + r.width / 2;
-			const word = /^t?([-+])(.+)$/.exec(l.textContent);
-			if (!word) continue;
-			const back = Math.round(stepMinutes(word[2]) * (word[1] === '-' ? 60_000 : -60_000));
-			if (back < step || pos < lo || pos > end - (back === step ? 0 : HANDLE_PX)) continue;
-			if (!best || pos > best.pos) best = { pos, at: instantMs() - back };
-		}
-		return best;
-	}
 
 	function readHandle(): void {
 		// Not before the widget is mounted: the flow's effect runs as it is
@@ -1985,7 +1972,7 @@
 		const [svg, home, [lo, hi]] = [svgEl(), el.getBoundingClientRect(), ends()];
 		const was = middleOf(middle);
 		const far = Number.isFinite(was) ? was - minutes * 30_000 : axis ? instantAlong(lo) : NaN;
-		// Halfway to the window's end, where now is on now, whether or not now
+		// Back from the window's end, where now is on now, whether or not now
 		// is in view (da-2x9eq, vividn: «always keep them where they are when
 		// the nowsection is visible»); to a pill's instant, with one.
 		const toEnd = !pill && offNow && Number.isFinite(far);
@@ -1995,18 +1982,16 @@
 		// Read at rest: a pan in hand moves the picture under the handle, and not it.
 		if (svg && !panned && (bare !== null || current())) {
 			const end = (axis?.y ? svg.getBoundingClientRect().y : svg.getBoundingClientRect().x) + (toEnd ? xOf(svg, endMs) : anchorX(svg));
-			handleHalfway = end > lo + 2 * HANDLE_PX && end <= hi;
-			// On the axis's tick nearest the anchor, or the window's right edge past it; where none, as before it.
-			const tick = tickNear(svg, lo, Math.min(end, hi));
-			const at = stays ? lo + bare! * (hi - lo) : (tick?.pos ?? (handleHalfway ? (lo + end) / 2 : (lo + hi) / 2));
-			handleTick = tick && Math.abs(tick.pos - at) <= 0.5 ? tick.at : null;
+			handleAnchored = end > lo + 2 * HANDLE_PX && end <= hi;
+			const from = handleAnchored ? end : end - xOf(svg, endMs) + xOf(svg, far + minutes * 60_000);
+			const at = stays ? lo + bare! * (hi - lo) : from - (from - lo - marginOf(svg)) / PRESET;
 			handleAt = at - start;
 			handleNear = stays && Math.abs(end - at) < HANDLE_PX;
 			if (!stays && hi > lo) bare = (at - lo) / (hi - lo);
 		}
 		// The time at the diamond, which the handle's words and numbers name.
-		const here =
-			handleTick ?? (stays ? instantAlong(handleAt + start) : handleHalfway ? (far + endMs) / 2 : Number.isFinite(was) ? was : axis ? instantAlong((lo + hi) / 2) : NaN);
+		const from = handleAnchored ? endMs : far + minutes * 60_000;
+		const here = stays ? instantAlong(handleAt + start) : from - (from - far) / PRESET;
 		// To the second: the flow's now is a few ms off the clock, and 15.0001m has 15m as a step below it.
 		const off = Math.round(((handleNear ? instantAlong(hi) : instantMs()) - here) / 1000) / 60;
 		const line = svg && axis && !zoom && Math.abs(off) >= 1 / 60 ? svg.querySelector('path.axis')?.getBoundingClientRect() : undefined;
@@ -2021,7 +2006,7 @@
 		const same = next && handle ? next.text === handle.text && Math.abs(next.x - handle.x) <= 0.25 && Math.abs(next.y - handle.y) <= 0.25 : next === handle;
 		if (!same) handle = next;
 	}
-	// A resize's stretch moves the tick the handle stands on: read again once
+	// A resize's stretch moves the place the handle stands at: read again once
 	// it is on screen, or a maximize let go of keeps the handle it read under
 	// the stretch (da-gnf3n).
 	$effect(() => {
@@ -2168,13 +2153,16 @@
 	let edges = $state.raw<[number, number]>([0, 0]);
 	let homeWide = $state(0);
 	let homeTall = $state(0);
+	/** The now section's box at the window's end, in px across and down the widget's: the button's off now (da_cnywesj8). None in a picture with no slot (`labels`). */
+	let slot = $state.raw<{ x: number; y: number; width: number; height: number } | null>(null);
+	const slotButton = $derived(slidOff && !!slot);
 	/** Where that «now» stands along time while a gesture scales the band, as it is drawn. */
 	let scaledAt = $state<number | null>(null);
 
 	// The word goes as the button comes, mid-gesture too (da-y6jzs); and
 	// under a scale it is measured where it is drawn, for the button.
 	$effect(() => {
-		const [hide, z] = [homeward, zoom];
+		const [hide, z] = [homeward && !slotButton, zoom];
 		untrack(() => {
 			const word = svgEl()?.querySelector<SVGElement>('.now-label');
 			if (word) word.style.visibility = hide ? 'hidden' : '';
@@ -2195,6 +2183,18 @@
 		const drawnPx = Number(svgEl()?.getAttribute(vertical ? 'height' : 'width'));
 		const boxPx = paneBox && Math.floor(vertical ? paneBox.height : paneBox.width);
 		fit = drawnPx > 0 && boxPx && Math.abs(boxPx - drawnPx) >= 0.5 ? boxPx / drawnPx : 1;
+	}
+
+	/** How far the plot stands inside the window's ends. */
+	const marginOf = (svg: SVGSVGElement) => svg.querySelector<SVGGElement>('.plot')!.transform.baseVal.getItem(0).matrix[vertical ? 'f' : 'e'];
+
+	/** The section's box: its size as datum draws it on now, up to the plot's margin from the window's end. */
+	function slotOf(svg: SVGSVGElement | null, home: DOMRect): typeof slot {
+		const rect = svg?.querySelector<SVGRectElement>('.now-slot');
+		if (!svg || !rect) return null;
+		const long = Number(rect.getAttribute(vertical ? 'height' : 'width'));
+		const [from, r] = [edges[1] - marginOf(svg) - long, rect.getBoundingClientRect()];
+		return vertical ? { x: r.left - home.x, y: from, width: r.width, height: long } : { x: from, y: r.top - home.y, width: long, height: r.height };
 	}
 
 	function place(): void {
@@ -2310,7 +2310,8 @@
 					y: vertical && !word ? beyond : row.top + row.height / 2 - home.y
 				}
 			: null;
-		if (word) word.style.visibility = homeward ? 'hidden' : '';
+		slot = slotOf(svg, home);
+		if (word) word.style.visibility = homeward && !slotButton ? 'hidden' : '';
 		// A picture landing under a gesture takes its rule too.
 		if (zoom && laid?.svg !== svg) rule();
 		clearCut();
@@ -2523,7 +2524,7 @@
 	const asOpened = () => (opened = { history: given, centre, picked, bare });
 	function putBack(): void {
 		picked = opened.picked;
-		// With no pill the handle stands on its picture's tick, read as that lands.
+		// With no pill the handle's place is read as its picture lands.
 		bare = pill ? opened.bare : null;
 		moveTo(opened.history, opened.centre);
 	}
@@ -2531,7 +2532,7 @@
 	/**
 	 * A rung's PRESET (da_z5mvgzxx): the window reaching PRESET of it back from
 	 * the instant the axis counts from, whatever it was, ruled at the rung, the
-	 * handle on its tick. What it shows after that instant keeps its share; an
+	 * handle on its instant. What it shows after that instant keeps its share; an
 	 * instant out of the window, or hard by its far end, is the window's end.
 	 */
 	function preset(rung: Rung | undefined): void {
@@ -3267,10 +3268,26 @@
 	     without a single stopPropagation. They still declare the band's
 	     axis, so a drag that starts on one is not a tab swipe either
 	     (da-ndzl's test says so of the steps). -->
-	{#if homeward && nowAt}
-		<!-- Over the «now» under the strip, and held to the edge now lies
-		     beyond once the strip has gone off it (da-dv45l): from the frame
-		     a drag, a coast or a pinch takes it off now (da-y6jzs). -->
+	{#if slidOff && slot}
+		<!-- In the section's place, from the frame a drag, a coast or a pinch takes it off now (da-y6jzs). Over the band, so
+		     a drag, a pinch or a wheel on it is the band's (`onHome`). -->
+		<button
+			type="button"
+			class="nowview-now section"
+			data-pans={pans}
+			title="back to now, and the time pills away"
+			style:left="{slot.x}px"
+			style:top="{slot.y}px"
+			style:width="{slot.width}px"
+			style:height="{slot.height}px"
+			style:font-size="min(0.7rem, {slot.width / 2}px)"
+			onpointerdown={onPointerDown}
+			{@attach (b) => on(b, 'touchmove', onTouchMove, { passive: false })}
+			{@attach (b) => on(b, 'wheel', onWheel, { passive: false })}
+			onclick={toNow}>{homeWord}</button
+		>
+	{:else if homeward && nowAt}
+		<!-- Over the «now» under the strip, and held inside the window. -->
 		{@const at = zoom && scaledAt !== null ? scaledAt : (vertical ? nowAt.y : nowAt.x) + panned}
 		{@const half = (vertical ? homeTall : homeWide) / 2}
 		{@const held = Math.max(edges[0] + half, Math.min(edges[1] - half, at))}
@@ -3284,7 +3301,7 @@
 			bind:offsetWidth={homeWide}
 			bind:offsetHeight={homeTall}
 			onclick={toNow}
-			>{!slidOff ? 'reset' : at < edges[0] + half ? (vertical ? '↑ now' : '← now') : vertical ? 'now ↓' : 'now →'}</button
+			>{homeWord}</button
 		>
 	{/if}
 	{#if roomy && away && !zoom}
@@ -3293,6 +3310,7 @@
 			class="nowview-jump {away} selection"
 			data-pans={pans}
 			title="the window onto the selection"
+			style:--slot="{(vertical ? slot?.height : slot?.width) ?? 54}px"
 			onclick={toSelection}
 			>{vertical ? (away === 'left' ? '↑ sel' : 'sel ↓') : away === 'left' ? '← sel' : 'sel →'}</button
 		>
@@ -3427,7 +3445,7 @@
 	}
 	.vertical .nowview-jump.selection.right {
 		right: auto;
-		bottom: 30px;
+		bottom: calc(var(--slot) + 8px);
 	}
 
 	/* The selection's pills on their axis (da-b9glf): over the band, centered
@@ -3586,9 +3604,8 @@
 		z-index: 12;
 	}
 
-	/* «now» off now (da-6csum): the yellow word under the now section,
-	   filled — the CLI's now yellow, `NOW_LINE_COLOR` — with black words,
-	   on the word it stands for. */
+	/* The way home (da-6csum): filled, the CLI's now yellow,
+	   `NOW_LINE_COLOR`, with black words. */
 	.nowview-now {
 		position: absolute;
 		transform: translate(-50%, -50%);
@@ -3604,6 +3621,13 @@
 		white-space: nowrap;
 		cursor: pointer;
 		z-index: 2;
+	}
+
+	/* The section's own box, its words on two lines where it is narrow. */
+	.nowview-now.section {
+		transform: none;
+		padding: 0;
+		white-space: normal;
 	}
 
 	/* Against the band's edge, on its middle: small, in the page's own ink
@@ -3641,7 +3665,7 @@
 	}
 
 	.nowview-jump.selection.right {
-		right: 62px;
+		right: calc(var(--slot) + 8px);
 	}
 
 	/* THE WAIT'S MARK (da-pzzoz): what the bar dropping at the long press used

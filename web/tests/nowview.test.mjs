@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { ON_COLLECT, sharedApp, startApp, stopApp, todayAt, withApp } from './support/app.mjs';
 import { DESKTOP, activeTab, choose, chooseRoot, draft, pane, pastTheWindow, rested, settled, swipe } from './support/layout.mjs';
 import { until } from './support/until.mjs';
-import { PANE, handle, handleWords, notch, asked, handled, beside, hover, farIs, onTicks, soloNowview, TOUCH } from './support/nowview.mjs';
+import { PANE, handle, handleWords, notch, asked, handled, beside, hover, farIs, onFifth, soloNowview, TOUCH } from './support/nowview.mjs';
 import { registerHooks } from 'node:module';
 
 // panes.ts imports its neighbours as `.js`, as Vite resolves them.
@@ -77,10 +77,10 @@ describe('the nowview widget', () => {
 	test('a diamond on the relative axis alone, over no label, and no − / +', async () => {
 		await shared.solo(async ({ page }) => {
 			const where = await beside(page, PANE);
-			// On the 30m window's rightmost relative tick (da-273ug).
-			assert.equal(where.far, '-10m');
+			// A fifth of the 30m window back (da_cnywesj8).
+			assert.equal(where.far, '-6m');
 			assert.deepEqual(where.wrong, []);
-			assert.deepEqual(await handled(page), ['-10m']);
+			assert.deepEqual(await handled(page), ['-6m']);
 			assert.equal(await page.locator(`${PANE} .handle`).count(), 1, 'the clock axis has a handle');
 			assert.equal(await page.locator(`${PANE} .nowview-steps, ${PANE} .step`).count(), 0, 'the − / + are still drawn');
 		});
@@ -121,8 +121,7 @@ describe('the nowview widget', () => {
 		});
 	});
 
-	// da-5whsm: the diamonds stay where they stand. On its tick near now
-	// (da-273ug), the relative one stands past the pill the window centres on,
+	// da-5whsm: the diamonds stay where they stand. Near now, the relative one stands past the pill the window centres on,
 	// so it counts from the pill: a pill standing under it is what counts from
 	// the window's right edge.
 	test('with the cursor set the window centres on it, and the diamonds stay, counting from the pill', async () => {
@@ -147,7 +146,7 @@ describe('the nowview widget', () => {
 		);
 	});
 
-	test('click the handle of a 30m window, on its tick: a number steps it a rung over the tick and closes them, and the handle opens them again about its new time', async () => {
+	test('click the handle of a 30m window: a number steps it a rung over its time and closes them, and the handle opens them again about its new time', async () => {
 		await shared.room('steps', async (app) => {
 			const { page } = app;
 			await beside(page, PANE);
@@ -542,8 +541,8 @@ describe('the nowview widget', () => {
 				await farIs(page, '-60m');
 
 				// And to anywhere: three quarters of the way back is about 80m, off
-				// the ladder, which datum is asked for as it is. About: on its tick
-				// near now (da-273ug), a pixel is a percent of the diamond's reach.
+				// the ladder, which datum is asked for as it is. About: near
+				// now, a pixel is a percent of the diamond's reach.
 				const again = await handle(page, '-60m').boundingBox();
 				const [x2, y2] = [again.x + again.width / 2, again.y + again.height / 2];
 				const now2 = await anchorX(page);
@@ -567,9 +566,7 @@ describe('the nowview widget', () => {
 	// nowsection is visible. Let's have them scale from the right edge too, so
 	// that when you are panned far in the past they still have a nice zoooming
 	// effect».
-	// The diamond stands on its rightmost tick (da-273ug), which a pan moves
-	// along the window: on another tick panned back than on now.
-	test('panned an hour back, the diamonds stand on their ticks, and a drag scales about the right edge', async () => {
+	test('panned an hour back, the diamond stands a fifth back, and a drag scales about the right edge', async () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
@@ -588,7 +585,7 @@ describe('the nowview widget', () => {
 						const [from, to] = ['from', 'to'].map((k) => Date.parse(g.dataset[k]));
 						return { right, at: from + ((right - lo) / (hi - lo)) * (to - from) };
 					});
-				await onTicks(page);
+				await onFifth(page);
 				const panned = await xOf();
 				const edge = await rightEdge();
 				await app.spyOnRunner();
@@ -604,16 +601,16 @@ describe('the nowview widget', () => {
 				assert.ok(argv.includes('--center'), `a drag panned back went home: ${argv.join(' ')}`);
 				const kept = await until(rightEdge, (e) => Math.abs(e.at - edge.at) <= 15_000);
 				assert.ok(Math.abs(kept.at - edge.at) <= 15_000, `the right edge moved ${(kept.at - edge.at) / 1000}s`);
-				await onTicks(page);
+				await onFifth(page);
 
-				// On now, on their ticks again.
+				// On now, there again.
 				await page.locator(`${PANE} .nowview-now`).click();
 				await until(
 					() => page.locator(`${PANE} .nowview-now`).count(),
 					(n) => n === 0
 				);
 				await app.idle();
-				await onTicks(page);
+				await onFifth(page);
 				assert.deepEqual(app.errors, []);
 			},
 			{
@@ -859,7 +856,7 @@ describe('the nowview handles stay off the picture', () => {
 				// than behind a tab of it (da-hkjp), so there is nothing to
 				// tap: it is already drawn.
 				const where = await beside(page, `section[data-pane="nowview"]`);
-				assert.equal(where.far, '-10m');
+				assert.equal(where.far, '-6m');
 				assert.deepEqual(where.wrong, []);
 				assert.deepEqual(app.errors, []);
 			},
@@ -897,7 +894,7 @@ describe('the nowview handles stay off the picture', () => {
 				await pastTheWindow(page);
 				const was = (await histories()).length;
 				const box = await handle(page, '-60m', 'section[data-pane="side"]').boundingBox();
-				// Away from now: on its tick near now, the diamond has the room that way (da-273ug).
+				// Away from now: near it, the diamond has the room that way.
 				await swipe(page, box.x + box.width / 2, box.y + box.height / 2, -40, 0);
 				await page.waitForFunction((n) => window.__datumSeen.filter((a) => a[0] === 'nowview').length > n, was);
 				await settled(page);

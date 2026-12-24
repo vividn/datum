@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { startApp, stopApp } from './support/app.mjs';
 import { finger } from './support/press.mjs';
 import { until } from './support/until.mjs';
-import { bothWays, NOW, NOWVIEW, withAxes, read, pt, pillsOf, timePill, drewPill } from './support/nowaxes.mjs';
+import { bothWays, NOW, NOWVIEW, withAxes, read, pt, clear, pillsOf, timePill, drewPill } from './support/nowaxes.mjs';
 
 before(startApp);
 after(stopApp);
@@ -67,7 +67,9 @@ bothWays((vertical) => {
 			assert.ok(was.some(([w]) => /^-\d/.test(w)), 'no relative labels to keep');
 			const washeld = await handle();
 			const g = await read(page);
-			await finger(page, pt(g, (g.clock[1].p + g.clock[2].p) / 2, g.relRow));
+			// Between two clock marks, clear of the diamond.
+			const between = g.clock.slice(1).map((b, i) => (g.clock[i].p + b.p) / 2).find((p) => p > (vertical ? g.frame.top : g.frame.left) && clear(g, p, 'rel'));
+			await finger(page, pt(g, between, g.relRow));
 			await timePill(page, (t) => /^(-t -|-q)/.test(t));
 			await drewPill(app);
 			const on = await ruler();

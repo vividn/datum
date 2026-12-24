@@ -15,8 +15,8 @@ use std::fmt::Write;
 use crate::dayview::{BlockFill, DayviewLayout, Orientation};
 use crate::dayview_svg::{
     axis_label_size, icon_id, now_chunk, render_dayview_svg_with, text_width, ClockMark,
-    DayviewSvgOpts, RightPanelFill, AXIS_LABEL_FONT, AXIS_LABEL_GAP, NOW_LINE_COLOR, TICK_LENGTH,
-    VERTICAL_AXIS_LABEL_INSET,
+    DayviewSvgOpts, RightPanelFill, AXIS_LABEL_FONT, AXIS_LABEL_GAP, NOW_GAP, NOW_LINE_COLOR,
+    TICK_LENGTH, VERTICAL_AXIS_LABEL_INSET,
 };
 use crate::nowview::NowviewCurrentState;
 
@@ -216,29 +216,45 @@ fn strip_label_overlay(layout: &DayviewLayout, label: &StripLabel) -> String {
 
 /// The now strip's place, empty (`nowview --overlay`, da-0e06p): a
 /// `.now-strip` rect over the whole of it, across every band, for a viewer
-/// that paints each field's state there itself. Nothing when the picture
-/// draws no strip.
+/// that paints each field's state there itself, where the picture draws the
+/// strip; and in every window a `.now-slot` of the strip's size on now, at
+/// the plot's start, for the button that stands in for it (da_cnywesj8).
 pub fn strip_slot(layout: &DayviewLayout) -> String {
-    let Some(c) = layout.days.iter().find_map(|d| now_chunk(layout, d)) else {
-        return String::new();
+    let w = layout.right_panel_width;
+    let size = w - NOW_GAP.min(w / 4.0);
+    let slot = if w > 0.0 && layout.time_axis_extent > 0.0 {
+        slot_rect(layout, "now-slot", 0.0, size)
+    } else {
+        String::new()
     };
+    let strip = (layout.days.iter().find_map(|d| now_chunk(layout, d)))
+        .map(|c| slot_rect(layout, "now-strip", c.from, c.to - c.from))
+        .unwrap_or_default();
+    slot + &strip
+}
+
+/// An empty rect across every band, `length` along the time axis from `from`.
+fn slot_rect(layout: &DayviewLayout, class: &str, from: f64, length: f64) -> String {
     let cross = layout.days.len() as f64 * layout.day_pitch - layout.interday_margin;
     let (x, y, w, h) = match layout.orientation {
-        Orientation::Horizontal => (layout.label_width + c.from, 0.0, c.to - c.from, cross),
+        Orientation::Horizontal => (layout.label_width + from, 0.0, length, cross),
         Orientation::Vertical => (
             layout.time_axis_height,
-            layout.label_width + c.from,
+            layout.label_width + from,
             cross,
-            c.to - c.from,
+            length,
         ),
     };
     format!(
-        r#"<rect class="now-strip" x="{x}" y="{y}" width="{w}" height="{h}" fill="none" pointer-events="none"/>"#
+        r#"<rect class="{class}" x="{x}" y="{y}" width="{w}" height="{h}" fill="none" pointer-events="none"/>"#
     )
 }
 
 /// Where along the time axis [`strip_label_overlay`] centres `label`, and
-/// its font size: `None` when it writes none.
+/// its font size: `None` when it writes none. One longer than the strip ends
+/// with it and hangs over the history (vividn, 2026-12-24: «maybe the clock
+/// even hangs over the history some since the last tick mark is that time
+/// anyway», da_cnywesj8).
 fn strip_label_at(layout: &DayviewLayout, label: &StripLabel) -> Option<(f64, f64)> {
     let c = (!label.text.is_empty())
         .then(|| layout.days.iter().find_map(|d| now_chunk(layout, d)))??;
@@ -256,7 +272,12 @@ fn strip_label_at(layout: &DayviewLayout, label: &StripLabel) -> Option<(f64, f6
         Orientation::Vertical => size.min((strip - 2.0) / text_width(label.text, 1.0)),
     };
     // Smaller than any text datum draws is too small to read: none.
-    (size >= 6.0).then_some(((c.from + c.to) / 2.0, size))
+    let middle = (c.from + c.to) / 2.0;
+    let middle = match layout.orientation {
+        Orientation::Horizontal => middle.min(c.to - text_width(label.text, size) / 2.0),
+        Orientation::Vertical => middle,
+    };
+    (size >= 6.0).then_some((middle, size))
 }
 
 /// The stretch of the time axis `label` takes, which its axis's own labels
@@ -1512,7 +1533,7 @@ mod tests {
     fn the_past_stops_a_gap_short_of_a_finer_now_line() {
         let (layout, svg) = gap_picture(false);
         let now = layout.time_axis_extent;
-        assert_eq!(now, 400.0 * 4.0 / 5.0);
+        assert!((now - 347.2).abs() < 1e-9);
         let past = rects(&field_group(&svg, "mood"), "block");
         let past_end = past.iter().map(|b| b.x + b.w).fold(0.0, f64::max);
         let line = num(&svg, "line", "current-time-line", "x1");
@@ -1544,7 +1565,7 @@ mod tests {
     fn a_future_drawn_past_the_chunk_between_two_lines() {
         let (layout, svg) = gap_picture(true);
         let (extent, strip) = (layout.time_axis_extent, layout.right_panel_width);
-        assert_eq!((extent, strip), (320.0, 80.0));
+        assert!((extent - 347.2).abs() < 1e-9 && (strip - 52.8).abs() < 1e-9);
         // Now is 20 of the window's 30 minutes in.
         let now = extent * 20.0 / 30.0;
         let lead = num(&svg, "line", "current-time-line", "x1");
@@ -1585,21 +1606,21 @@ mod tests {
     fn a_window_now_is_outside_draws_time_where_the_strip_was() {
         for at in [-60, 60] {
             let (layout, svg) = picture_at(Some(at), |_| {});
-            assert_eq!(layout.right_panel_width, 80.0);
+            assert!((layout.right_panel_width - 52.8).abs() < 1e-9);
             for absent in ["now-chunk", "now-label", "current-time-line"] {
                 assert!(!svg.contains(absent), "{absent}: {svg}");
             }
             assert_eq!(svg.matches(r#"<g class="day-data""#).count(), 1, "{svg}");
             let s = &layout.days[0].spans[0];
             assert_eq!((s.time_offset, s.time_extent), (0.0, 400.0), "{svg}");
-            // At the window's scale: 30 minutes are its 320px.
+            // At the window's scale: 30 minutes are its 347.2px.
             let ms = (s.end_ms - s.start_ms) as f64;
-            assert!((ms - 37.5 * 60_000.0).abs() < 1.0, "{svg}");
+            assert!((ms - 30.0 * 60_000.0 * 400.0 / 347.2).abs() < 1.0, "{svg}");
         }
         let (layout, svg) = picture_at(Some(-16), |_| {});
         let c = now_chunk(&layout, &layout.days[0]).expect("a strip");
-        assert!((c.now - 320.0 * 31.0 / 30.0).abs() < 1e-9, "{svg}");
-        assert_eq!(c.to, c.now + 80.0, "{svg}");
+        assert!((c.now - 347.2 * 31.0 / 30.0).abs() < 1e-3, "{svg}");
+        assert_eq!(c.to, c.now + layout.right_panel_width, "{svg}");
         assert!(
             svg.contains("now-label") && svg.contains("now-chunk"),
             "{svg}"
@@ -1767,10 +1788,11 @@ mod tests {
                 &[],
             );
             let (extent, strip) = (layout.time_axis_extent, layout.right_panel_width);
-            assert_eq!((extent, strip), (320.0, 80.0));
+            assert!((extent - 347.2).abs() < 1e-9 && (strip - 52.8).abs() < 1e-9);
             // The instant is the window's middle, on the timeline.
             let line = num(&svg, "line", "instant-line", "x1") - layout.label_width;
-            assert!((line - extent / 2.0).abs() < 1e-9, "{svg}");
+            // Datum cuts the stretch to a whole millisecond.
+            assert!((line - extent / 2.0).abs() < 1e-3, "{svg}");
             assert_eq!(svg.matches(r#"class="instant-line""#).count(), 2, "{svg}");
             let cx = num(&svg, "circle", "point-bg", "cx") - layout.label_width;
             assert!((cx - line).abs() < 1e-9, "{svg}");
@@ -1916,7 +1938,7 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap();
-        assert_eq!(width - 1e5, extent, "{clip}");
+        assert!((width - 1e5 - extent).abs() < 1e-6, "{clip}");
 
         let marked = svg
             .split(r#"<g class="flow clock-marks">"#)

@@ -114,7 +114,8 @@ fn nowview_with_history_renders_dayview_style_grid_and_now_line() {
     assert_eq!((clock.len(), word.len()), (1, 1), "{svg}");
     assert!(num(clock[0], "y") < 0.0, "{svg}");
     assert!(num(word[0], "y") > 0.0, "{svg}");
-    assert_eq!(num(clock[0], "x"), num(word[0], "x"), "{svg}");
+    // The clock, longer than the strip, hangs back over the history.
+    assert!(num(clock[0], "x") < num(word[0], "x"), "{svg}");
     let time = svg.split(r#"<text class="now-clock""#).nth(1).unwrap();
     let time = &time[time.find('>').unwrap() + 1..time.find("</text>").unwrap()];
     assert!(
@@ -743,19 +744,19 @@ fn nowview_centred_window_draws_no_yellow_for_its_instant() {
     assert_eq!(lines(&svg), 0, "{svg}");
     assert!(!svg.contains("#ffcc00"), "{svg}");
     assert!(field_rects(&svg, "mood", "now-chunk").is_empty(), "{svg}");
-    // The window takes the 320px its strip's room leaves of 400, the 15
-    // minutes before the instant the first 160 of them, and its first switch
+    // The window takes the 347.2px its strip's room leaves of 400, the 15
+    // minutes before the instant the first half of them, and its first switch
     // (13:50) a sixth of the way in. Time runs on through the instant, the
     // second switch (14:10) on the same stretch.
     let blocks = field_rects(&svg, "mood", "block");
     assert_eq!(blocks.len(), 2, "{svg}");
-    assert!((blocks[0].x - 320.0 / 6.0).abs() < 1e-6, "{svg}");
-    assert!((blocks[1].x - 320.0 * 25.0 / 30.0).abs() < 1e-6, "{svg}");
+    assert!((blocks[0].x - 347.2 / 6.0).abs() < 1e-3, "{svg}");
+    assert!((blocks[1].x - 347.2 * 25.0 / 30.0).abs() < 1e-3, "{svg}");
     // The instant is a dashed line in the middle of the window, with no
     // clock written for it.
     let instant = tags(&svg, r#"<line class="instant-line""#);
     assert_eq!(instant.len(), 2, "{svg}");
-    assert!((num(instant[1], "x1") - 160.0).abs() < 1e-6, "{svg}");
+    assert!((num(instant[1], "x1") - 173.6).abs() < 1e-3, "{svg}");
     assert!(!svg.contains("instant-label"), "{svg}");
 
     // `-qq` is an instant too: its dashed line in the middle, and now's
@@ -767,17 +768,17 @@ fn nowview_centred_window_draws_no_yellow_for_its_instant() {
     assert_eq!(lines(&svg), 1, "{svg}");
     assert_eq!(svg.matches(r#"class="current-time-line-end""#).count(), 1);
     let instant = tags(&svg, r#"<line class="instant-line""#);
-    assert!((num(instant[1], "x1") - 160.0).abs() < 1e-6, "{svg}");
+    assert!((num(instant[1], "x1") - 173.6).abs() < 1e-3, "{svg}");
     let chunk = field_rects(&svg, "mood", "now-chunk");
     assert!(
-        (chunk[0].x - (320.0 * 25.0 / 30.0 + 6.0)).abs() < 1e-6,
+        (chunk[0].x - (347.2 * 25.0 / 30.0 + 6.0)).abs() < 1e-3,
         "{svg}"
     );
 
     // A window centred elsewhere that still holds now draws its now strip
     // AT now: centred ten minutes back, a 30m window runs five minutes past
     // now, so the chunk is between two lines, the future past the second
-    // (da-9g3bf). The window's 30 minutes take the 320px the strip leaves
+    // (da-9g3bf). The window's 30 minutes take the 347.2px the strip leaves
     // of 400.
     let svg = at_clock("2026-09-10T14:10:00Z", || {
         nowview_out(
@@ -790,14 +791,14 @@ fn nowview_centred_window_draws_no_yellow_for_its_instant() {
     assert_eq!(svg.matches(r#"class="current-time-line-end""#).count(), 1);
     let x = now_x(&svg);
     assert!(
-        (x - (320.0 * 25.0 / 30.0 + 6.0)).abs() < 1e-6,
+        (x - (347.2 * 25.0 / 30.0 + 6.0)).abs() < 1e-3,
         "now-line at {x}: {svg}"
     );
     let chunk = field_rects(&svg, "mood", "now-chunk");
     assert_eq!(chunk.len(), 1, "{svg}");
-    assert!((chunk[0].x - x).abs() < 1e-6, "{svg}");
+    assert!((chunk[0].x - x).abs() < 1e-3, "{svg}");
     assert!(
-        (chunk[0].x + chunk[0].w - (320.0 * 25.0 / 30.0 + 80.0 - 6.0)).abs() < 1e-6,
+        (chunk[0].x + chunk[0].w - (347.2 * 25.0 / 30.0 + 52.8 - 6.0)).abs() < 1e-3,
         "{svg}"
     );
 
@@ -842,7 +843,7 @@ fn nowview_center_moves_the_window_and_not_the_instant() {
     assert!(!left.contains("instant-line"), "{left}");
     let l = labels(&left);
     assert!(l.iter().all(|l| l.starts_with("t+")), "{l:?}");
-    assert_eq!(l.last().map(String::as_str), Some("t+50m"));
+    assert_eq!(l.last().map(String::as_str), Some("t+45m"));
 
     // Now, after a window in the past: no section, ticks counted back from
     // now, on through the strip's room.
@@ -852,7 +853,7 @@ fn nowview_center_moves_the_window_and_not_the_instant() {
         "{right}"
     );
     let l = labels(&right);
-    assert_eq!((l[0].as_str(), l[l.len() - 1].as_str()), ("-75m", "-40m"));
+    assert_eq!((l[0].as_str(), l[l.len() - 1].as_str()), ("-75m", "-45m"));
 
     // `--center` reads any `-t` value, and refuses what is none.
     assert!(!svg(&["--center", "-60"]).is_empty());
@@ -1435,7 +1436,6 @@ fn nowview_surround_draws_past_the_box() {
     // The box is the window's; its view starts where the window does, the
     // 30 minutes before it drawn left of that.
     let r = root(&around);
-    assert!(r.contains(r#" width="400" height="300""#), "{r}");
     assert!(r.contains(r#" overflow="visible""#), "{r}");
     let view: Vec<f64> = r
         .split(r#"viewBox=""#)
@@ -1448,7 +1448,10 @@ fn nowview_surround_draws_past_the_box() {
         .map(|n| n.parse().unwrap())
         .collect();
     assert!(
-        view[0] > 300.0 && view[0] < 400.0 && view[1..] == [0.0, 400.0, 300.0],
+        view[0] > 300.0
+            && view[0] < 400.0
+            && (view[2] - 400.0).abs() < 1e-6
+            && [view[1], view[3]] == [0.0, 300.0],
         "{r}"
     );
     assert!(

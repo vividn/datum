@@ -15,7 +15,7 @@ import { startApp, stopApp, todayAt, withApp } from './support/app.mjs';
 import { choiceLines, draft, swipe } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { minutesOf } from './support/nowaxes.mjs';
-import { PANE, TOUCH, farIs, handle, soloNowview } from './support/nowview.mjs';
+import { PANE, TOUCH, farIs, handle, onFifth, pinch, soloNowview } from './support/nowview.mjs';
 
 before(startApp);
 after(stopApp);
@@ -90,6 +90,67 @@ test('panned an hour back and off now, a pick is the picture it always is', asyn
 		assert.ok(Math.abs(d.tick - d.fifth) <= 1, JSON.stringify(d));
 		assert.equal(await app.page.locator(`${PANE} .nowview-now`).count(), 0, 'the pick left the window off now');
 	}, phone({ history: '30m', at: '11:00' }));
+});
+
+for (const vertical of [false, true])
+	test(`${vertical ? 'down' : 'across'}: away from now either way, the «now» button is the now section’s box to the pixel, and back on now so is the section`, async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			const box = (sel) =>
+				page.locator(PANE).evaluate((p, sel) => {
+					const r = p.querySelector(sel)?.getBoundingClientRect();
+					return r && [r.x, r.y, r.width, r.height].map(Math.round);
+				}, sel);
+			await page.locator(`${PANE} svg.svg rect.now-strip`).waitFor({ state: 'attached' });
+			await app.idle();
+			const section = await box('svg.svg rect.now-strip');
+			for (const [hours, word] of [[-3, vertical ? 'now ↓' : 'now →'], [3, vertical ? 'now ↑' : 'now ←']]) {
+				await page.evaluate((ms) => window.datum.cursor.set(new Date(ms)), todayAt(12 + hours, 0));
+				const button = page.locator(`${PANE} .nowview-now`, { hasText: word });
+				await button.waitFor();
+				await app.idle();
+				assert.deepEqual(await box('.nowview-now'), section, word);
+				await button.tap();
+				await button.waitFor({ state: 'detached' });
+				await app.idle();
+				assert.deepEqual(await box('svg.svg rect.now-strip'), section, `back from ${word}`);
+			}
+			assert.deepEqual(app.errors, []);
+		}, phone({ history: '30m', orientation: vertical ? 'vertical' : 'horizontal' }));
+	});
+
+test('a drag from the «now» button pans the band as one beside it does, and is no press of it', async () => {
+	await withApp(async ({ page }) => {
+		const button = page.locator(`${PANE} .nowview-now`);
+		await button.waitFor();
+		const was = await page.locator(`${PANE} .slide`).first().evaluate((s) => s.getBoundingClientRect().left);
+		const b = await button.boundingBox();
+		await swipe(page, b.x + b.width / 2, b.y + b.height / 2, -60, 0);
+		await until(() => page.locator(`${PANE} .handle`).getAttribute('data-at'), (at) => at !== null);
+		assert.equal(await button.count(), 1, 'the drag went home');
+		assert.notEqual(await page.locator(`${PANE} .slide`).first().evaluate((s) => s.getBoundingClientRect().left), was, 'the drag panned nothing');
+		assert.deepEqual(await page.evaluate(() => window.datum.bar.pills()), []);
+		await button.tap();
+		await button.waitFor({ state: 'detached' });
+	}, phone({ history: '30m', at: '09:00' }));
+});
+
+test('the diamond stands a fifth back on a preset, and on a window pinched to a length of its own', async () => {
+	await withApp(async (app) => {
+		const { page } = app;
+		await handle(page).waitFor();
+		await app.spyOnRunner();
+		await onFifth(page);
+		await pinch(page, await page.locator(`${PANE} .nowview-band`).boundingBox(), 200, 130);
+		const history = await until(
+			() => page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview').map((a) => a[a.indexOf('--history') + 1]).at(-1)),
+			(h) => h && h !== '30m'
+		);
+		await app.idle();
+		await onFifth(page);
+		const m = minutesOf(history);
+		assert.ok(m > 30 && ![50, 75, 100].includes(m), `pinched to ${history}`);
+	}, phone({ history: '30m' }));
 });
 
 test('the clock’s axis has no handle, and a tap under where it stood selects the time there', async () => {

@@ -245,14 +245,14 @@ describe('the nowview widget zooms', () => {
 				await pinch(page, box, 80, 120);
 				await asked(page, '20m');
 				await app.idle();
-				// The fingers at the box's middle, a tenth of the box past the
-				// window's (the box's last fifth is the strip's room): at 09:03:45.
-				// 08:45–09:15 two thirds as long, that instant kept, is centred 09:01:15.
+				// The fingers at the box's middle, past the window's by half the
+				// strip's room at the box's end: at 09:02:17.
+				// 08:45–09:15 two thirds as long, that instant kept, is centred 09:00:46.
 				const centreOf = async () => {
 					const argv = (await page.evaluate(() => window.__datumSeen)).filter((a) => a[0] === 'nowview').at(-1);
 					return { argv, centre: Date.parse(argv[argv.indexOf('--center') + 1]) };
 				};
-				const expected = todayAt(9, 1) + 15_000;
+				const expected = todayAt(9, 0) + 46_000;
 				const { argv, centre } = await until(centreOf, ({ centre }) => Math.abs(centre - expected) <= 5_000);
 				assert.ok(Math.abs(centre - expected) <= 5_000, `asked for ${argv.join(' ')}`);
 				assert.equal(argv.includes('-t'), false, 'a pinch made an instant');
@@ -359,13 +359,13 @@ describe('the nowview draws past its box', () => {
 						return {
 							text: band.querySelector('svg.svg .now-clock')?.textContent,
 							order: time && strip && word && time.bottom <= strip.top + 0.5 && strip.bottom <= word.top + 0.5,
-							within: time && strip && time.left >= strip.left - 0.5 && time.right <= strip.right + 0.5,
+							hangs: time && strip && time.left < strip.left && time.right <= strip.right + 0.5,
 							fonts: [font('.tick-label'), font('.now-clock'), font('.now-label')]
 						};
 					});
 				const at = await until(clockAt, (c) => c.text === '14:30:00');
 				assert.ok(at.order, `clock, strip, «now» from the top: ${JSON.stringify(at)}`);
-				assert.ok(at.within, `the clock lies in the strip's width: ${JSON.stringify(at)}`);
+				assert.ok(at.hangs, `the clock ends with the strip and hangs over the history (da_cnywesj8): ${JSON.stringify(at)}`);
 				const [tick, ...ours] = at.fonts;
 				assert.ok(tick?.stroked, `a tick label is stroked: ${JSON.stringify(at)}`);
 				assert.deepEqual(ours, [tick, tick], `the clock and «now» in a tick label's font: ${JSON.stringify(at)}`);

@@ -68,8 +68,8 @@ const saysFields = (page, want) =>
 
 /**
  * The centre of a mark the picture drew for `field`, on screen, or the nearest
- * point along it no window handle takes: a diamond stands on its axis's
- * rightmost tick (da-273ug) and is grabbed a little way into the band.
+ * point along it no window handle takes: a diamond stands a fifth of the history
+ * back on its axis and is grabbed a little way into the band.
  */
 async function markOf(page, field, kind = '[data-from]') {
 	const box = await page.locator(`${NOWVIEW} svg.svg .field[data-field="${field}"] ${kind}`).first().boundingBox();

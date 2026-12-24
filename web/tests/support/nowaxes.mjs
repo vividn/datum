@@ -157,9 +157,6 @@ export const ticksOf = (page) =>
 		};
 	}, NOW);
 
-/** The tick of `ticksOf`'s nearest now, along time. */
-export const rightmost = (ticks) => ticks.reduce((a, b) => (b.at > a.at ? b : a));
-
 /**
  * Whether a place along time is clear of every handle, which a press there would
  * take, or of the handle of the axis `on` alone: a press on one axis is only

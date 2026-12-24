@@ -8,7 +8,8 @@ import { startApp, stopApp, settled } from './support/app.mjs';
 import { finger } from './support/press.mjs';
 import { placeBar } from './support/layout.mjs';
 import { until } from './support/until.mjs';
-import { bothWays, NOW, NOWVIEW, withAxes, read, pt, timePill, drewPill, minutesOf, ticksOf, rightmost } from './support/nowaxes.mjs';
+import { bothWays, NOW, NOWVIEW, withAxes, read, pt, timePill, drewPill, minutesOf, ticksOf } from './support/nowaxes.mjs';
+import { onFifth } from './support/nowview.mjs';
 
 before(startApp);
 after(stopApp);
@@ -31,7 +32,7 @@ bothWays((vertical) => {
 			const g = await read(page);
 			const [start, length] = g.y ? [g.frame.top, g.frame.height] : [g.frame.left, g.frame.width];
 			const [from, across] = g.y ? [at.y + at.height / 2, at.x + at.width / 2] : [at.x + at.width / 2, at.y + at.height / 2];
-			// Where it stood on now with no pill, on its tick (da-273ug): the pill moves the window's picture, not the handle.
+			// Where it stood on now with no pill: the pill moves the window's picture, not the handle.
 			assert.ok((from - start) / length > 0.3 && (from - start) / length < 1, `it stands ${(from - start) / length} along`);
 			assert.ok(Math.abs(at.x - before.x) <= 0.5 && Math.abs(at.y - before.y) <= 0.5, `it went from ${before.x},${before.y} to ${at.x},${at.y}`);
 			await finger(page, pt(g, from, across), pt(g, from + 30, across));
@@ -222,37 +223,30 @@ bothWays((vertical) => {
 				})
 			)
 		);
-	/** Wait until the diamond is on its axis's rightmost tick, within a pixel, saying its time. */
-	const onTicks = (page) =>
-		until(
-			async () => [await diamonds(page), await ticksOf(page)],
-			([d, t]) => d.rel && t.rel.length && Math.abs(d.rel.at - rightmost(t.rel).at) <= 1 && d.rel.word === rightmost(t.rel).word
-		);
-
-	// vividn, 2026-11-13 (da-273ug): on the rightmost tick, a diamond «let's you
-	// zoom in more easily using it, right now it's much easier to zoom out than in».
-	test('the relative diamond dragged to the window\'s far end zooms in past the middle place\'s 2×, and lands on a tick', async () => {
+	// vividn, 2026-11-13 (da-273ug): near now, a diamond «let's you zoom in more
+	// easily using it, right now it's much easier to zoom out than in».
+	test('the relative diamond dragged to the window\'s far end zooms in past the middle place\'s 2×, and lands a fifth back again', async () => {
 		await withAxes(vertical, async (app) => {
 			const { page } = app;
 			await app.spyOnRunner();
-			const [d] = await onTicks(page);
+			const d = await onFifth(page, NOWVIEW);
 			const g = await read(page);
 			const anchor = g.pos.dot + ((NOW - g.instants.dot) * (g.pos.dot - g.pos.change)) / (g.instants.dot - g.instants.change);
 			const h = await page.locator(`${NOWVIEW} .handle[data-axis="rel"]`).boundingBox();
 			const across = vertical ? h.x + h.width / 2 : h.y + h.height / 2;
 			const lo = (vertical ? g.frame.top : g.frame.left) + 2;
-			await finger(page, pt(g, d.rel.at, across), pt(g, lo, across));
+			await finger(page, pt(g, d.at, across), pt(g, lo, across));
 			const seen = await until(
 				() => page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview').at(-1)),
 				(a) => a?.[a.indexOf('--history') + 1] !== '30m'
 			);
 			const got = minutesOf(seen[seen.indexOf('--history') + 1]);
-			const want = (30 * (anchor - d.rel.at)) / (anchor - lo);
+			const want = (30 * (anchor - d.at)) / (anchor - lo);
 			assert.ok(Math.abs(got - want) / want < 0.03, `the window came to ${got}m, the finger to ${want}m`);
-			// Halfway to the anchor, the far end was twice in: from the tick, more.
+			// Halfway to the anchor, the far end was twice in: from a fifth, more.
 			assert.ok(30 / got > 2.5, `the drag zoomed in ${30 / got}×`);
 			await app.idle();
-			await onTicks(page);
+			await onFifth(page, NOWVIEW);
 		});
 	});
 

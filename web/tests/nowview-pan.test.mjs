@@ -322,7 +322,7 @@ describe('a nowview pan stops at now, and a flick coasts', () => {
 			);
 		});
 
-	// A handle is read at rest, on its axis's rightmost tick (da-273ug), so a
+	// A handle is read at rest, a fifth of the history back (da_cnywesj8), so a
 	// pan in hand moves the picture under it, and the handle stays.
 	test('mid-drag, each handle stands where it stands at rest', async () => {
 		await withApp(
