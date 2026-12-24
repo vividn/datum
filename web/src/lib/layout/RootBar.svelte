@@ -69,7 +69,7 @@
 	import { act } from '#lib/act.ts';
 	import { ask, choose as chooseAnswer } from '#lib/confirm.ts';
 	import { ARMED, arm, helping, helpsOf } from '#lib/help.ts';
-	import { upgrade } from '#lib/upgrade.ts';
+	import { upgrade, type Wait } from '#lib/upgrade.ts';
 	import { updated } from '$app/state';
 	import { fillTab, savedLayouts } from './chooser.js';
 	import { apply, editing, layout, loaded } from './current.js';
@@ -594,8 +594,15 @@
 			.filter(Boolean)
 			.join(' ');
 
-	/** Pressed «↑ new», waiting for the CLI to be idle to reload; false again if it failed. */
-	let upgrading = $state(false);
+	/** What a press on «↑ new» waits for, while it does (da_prs82rwd): its word on the button, and the whole sentence. */
+	let upgrading: Wait | null = $state(null);
+	const upgradeWords = $derived.by(() => {
+		const far = applying ? `${applying.done.toLocaleString()} of ${applying.of.toLocaleString()}` : '';
+		if (upgrading === 'command') return ['↑ after a command', 'New version: reloads once the command under way has answered'];
+		if (upgrading === 'sync')
+			return [`↑ after sync${far && `: ${far}`}`, `New version: reloads once the sync’s step under way ends${far && ` (${far} applied)`}; the rest syncs after the reload`];
+		return upgrading ? ['↑ reloading', 'New version: reloading'] : ['↑ new', 'New version: reload to update'];
+	});
 
 	/** A tab's word under its icon: its destination's, else what the tab is called. */
 	const wordOf = (tab: Tab) => DESTINATIONS[tab.layout ?? '']?.label ?? labelOf(tab);
@@ -608,7 +615,8 @@
 	<span class="brand" title="{__DATUM_VERSION__} · {__DATUM_COMMIT__}"
 		><span><span class="word">datum</span> <span class="beta">beta</span></span><span class="version">v{__DATUM_VERSION__.replace(/-beta$/, '')}</span></span
 	>
-	{#if !$editing}
+	<!-- Its room is the upgrade's words' while a press waits: a phone's bar has none beside both. -->
+	{#if !$editing && !upgrading}
 	<button
 		type="button"
 		class="control badge help"
@@ -626,14 +634,13 @@
 			type="button"
 			class="control upgrade"
 			use:act={'run'}
-			disabled={upgrading}
-			aria-label="New version: reload to update"
-			title="New version: reload to update"
-			data-help="A newer datum.day is out. Loads it, past every cache, once nothing is running or syncing; your data stays as it is."
+			disabled={!!upgrading}
+			aria-label={upgradeWords[1]}
+			title={upgradeWords[1]}
+			data-help="A newer datum.day is out. Loads it, past every cache, once the command under way has answered; a sync under way goes on after. Your data stays as it is."
 			onclick={() => {
-				upgrading = true;
-				upgrade().catch(() => (upgrading = false));
-			}}>↑ new</button
+				upgrade((wait) => (upgrading = wait)).catch(() => (upgrading = null));
+			}}>{upgradeWords[0]}</button
 		>
 	{/if}
 	{#if error}<span class="error" role="alert">{error}</span>{/if}
@@ -646,7 +653,7 @@
 	{/if}
 	<!-- Any session's apply, not just a join's (da-a7oa4): each step holds the
 	     database, so a command typed meanwhile waits, and this says why. -->
-	{#if applying}
+	{#if applying && upgrading !== 'sync'}
 		<span class="syncing" role="status" title="a command typed meanwhile waits for the step under way"
 			>syncing {applying.done.toLocaleString()} of {applying.of.toLocaleString()}</span
 		>
@@ -1466,7 +1473,11 @@
 
 	.upgrade:disabled {
 		cursor: progress;
-		opacity: 0.6;
+		opacity: 0.8;
+		/* Its longest words give way on a narrow phone. */
+		flex: 0 1 auto;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	/* The ⚠ (da-8fucg) is a pill and not a badge: it opens a dialog, and so

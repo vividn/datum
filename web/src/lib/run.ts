@@ -117,6 +117,8 @@ export function setRunner(next: CommandRunner): CommandRunner | null {
 
 /** Commands sent through `run` and not yet answered, and who waits for none. */
 let out = 0;
+/** Those of them that are no pane's refresh. */
+let asks = 0;
 const quiet: (() => void)[] = [];
 
 /**
@@ -126,6 +128,9 @@ const quiet: (() => void)[] = [];
 export function settled(): Promise<void> {
 	return out ? new Promise((resolve) => quiet.push(resolve)) : Promise.resolve();
 }
+
+/** Whether a command that is no pane's refresh is unanswered: a line typed, a button's, the bar's reads. */
+export const asking = (): boolean => asks > 0;
 
 /** How long a layout kept behind waits once `settled`, with no other command, before it reads (Layout.svelte's `lag`). */
 export const QUIET_MS = 1000;
@@ -206,6 +211,7 @@ export async function run(
 	const kept = swapped && asked ? before?.answers.get(asked) : undefined;
 	if (kept) return { ...kept };
 	out++;
+	if (!pane) asks++;
 	const began = Date.now();
 	try {
 		runner ??= (await import('./runners/wasi.js')).wasiRun;
@@ -235,6 +241,7 @@ export async function run(
 			stderr: `error: ${e instanceof Error ? e.message : String(e)}`
 		};
 	} finally {
+		if (!pane) asks--;
 		// Asked again a task later: a pane whose earlier run was still out
 		// sends its next one only once that run's answer reaches it.
 		if (--out === 0) setTimeout(() => out === 0 && quiet.splice(0).forEach((resolve) => resolve()));

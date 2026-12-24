@@ -157,6 +157,13 @@ test('«↑ new» shows for a newer build, and reloads onto the deployed page pa
 		await page.locator('.prompt-bar input').fill(unsent);
 		const asked = pages;
 		await upgrade.click();
+		// It says what it waits for, and still fits a 320 px phone.
+		const waits = bar.getByRole('button', { name: 'New version: reloads once the command under way has answered' });
+		await waits.waitFor();
+		assert.equal((await waits.textContent()).trim(), '↑ after a command');
+		await page.setViewportSize({ width: 320, height: 640 });
+		assert.ok(await bar.evaluate((nav) => nav.scrollWidth <= nav.clientWidth && nav.querySelector('.upgrade').getBoundingClientRect().right <= 320), 'the waiting words overflow a 320 px screen');
+		await page.setViewportSize({ width, height });
 		// A window for what must NOT happen, not a wait for rest: long enough for an
 		// unguarded press to have unregistered and asked the origin for the page,
 		// which it holds for `slow`. That path (#lib/upgrade.ts, idle() to

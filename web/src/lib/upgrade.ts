@@ -4,40 +4,55 @@
 // forced refresh without cache and should always go to the latest version».
 // The page's build, not the CLI's `datum upgrade`.
 //
-// It waits for this tab's CLI to be idle, every command answered and no sync
-// session applying: a local-first page must never lose a write to its own
-// upgrade. Every CLI process, a sync session's too, is a request `dry()` sees,
-// and each commits whole, so a session cut between two of them resumes at the
-// next load as one cut by a closed tab does. Then the worker is unregistered
+// It waits for the commands out to this tab's CLI, since a local-first page
+// must never lose a write to its own upgrade, and says so (`Wait`). A sync
+// session is cut, not waited out (da_prs82rwd): a 3000-op batch held the
+// reload 25 s. Each of its CLI processes commits whole, so the one under way
+// is waited for and no other starts, and the session resumes at the next load
+// as one cut by a closed tab does. A pane's refresh only reads, and is not
+// waited for. Then the worker is unregistered
 // and its caches dropped, so the reload is no navigation of the old worker's,
 // whose network-first answer falls back to the shell it cached once the origin
 // is 3 s late, and the next load registers the deployed worker and precaches
 // afresh. A wait that never ends leaves both in place: a command stuck that
 // long holds every other command too.
 
-import { get } from 'svelte/store';
 import { keepLine } from './bar.ts';
-import { dry } from './db.ts';
-import { settled } from './run.ts';
-import { syncStates } from './sync.ts';
+import { dryButPanes, leave } from './db.ts';
+import { asking } from './run.ts';
+import { cutSync } from './sync.ts';
 
-const applying = (): boolean => Object.values(get(syncStates)).some((state) => state.applying);
+/** What a press waits for: a command's answer, the sync process under way, or the deployed page. */
+export type Wait = 'command' | 'sync' | 'page';
 
-/** Resolves once nothing is out to the CLI and no sync session is applying. */
-async function idle(): Promise<void> {
+/** Resolves once nothing but panes' refreshes is out to the CLI, saying what it waits for meanwhile. */
+async function idle(say: (wait: Wait) => void): Promise<void> {
+	const out = () => asking() || !dryButPanes();
 	for (;;) {
-		await settled();
-		if (dry() && !applying()) return;
+		if (out()) say(asking() ? 'command' : 'sync');
+		// A task later: a command's answer may send its next.
+		else if ((await new Promise((resolve) => setTimeout(resolve)), !out())) return;
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 }
 
-/** Once the CLI is idle: unregister the service worker, drop its caches, and reload, the line not yet sent kept. */
-export async function upgrade(): Promise<void> {
-	await idle();
-	await (await navigator.serviceWorker?.getRegistration())?.unregister();
-	for (const key of (await globalThis.caches?.keys()) ?? []) await caches.delete(key);
-	await idle();
-	keepLine();
-	location.reload();
+/** Cut the sync, and once the CLI is idle unregister the service worker, drop its caches, and reload, the line not yet sent kept. */
+export async function upgrade(say: (wait: Wait) => void): Promise<void> {
+	say('page');
+	const resume = cutSync();
+	leave(true);
+	try {
+		await idle(say);
+		say('page');
+		await (await navigator.serviceWorker?.getRegistration())?.unregister();
+		for (const key of (await globalThis.caches?.keys()) ?? []) await caches.delete(key);
+		await idle(say);
+		say('page');
+		keepLine();
+		location.reload();
+	} catch (e) {
+		leave(false);
+		resume();
+		throw e;
+	}
 }

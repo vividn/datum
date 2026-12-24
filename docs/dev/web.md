@@ -261,6 +261,10 @@ laid out the same way.
   the files' lock past a second (da-89kom): the one wait with no deadline,
   which a tab the phone froze mid-burst could make forever (suspected,
   not reproduced).
+- «↑ new» (`upgrade.ts`) reloads onto the deployed build once the commands
+  out to the CLI have answered, and its button says what it waits for. It cuts
+  a sync session between two CLI processes, and the session resumes after the
+  reload; a pane's refresh is not waited for (da_prs82rwd).
 - No Background Sync: the service worker caches the shell and syncs nothing.
   A push runs in the page's workers, so a tab closed before it ends sends
   nothing until the page opens again (da-2w0md measured it, and says what a

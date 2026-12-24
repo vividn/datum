@@ -122,6 +122,7 @@ export const SYNC_TESTS = [
 	'tests/syncreload.test.mjs',
 	'tests/syncshare.test.mjs',
 	'tests/syncunsynced.test.mjs',
+	'tests/upgradesync.test.mjs',
 	'tests/welcome.test.mjs'
 ];
 /** A test running a chain command with no relay: `sync chain`, a handshake, a held join, a seeded chain's file, or a support helper running one (da_mctc0zn5). */

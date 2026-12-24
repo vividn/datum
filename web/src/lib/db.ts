@@ -20,6 +20,8 @@ export type { StorageKind };
 let worker: Worker | null = null;
 let nextId = 0;
 const pending = new Map<number, (response: DbResponse) => void>();
+/** The `pending` that are panes' refreshes. */
+const panes = new Set<number>();
 /** Who hears a running request's stderr, by request id. */
 const listeners = new Map<number, (text: string) => void>();
 let storage: StorageKind | null = null;
@@ -121,11 +123,22 @@ let watchingVisibility = false;
  * push among them, go next after the commands typed or pressed. Unanswered: nothing waits on it.
  */
 function tellHidden(): void {
-	worker?.postMessage({ op: 'hidden', hidden: document.hidden, id: ++nextId } satisfies DbRequest);
+	worker?.postMessage({ op: 'hidden', hidden: document.hidden || leaving, id: ++nextId } satisfies DbRequest);
+}
+
+let leaving = false;
+
+/** The page is about to reload itself (#lib/upgrade.ts), or no longer is: the worker holds the panes' refreshes as a hidden page's. */
+export function leave(now: boolean): void {
+	leaving = now;
+	tellHidden();
 }
 
 /** Whether nothing is out: every request sent to the worker has answered. */
 export const dry = (): boolean => pending.size === 0;
+
+/** Whether nothing is out but panes' refreshes, which only read. */
+export const dryButPanes = (): boolean => pending.size === panes.size;
 
 /** Send one request to the worker and resolve with its answer. */
 function request(
@@ -135,9 +148,11 @@ function request(
 	const id = ++nextId;
 	const started = ensureWorker();
 	if (onStderr) listeners.set(id, onStderr);
+	if (command.op === 'cli' && command.pane) panes.add(id);
 	return new Promise((resolve, reject) => {
 		pending.set(id, (response) => {
 			listeners.delete(id);
+			panes.delete(id);
 			// One process at a time: an answer is the end of any upgrade it ran.
 			if (command.op === 'cli') answered(pending.size === 0);
 			if (!response.ok) return reject(new Error(response.error));

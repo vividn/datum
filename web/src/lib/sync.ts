@@ -216,10 +216,21 @@ let worker: Worker | null = null;
 let nextId = 0;
 const pending = new Map<number, (e: SyncEvent) => void>();
 
+/** Settled but while the page's upgrade holds this tab's sync (`cutSync`). */
+let going: Promise<void> = Promise.resolve();
+
+/** Start no more of this tab's sync processes until the returned function is called: a session is cut between two of them. */
+export function cutSync(): () => void {
+	let go = () => {};
+	going = new Promise((resolve) => (go = resolve));
+	return go;
+}
+
 /** `datum <argv>` (with `--db` in it) in the database worker, bypassing the seam's spies;
  * `session`: a run the sync worker's session asked for. */
 async function cli(argv: string[], stdin?: string, session?: boolean, env: string[] = []): Promise<RunResult> {
 	const { wasiRun } = await import('./runners/wasi.js');
+	await going;
 	return wasiRun(argv, stdin, undefined, undefined, undefined, env, undefined, session);
 }
 
