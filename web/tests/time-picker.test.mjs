@@ -143,6 +143,21 @@ test('recent times: the newest entries’, a period’s end and start, then thos
 		assert.deepEqual(await pills(page), [`-t ${await iso(page, 1)}T14:00:20`]);
 	}, PHONE));
 
+test('the clock wears no › while no time is chosen, though it opens the picker; chosen, it wears its own', () =>
+	withApp(async ({ page }) => {
+		const clock = page.locator(TIME);
+		const after = () => clock.evaluate((el) => getComputedStyle(el, '::after').content);
+		assert.equal(await clock.getAttribute('aria-haspopup'), 'dialog');
+		assert.equal(await clock.getAttribute('data-act'), 'open');
+		assert.equal(await after(), 'none');
+		if (SHOTS) await page.screenshot({ path: `${SHOTS}/clock-plain.png` });
+		await (await open(page)).locator('[data-picker-set]').tap();
+		await closed(page);
+		await page.locator(`${TIME}.set`).waitFor();
+		assert.match(await after(), /›/);
+		if (SHOTS) await page.screenshot({ path: `${SHOTS}/clock-chosen.png` });
+	}, PHONE));
+
 test('on a wide screen the clock before the ❯ opens it, a dialog typed into at once', () =>
 	withApp(async ({ page }) => {
 		await page.locator('.prompt-bar [data-time-bubble]').click();

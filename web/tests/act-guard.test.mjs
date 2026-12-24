@@ -56,7 +56,8 @@ describe('the double outline is the action’s alone', () => {
 				.map((r) => ({ f: file.f, ...r }))
 		);
 		assert.ok(chevrons.length >= 1, 'found no chevron rule');
-		const stray = chevrons.filter((r) => !r.selector.split(',').every((s) => s.includes("[data-act='open']") || s.trim() === '[data-away]::after'));
+		// A comma inside `:not(…)` ends no selector.
+		const stray = chevrons.filter((r) => !r.selector.split(/,(?![^(]*\))/).every((s) => s.includes("[data-act='open']") || s.trim() === '[data-away]::after'));
 		assert.deepEqual(
 			stray.map((r) => `${r.f}: ${r.selector}`),
 			[],

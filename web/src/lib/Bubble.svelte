@@ -48,6 +48,7 @@
 <button
 	type="button"
 	class="bubble"
+	class:clock-bubble={which === 'time'}
 	class:set={pill}
 	class:locked={pill?.locked}
 	use:act={opens && !pill ? 'open' : undefined}
@@ -108,16 +109,13 @@
 		outline-color: var(--ink-bright);
 	}
 
-	/* Plain, the › of what opens a sheet (app.css); set, one of the pair that says it drags. */
-	.bubble::after {
+	/* One of the pair that says it drags; plain, it wears none (app.css). */
+	.bubble.set::after {
+		content: '›';
 		position: absolute;
 		inset-inline-end: 0.35em;
 		inset-block-start: calc(50% - 0.5lh);
 		opacity: 0.6;
-	}
-
-	.bubble.set::after {
-		content: '›';
 	}
 
 	.bubble.set.locked::after {

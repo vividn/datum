@@ -436,6 +436,9 @@ rule is decided but not yet everywhere, it names the bead.
     `+`: it says `open` and wears none, the `+` saying it already (da-pmmgm; vividn: «that looks
     rather ugly, I would make an exception for the + button»). The tests read a `+` face off the
     button's text. A `+N` chip is a count, not a `+` face, and keeps its `›`.
+    And except the main clock with no time chosen, which opens the time picker and wears none
+    (da_xjd6ngg4; vividn: «let's remove the > on the main clock when nothing is selected. even
+    though it opens something. The > just looks kind of off»). With one chosen, its `‹ ›` says it drags.
     «Save a backup file» keeps its `›` where a browser has no save picker and downloads
     instead: the chevron says the tap hands the reader to the browser to put the file
     somewhere, which the download does too (its prompt or its panel), and the page cannot

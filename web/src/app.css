@@ -134,8 +134,9 @@
    name, which says what the button is and not where it leads.
    A `+` face wears none (da-pmmgm): the `+` already says something
    opens to add to, and vividn found `+›` «rather ugly». The root bar's and
-   a pane's `+` (`.add`). */
-[data-act='open']:not(.add)::after {
+   a pane's `+` (`.add`). Nor does the clock (da_xjd6ngg4), whose `›` vividn
+   found «just looks kind of off» (`.clock-bubble`). */
+[data-act='open']:not(.add, .clock-bubble)::after {
 	content: '›' / '';
 	margin-inline-start: 0.35em;
 }

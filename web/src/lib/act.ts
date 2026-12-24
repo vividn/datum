@@ -21,7 +21,7 @@
 // `[data-act='open']` in `app.css` and nowhere else. vividn: «yes I like the
 // chevron much better» — than the `…` such a label used to end in. Except a
 // `+` face (da-pmmgm), whose `+` says it already: «I would make an
-// exception for the + button».
+// exception for the + button»; and except the clock (da_xjd6ngg4).
 
 /**
  * `run` — a tap that changes data in the database, or runs a command that
@@ -31,7 +31,7 @@
  * neither); `fill` — a line is left in the prompt; `arm` — the next tap means something else; `show` — a list or
  * a form takes the widget's place, or gives way again; `open` — a modal, a
  * sheet or a confirm opens over the page, and the button wears a `›`
- * (a `+` face excepted).
+ * (a `+` face and the clock excepted).
  */
 export type ActKind = 'run' | 'copy' | 'fill' | 'arm' | 'show' | 'open';
 
