@@ -59,7 +59,7 @@ export class Node {
      * `this`).
      * `idle` is `DATUM_SYNC_TIMEOUT_S` for a page's tests, every node's.
      */
-    static bind(key: string, relay: string | null | undefined, idle: number | null | undefined, label: string, datum: string, schema: number, floor: number, run: Function, progress: Function, serving: Function): Promise<Node>;
+    static bind(key: string, relay: string | null | undefined, idle: number | null | undefined, label: string, datum: string, schema: number, floor: number, run: Function, progress: Function, serving: Function, tried: Function): Promise<Node>;
     close(): Promise<void>;
     /**
      * `datum sync chain join [--label]`: keep `ticket` as this database's
@@ -146,7 +146,7 @@ export interface InitOutput {
     readonly login: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly node_accept: (a: number) => number;
     readonly node_addr: (a: number, b: number) => void;
-    readonly node_bind: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => number;
+    readonly node_bind: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => number;
     readonly node_close: (a: number) => number;
     readonly node_connect: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly node_dial: (a: number, b: number, c: number, d: number) => number;
@@ -169,15 +169,15 @@ export interface InitOutput {
     readonly intounderlyingsource_cancel: (a: number) => void;
     readonly intounderlyingsource_pull: (a: number, b: number) => number;
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_15468: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_15470: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_6758: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4243: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_8467: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_6557: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_7667: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_7728: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_15324: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_15489: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_15491: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_6775: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_4258: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_8488: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_6574: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_7688: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_7749: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_15345: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;
