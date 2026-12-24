@@ -92,32 +92,101 @@ test('panned an hour back and off now, a pick is the picture it always is', asyn
 	}, phone({ history: '30m', at: '11:00' }));
 });
 
-for (const vertical of [false, true])
-	test(`${vertical ? 'down' : 'across'}: away from now either way, the «now» button is the now section’s box to the pixel, and back on now so is the section`, async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			const box = (sel) =>
-				page.locator(PANE).evaluate((p, sel) => {
-					const r = p.querySelector(sel)?.getBoundingClientRect();
-					return r && [r.x, r.y, r.width, r.height].map(Math.round);
-				}, sel);
-			await page.locator(`${PANE} svg.svg rect.now-strip`).waitFor({ state: 'attached' });
-			await app.idle();
-			const section = await box('svg.svg rect.now-strip');
-			for (const [hours, word] of [[-3, vertical ? 'now ↓' : 'now →'], [3, vertical ? 'now ↑' : 'now ←']]) {
-				await page.evaluate((ms) => window.datum.cursor.set(new Date(ms)), todayAt(12 + hours, 0));
-				const button = page.locator(`${PANE} .nowview-now`, { hasText: word });
-				await button.waitFor();
+const desktop = (settings) => ({ clock: todayAt(12, 0), prepare: (context) => context.addInitScript(draft, soloNowview(settings)) });
+
+for (const [size, options] of [['a phone', phone], ['a desktop', desktop]])
+	for (const vertical of [false, true])
+		test(`${vertical ? 'down' : 'across'} on ${size}: away from now the now section alone is the button, its clock and word too, and the history keeps its room; ahead, once now has left the near edge`, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				/** Along time then across it, from the picture's near corner: its length, the section, the button, the history's ends and the selection's line. */
+				const look = () =>
+					page.locator(PANE).evaluate((p, vertical) => {
+						const svg = p.querySelector('svg.svg');
+						const o = svg.closest('.picture').getBoundingClientRect();
+						const flat = (r) => (vertical ? [r.top - o.top, r.height, r.left - o.left, r.width] : [r.left - o.left, r.width, r.top - o.top, r.height]);
+						const box = (sel) => ((e) => e && flat(e.getBoundingClientRect()))(p.querySelector(sel));
+						const line = svg.querySelector('.current-time-line[data-now]');
+						const now = line && Number(line.getAttribute('data-now'));
+						const at = line && new DOMPoint(now, now).matrixTransform(svg.getScreenCTM());
+						const cut = getComputedStyle(svg.closest('.picture')).clipPath.match(/[\d.]+(?=px)/g)?.map(Number) ?? [0];
+						const [t, r = t, b = t, l = r] = cut;
+						return {
+							long: flat(o)[1],
+							section: box('.at-now rect.now-strip'),
+							picture: flat(svg.getBoundingClientRect()),
+							inside: ['.now-clock', '.now-label'].map(box),
+							now: at && (vertical ? at.y - o.top : at.x - o.left),
+							button: box('.nowview-now'),
+							says: p.querySelector('.nowview-now')?.textContent ?? null,
+							cut: vertical ? [t, b] : [l, r],
+							selected: ((b) => b && b[0] + b[1] / 2)(box('svg.svg .cursor-head'))
+						};
+					}, vertical);
+				const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a} is not ${b}`);
+				const to = async (minutes, says) => {
+					await page.evaluate((ms) => window.datum.cursor.set(new Date(ms)), todayAt(12, 0) + minutes * 60_000);
+					await page.locator(`${PANE} svg.svg .cursor-head`).waitFor({ state: 'attached' });
+					await until(() => page.locator(`${PANE} .nowview-now`).allTextContents(), (t) => (t[0] ?? null) === says);
+					await page.locator(`${PANE} .nowview-band:not([data-flying])`).waitFor();
+					await app.idle();
+					// Once the glide there is over.
+					let s = await look();
+					await until(async () => {
+						const was = JSON.stringify(s);
+						await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+						return JSON.stringify((s = await look())) === was;
+					}, Boolean);
+					assert.equal(s.says, says, `${minutes}m from now`);
+					return s;
+				};
+				await page.locator(`${PANE} svg.svg rect.now-strip`).waitFor({ state: 'attached' });
 				await app.idle();
-				assert.deepEqual(await box('.nowview-now'), section, word);
-				await button.tap();
-				await button.waitFor({ state: 'detached' });
+				const rest = await look();
+				assert.equal(rest.button, null);
+				const [start, long] = rest.section;
+				// The plot's margin at the near end, and what is left of the band past the section at the far one.
+				const margin = rest.long - start - long;
+				const history = rest.now - margin;
+				const gap = start - rest.now;
+				near(gap, 6, 'the gap at rest');
+
+				const full = (s, word) => {
+					near(s.button[1], long, `${word}: the button along time`);
+					near(s.button[2], rest.picture[2], `${word}: the button’s near side across`);
+					near(s.button[3], rest.picture[3], `${word}: the button across`);
+					for (const b of rest.inside) assert.ok(b[2] >= s.button[2] - 1 && b[2] + b[3] <= s.button[2] + s.button[3] + 1, `${word}: the clock and «now» are across it`);
+				};
+				const past = await to(-180, vertical ? 'now ↓' : 'now →');
+				full(past, 'past');
+				near(past.button[0], start, 'past: the button is in the section’s place');
+				near(past.long - past.cut[1], rest.now, 'past: the history ends where it does on now');
+				near(past.cut[0], 0, 'past: and begins where it does');
+
+				// Ten minutes ahead, half of a 30m window is fifteen: now is on screen.
+				const ahead = await to(10, null);
+				assert.deepEqual(ahead.cut, [0, 0]);
+				assert.ok(ahead.now > 0 && ahead.now < ahead.long, `now is at ${ahead.now}`);
+
+				// Just past the near edge, where the picture still draws now, and far past it, where it does not.
+				for (const minutes of [17, 180]) {
+					const s = await to(minutes, vertical ? '↑ now' : '← now');
+					const what = `${minutes}m ahead`;
+					full(s, what);
+					near(s.button[0], margin, `${what}: the button is at the near end`);
+					near(s.cut[0] - s.button[0] - s.button[1], gap, `${what}: the gap`);
+					near(s.long - s.cut[1] - margin - s.cut[0], history, `${what}: the history’s room`);
+					near(s.selected, s.cut[0] + history / 2, `${what}: the time led to is in the middle of the history`);
+				}
+				await page.locator(`${PANE} .nowview-now`).click();
+				await page.locator(`${PANE} .nowview-now`).waitFor({ state: 'detached' });
 				await app.idle();
-				assert.deepEqual(await box('svg.svg rect.now-strip'), section, `back from ${word}`);
-			}
-			assert.deepEqual(app.errors, []);
-		}, phone({ history: '30m', orientation: vertical ? 'vertical' : 'horizontal' }));
-	});
+				const back = await look();
+				assert.deepEqual([back.section, back.cut], [rest.section, rest.cut], 'back on now');
+				assert.deepEqual(await page.evaluate(() => window.datum.bar.pills()), []);
+				assert.deepEqual(app.errors, []);
+			}, options({ history: '30m', orientation: vertical ? 'vertical' : 'horizontal' }));
+		});
 
 test('a drag from the «now» button pans the band as one beside it does, and is no press of it', async () => {
 	await withApp(async ({ page }) => {

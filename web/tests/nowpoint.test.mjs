@@ -1532,7 +1532,8 @@ const section = (page) =>
 		return {
 			band: ends(band),
 			chunk: chunk && chunk.right > band.left + 0.5 && chunk.left < band.right - 0.5 ? ends(chunk) : null,
-			slot: box(root.querySelector('svg.svg rect.now-strip')),
+			// The strip's length, and all of the picture across: its clock and word too (da_cy1fdh4d).
+			slot: ((s, p) => s && [s[0], p[1], s[2], p[3]])(box(root.querySelector('svg.svg rect.now-strip')), box(root.querySelector('svg.svg'))),
 			word: word && { at: middle(word), shown: getComputedStyle(word).visibility !== 'hidden' },
 			button: button && {
 				box: box(button),

@@ -722,7 +722,8 @@ impl Default for NowviewGeometry {
 /// no time band and no axis, the whole plot the strip carrying each field's
 /// state at `at_ms`. Any other window drawing now has the strip at it, the
 /// time after it drawn on past it (da-9g3bf); one that does not draws time
-/// in the strip's room, at its scale (da-dv45l). The ticks count from the
+/// in the strip's room, at its scale (da-dv45l): past its end, or, ahead of
+/// now, before its start (da_cy1fdh4d). The ticks count from the
 /// instant, wherever the window is.
 ///
 /// Pure: `fields` is the only data input, so the CLI (SQLite) and the PWA
@@ -813,13 +814,22 @@ pub fn nowview_config(
     // vividn: «it is no longer pinned on the side, but rather it just
     // disappears when panning around»). A window not drawing now draws
     // time in its room instead, at the window's scale, on past its end: a
-    // pan carries the strip off the far edge and leaves time behind it.
+    // pan carries the strip off the far edge and leaves time behind it. One
+    // ahead of now draws it before its start, where a strip just gone off the
+    // near edge had its room, so now leaving the picture moves nothing (da_cy1fdh4d).
     let holds_now = day.start_ms <= now_ms && now_ms <= day.end_ms;
-    let (mut more, mut more_px) = (0.0, 0.0);
+    let (mut more_before, mut more_after, mut more_px) = (0.0, 0.0, 0.0);
     if !snapshot && !holds_now && day.spans.is_empty() && time_axis_extent_for_ticks > 0.0 {
         let room = now_width / time_axis_extent_for_ticks;
-        (more, more_px) = ((before + pad_before + after + pad_after) * room, now_width);
-        day.end_ms += (more * 60_000.0) as i64;
+        let more = (before + pad_before + after + pad_after) * room;
+        more_px = now_width;
+        if now_ms < day.start_ms {
+            more_before = more;
+            day.start_ms -= (more * 60_000.0) as i64;
+        } else {
+            more_after = more;
+            day.end_ms += (more * 60_000.0) as i64;
+        }
         day.spans = vec![DayviewSpan {
             start_ms: day.start_ms,
             end_ms: day.end_ms,
@@ -841,8 +851,8 @@ pub fn nowview_config(
     };
     let mut ticks = ticks_spaced_for(
         time_axis_extent_for_ticks + more_px,
-        before + pad_before,
-        after + pad_after + more,
+        before + pad_before + more_before,
+        after + pad_after + more_after,
         zero,
         cfg,
         from,
@@ -1248,8 +1258,8 @@ mod config_tests {
         assert_eq!(cfg.days[0].end_ms, now + 90_000);
     }
 
-    /// da-dv45l: a window wholly ahead of now has no strip, its start where
-    /// the axis starts, and the strip's room is time on past its end.
+    /// da_cy1fdh4d: a window wholly ahead of now has no strip, and the strip's
+    /// room is time before its start, as where a strip off the near edge had it.
     #[test]
     fn a_window_ahead_of_now_has_no_strip() {
         let geom = NowviewGeometry {
@@ -1262,9 +1272,9 @@ mod config_tests {
         assert_eq!(layout.days[0].now_time_pos, None);
         let ticks = cfg.axis_ticks_override.unwrap();
         let at = |label: &str| ticks.iter().find(|t| t.label == label).unwrap().time_pos;
-        assert!((at("+45m") - 0.0).abs() < 1e-9);
-        assert!((at("+50m") - 347.2 / 6.0).abs() < 1e-9);
-        assert!((at("+75m") - 347.2).abs() < 1e-9);
+        assert!((at("+45m") - 52.8).abs() < 1e-9);
+        assert!((at("+50m") - (52.8 + 347.2 / 6.0)).abs() < 1e-9);
+        assert!((at("+75m") - 400.0).abs() < 1e-9);
     }
 
     /// da-9g3bf: a centred window holding now has the now strip at now, and

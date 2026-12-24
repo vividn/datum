@@ -35,8 +35,8 @@ bothWays((vertical) => {
 	test('with a time selected the relative labels read t-5m and t+5m, and a tap on one counts from the selection', async () => {
 		await withAxes(vertical, async (app) => {
 			const { page } = app;
-			// 14:33, a whole minute, as a time set from outside is.
-			await page.evaluate((ms) => window.datum.cursor.set(new Date(ms)), NOW - 29.5 * 60_000);
+			// 14:40, chosen in the nowview, so the window stays on now: centered on it, t+15m would stand at the history's end, cut by the «now» button (da_cy1fdh4d).
+			await page.evaluate((ms) => window.datum.cursor.point({ at: new Date(ms), from: 'nowview' }), NOW - 22.5 * 60_000);
 			await drewPill(app);
 			const after = page.locator(`${NOWVIEW} svg.svg .tick-label`, { hasText: /^t\+15m$/ }).first();
 			await after.waitFor({ state: 'attached' });
@@ -44,8 +44,8 @@ bothWays((vertical) => {
 			for (const w of words) assert.match(w, /^t[-+]\d/);
 			const at = await after.boundingBox();
 			await finger(page, { x: at.x + at.width / 2, y: at.y + at.height / 2 });
-			// Fifteen after the selection: 14:48, 14m30s back from now.
-			await timePill(page, '-t -14m30s');
+			// Fifteen after the selection: 14:55, 7m30s back from now.
+			await timePill(page, '-t -7m30s');
 		});
 	});
 

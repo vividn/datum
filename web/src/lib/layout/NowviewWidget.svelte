@@ -569,6 +569,12 @@
 		return axis?.y ? [r.top, r.bottom] : [r.left, r.right];
 	}
 
+	/** The history's two ends: the window's, short of the «now» button where it stands (da_cy1fdh4d). None is read before there is a picture. */
+	function historyEnds(): [number, number] {
+		const [lo, hi] = ends();
+		return Number.isNaN(lo) ? [lo, hi] : [lo + taken[0], hi - taken[1]];
+	}
+
 	/** How far the picture is slid along its axis at rest, in px: see `askedFor`. */
 	let rest = $state(0);
 
@@ -1424,15 +1430,26 @@
 	const slidOff = $derived(
 		zoom && !zoom.held && zoom.at !== undefined ? !scaledHome(zoom) : panned && axis ? panned > nowPan() + 0.5 : offNow
 	);
-	/** Whether a button home shows: «now» off now, «reset» at a pill (da-zccjs). */
-	const homeward = $derived(slidOff || !!pill);
-	/** What it says: a pan in hand is only ever off now into the past. */
-	const homeWord = $derived.by(() => {
-		void $minute;
-		if (!slidOff) return 'reset';
-		const ahead = !panned && middleOf(middle) > middleOf(undefined);
-		return `now ${vertical ? (ahead ? '↑' : '↓') : ahead ? '←' : '→'}`;
+	/**
+	 * Which end of the band now is off, where the «now» button stands: the far
+	 * one from the frame now leaves it, the near one once a window ahead of now
+	 * starts after it (da_cy1fdh4d). `null` on now, and `ahead` with now still on
+	 * screen in a window ahead. A pan in hand is only ever off now into the past.
+	 */
+	const homeSide = $derived.by(() => {
+		void [$minute, view];
+		if (!slidOff) return null;
+		// As on screen: behind by the glide (`trail`), and scaled about the anchor.
+		const shown = middleOf(middle) + lag;
+		if (panned || !(shown > middleOf(undefined))) return 'far';
+		const [at, from] = [instantMs(), windowAbout(shown)[0]];
+		return at - (at - from) / (zoom && !zoom.held ? zoom.scale : 1) > Date.now() ? 'near' : 'ahead';
 	});
+	/** Whether a button home shows: «now» off now, «reset» at a pill (da-zccjs). */
+	const homeward = $derived(homeSide ? homeSide !== 'ahead' : !!pill);
+	const homeWord = $derived(
+		homeSide === 'near' ? (vertical ? '↑ now' : '← now') : homeSide ? `now ${vertical ? '↓' : '→'}` : 'reset'
+	);
 
 	/** The band's slide for `raw` px: the finger's as far as now, and ever less of it past now. */
 	function stopAtNow(raw: number): number {
@@ -2069,11 +2086,14 @@
 	 * with them.
 	 */
 	function clearFar(): void {
+		// Not before the widget is mounted, as `readHandle`.
+		if (!el) return;
 		const now = drawn ? drawn.now + slid : Infinity;
 		// The section's clock hangs over the history where it is the longer (da_cnywesj8).
-		const clock = drawn && el?.querySelector('svg.svg .now-clock')?.getBoundingClientRect();
-		const line = Math.min(Number.isFinite(now) ? posOf(now) : Infinity, clock ? (axis?.y ? clock.top : clock.left) - 4 : Infinity);
-		const [lo] = ends();
+		const clock = drawn && el.querySelector('svg.svg .now-clock')?.getBoundingClientRect();
+		const [lo, hi] = historyEnds();
+		// Off now, one cut by the «now» button.
+		const line = Math.min(Number.isFinite(now) ? posOf(now) : homeSide === 'far' ? hi : Infinity, clock ? (axis?.y ? clock.top : clock.left) - 4 : Infinity);
 		hideEach('svg.svg .clock-label', (from, to, l) => {
 			// Its mark, which datum draws just before it, holds the instant; a
 			// millisecond spares `drawn.now`'s rounding.
@@ -2134,7 +2154,7 @@
 			const end = (axis?.y ? svg.getBoundingClientRect().y : svg.getBoundingClientRect().x) + (toEnd ? xOf(svg, endMs) : anchorX(svg));
 			handleAnchored = end > lo + 2 * HANDLE_PX && end <= hi;
 			const from = handleAnchored ? end : end - xOf(svg, endMs) + xOf(svg, far + minutes * 60_000);
-			const at = stays ? lo + bare! * (hi - lo) : from - (from - lo - marginOf(svg)) / PRESET;
+			const at = stays ? lo + bare! * (hi - lo) : from - (from - lo - (taken[0] || marginOf(svg))) / PRESET;
 			handleAt = at - start;
 			handleNear = stays && Math.abs(end - at) < HANDLE_PX;
 			if (!stays && hi > lo) bare = (at - lo) / (hi - lo);
@@ -2296,9 +2316,15 @@
 	let edges = $state.raw<[number, number]>([0, 0]);
 	let homeWide = $state(0);
 	let homeTall = $state(0);
-	/** The now section's box at the window's end, in px across and down the widget's: the button's off now (da_cnywesj8). None in a picture with no slot (`labels`). */
-	let slot = $state.raw<{ x: number; y: number; width: number; height: number } | null>(null);
-	const slotButton = $derived(slidOff && !!slot);
+	/**
+	 * The now section's box at the far end of the band and at its near one, in px across and down the widget's, over
+	 * the axes' strips too (da_cy1fdh4d): the button's off now (da_cnywesj8). `room` is what it takes of the band
+	 * with its gap and the plot's margin. None in a picture with no slot (`labels`).
+	 */
+	let slot = $state.raw<{ far: number; near: number; long: number; cross: number; wide: number; room: number } | null>(null);
+	const slotButton = $derived(!!homeSide && homeward && !!slot);
+	/** What the button takes of the band at its near end and its far one: the history keeps the room it has on now. */
+	const taken = $derived([homeSide === 'near', homeSide === 'far'].map((on) => (on && slot ? slot.room : 0)));
 	/** Where that «now» stands along time while a gesture scales the band, as it is drawn. */
 	let scaledAt = $state<number | null>(null);
 
@@ -2332,13 +2358,20 @@
 	/** How far the plot stands inside the window's ends. */
 	const marginOf = (svg: SVGSVGElement) => svg.querySelector<SVGGElement>('.plot')!.transform.baseVal.getItem(0).matrix[vertical ? 'f' : 'e'];
 
-	/** The section's box: its size as datum draws it on now, up to the plot's margin from the window's end. */
+	/** The section's box: its length as datum draws it on now, up to the plot's margin from the band's end, and all of the picture across. */
 	function slotOf(svg: SVGSVGElement | null, home: DOMRect): typeof slot {
-		const rect = svg?.querySelector<SVGRectElement>('.now-slot');
-		if (!svg || !rect) return null;
-		const long = Number(rect.getAttribute(vertical ? 'height' : 'width'));
-		const [from, r] = [edges[1] - marginOf(svg) - long, rect.getBoundingClientRect()];
-		return vertical ? { x: r.left - home.x, y: from, width: r.width, height: long } : { x: from, y: r.top - home.y, width: long, height: r.height };
+		const long = Number(svg?.querySelector('.now-slot')?.getAttribute(vertical ? 'height' : 'width'));
+		if (!svg || !long) return null;
+		const [margin, r] = [marginOf(svg), svg.getBoundingClientRect()];
+		return {
+			far: edges[1] - margin - long,
+			near: edges[0] + margin,
+			long,
+			cross: vertical ? r.left - home.x : r.top - home.y,
+			wide: vertical ? r.width : r.height,
+			// Its gap before the history, as datum's `NOW_GAP`.
+			room: margin + long + Math.min(6, long / 3)
+		};
 	}
 
 	function place(): void {
@@ -2430,8 +2463,10 @@
 			if (at === null) return null;
 			const r = el?.querySelector(selector)?.getBoundingClientRect();
 			const half = ((vertical ? r?.height : r?.width) ?? 0) / 2;
-			const lo = Math.min(half, length / 2);
-			return Math.max(lo, Math.min(Math.max(length - half, length / 2), at));
+			// And off the «now» button.
+			const [from, to] = historyEnds().map((p, i) => (taken[i] ? p - start : i * length));
+			const mid = (from + to) / 2;
+			return Math.max(Math.min(from + half, mid), Math.min(Math.max(to - half, mid), at));
 		};
 		// Across, the middle of its axis's strip: between the picture's edge and the axis's line.
 		const [frame, rel, abs] = [svg, svg?.querySelector('path.axis'), svg?.querySelector('path.clock-axis')].map((e) => e?.getBoundingClientRect());
@@ -2463,17 +2498,19 @@
 		// A picture landing under a gesture takes its rule too.
 		if (zoom && laid?.svg !== svg) rule();
 		clearCut();
-		readHandle();
+		clearFar();
 	}
 
 	/**
-	 * Hide each relative label the window's far end cuts in two: every label
-	 * stands at its own time, so it cannot move aside. A gesture's rule's
+	 * Hide each relative label an end of the history cuts in two, the near one
+	 * or the «now» button's: every label stands at its own time, so it cannot move aside. A gesture's rule's
 	 * (`graftAxis`) where it has one: as the picture of its window will be.
 	 */
 	function clearCut(): void {
-		const [lo] = ends();
-		hideEach(`svg.svg ${svgEl()?.classList.contains('axis-live') ? '.live-axis ' : ''}.tick-label`, (from, to) => from < lo && to > lo);
+		if (!el) return;
+		const [lo, hi] = historyEnds();
+		const far = homeSide === 'far' ? hi : Infinity;
+		hideEach(`svg.svg ${svgEl()?.classList.contains('axis-live') ? '.live-axis ' : ''}.tick-label`, (from, to) => (from < lo && to > lo) || (from < far && to > far));
 	}
 
 	// ── the rule under a gesture (da-gy4xz) ────────────────────────────
@@ -3271,6 +3308,7 @@
 		class:stretched={stretch !== 1}
 		style:--zoom={stretch}
 		style:--zoom-x="{zoom?.origin ?? 0}px"
+		style:--cut={slotButton ? `inset(${(vertical ? [taken[0], 0, taken[1], 0] : [0, taken[1], 0, taken[0]]).join('px ')}px)` : undefined}
 		data-pans={pans}
 		data-points="own"
 		data-slides
@@ -3318,7 +3356,7 @@
 				{@const line = (pill.id === SPAN_ID ? pillsLine.dur : pillsLine.time) ?? NaN}
 				{@const by = rest + panned + lagPx - pillsSlid}
 				<!-- Its own line out of the window, by a slide or as drawn, takes it away. -->
-				{#if at && line + by >= Math.min(...edges) - 1 && line + by <= Math.max(...edges) + 1}
+				{#if at && line + by >= edges[0] + taken[0] - 1 && line + by <= edges[1] - taken[1] + 1}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<span class="axis-pill" style:left="{at.x + (vertical ? 0 : by)}px" style:top="{at.y + (vertical ? by : 0)}px" onpointerdown={(e) => onPillDown(e, pill.id)}
 						><span inert><Pill {pill} /></span></span
@@ -3400,19 +3438,20 @@
 	     without a single stopPropagation. They still declare the band's
 	     axis, so a drag that starts on one is not a tab swipe either
 	     (da-ndzl's test says so of the steps). -->
-	{#if slidOff && slot}
+	{#if slotButton && slot}
 		<!-- In the section's place, from the frame a drag, a coast or a pinch takes it off now (da-y6jzs). Over the band, so
 		     a drag, a pinch or a wheel on it is the band's (`onHome`). -->
+		{@const at = homeSide === 'near' ? slot.near : slot.far}
 		<button
 			type="button"
 			class="nowview-now section"
 			data-pans={pans}
 			title="back to now, and the time pills away"
-			style:left="{slot.x}px"
-			style:top="{slot.y}px"
-			style:width="{slot.width}px"
-			style:height="{slot.height}px"
-			style:font-size="min(0.7rem, {slot.width / 2}px)"
+			style:left="{vertical ? slot.cross : at}px"
+			style:top="{vertical ? at : slot.cross}px"
+			style:width="{vertical ? slot.wide : slot.long}px"
+			style:height="{vertical ? slot.long : slot.wide}px"
+			style:font-size="min(0.7rem, {(vertical ? slot.wide : slot.long) / 2}px)"
 			onpointerdown={onPointerDown}
 			{@attach (b) => on(b, 'touchmove', onTouchMove, { passive: false })}
 			{@attach (b) => on(b, 'wheel', onWheel, { passive: false })}
@@ -3441,8 +3480,9 @@
 			type="button"
 			class="nowview-jump {away} selection"
 			data-pans={pans}
+			style:--near="{taken[0]}px"
 			title="the window onto the selection"
-			style:--slot="{(vertical ? slot?.height : slot?.width) ?? 54}px"
+			style:--slot="{slot?.long ?? 54}px"
 			onclick={toSelection}
 			>{vertical ? (away === 'left' ? '↑ sel' : 'sel ↓') : away === 'left' ? '← sel' : 'sel →'}</button
 		>
@@ -3491,6 +3531,8 @@
 	   picture slid right would hand it the slide to scroll to. */
 	.nowview-band :global(.picture) {
 		overflow: clip;
+		/* The history's own room beside the «now» button (da_cy1fdh4d). */
+		clip-path: var(--cut, none);
 	}
 
 	/* The gesture's preview: the band scaled about the anchor or the
@@ -3571,7 +3613,7 @@
 	}
 	.vertical .nowview-jump.left {
 		left: 50%;
-		top: 4px;
+		top: calc(var(--near) + 4px);
 	}
 	.vertical .nowview-jump.selection.right {
 		right: auto;
@@ -3785,7 +3827,7 @@
 	}
 
 	.nowview-jump.left {
-		left: 4px;
+		left: calc(var(--near) + 4px);
 	}
 
 	/* The selection's button is white-edged, as the selection is; on the
