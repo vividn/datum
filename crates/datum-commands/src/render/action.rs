@@ -18,7 +18,6 @@
 //! See `crates/datum-cli/tests/render_state_group.rs` for the worked
 //! examples encoded as fixtures.
 
-use chrono::Utc;
 use datum_core::db::Db;
 use datum_core::state::FieldStateRows;
 use datum_core::{
@@ -30,9 +29,8 @@ use datum_core::{
     time::{DatumTime, Zone},
 };
 use datum_parse::time::chrono_compat::{local_naive, timestamp, utc};
-use datum_parse::time::TimestampExt;
-use datum_parse::time::{format_human_duration, ymd, DurationPrecision};
-use jiff::SignedDuration;
+use datum_parse::time::{format_human_duration, ymd, DurationPrecision, TimestampExt};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::Value as JsonValue;
 
 use super::characters::*;
@@ -997,12 +995,12 @@ pub(crate) fn clock_label(local: jiff::civil::DateTime) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
-/// Wrap a host-local [`chrono::DateTime<Utc>`] (e.g. `create_time`,
+/// Wrap a host-local [`Timestamp`] (e.g. `create_time`,
 /// `modify_time`) as a [`DatumTime`] anchored to the host's local offset, so
 /// the same renderer used for occur/end times can format it.
-pub(crate) fn synthesize_local_datumtime(utc: chrono::DateTime<Utc>) -> DatumTime {
-    let offset_minutes = Zone::host().offset_at(timestamp(utc)).local_minus_utc() / 60;
-    DatumTime::from_stored(utc, offset_minutes, Some("Local"))
+pub(crate) fn synthesize_local_datumtime(at: Timestamp) -> DatumTime {
+    let offset_minutes = Zone::host().offset_at(at).local_minus_utc() / 60;
+    DatumTime::from_stored(utc(at), offset_minutes, Some("Local"))
 }
 
 /// Compress a UTC offset in minutes → `+2` / `-5` / `+1:30` per §3.
@@ -1123,7 +1121,7 @@ pub fn format_info_time_at(entry: &Entry, now: &DatumTime) -> String {
         // `time_hybrid` extractor (render/mod.rs). create_time is a
         // wall-clock instant, never date-only.
         None => {
-            let synth = synthesize_local_datumtime(utc(entry.create_time));
+            let synth = synthesize_local_datumtime(entry.create_time);
             format!(
                 "{}{}",
                 paint(GREY_FG, "c"),
@@ -1147,7 +1145,7 @@ pub fn render_entry_line(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, TimeZone};
+    use chrono::{DateTime, TimeZone, Utc};
     use datum_core::entry::Verb;
 
     #[test]

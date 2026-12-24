@@ -8,7 +8,8 @@
 use anyhow::{bail, ensure, Context, Result};
 use datum_core::db::chain::{self, Role};
 use datum_core::db::Db;
-use datum_parse::time::system_now;
+use datum_parse::time::{system_timestamp, TimestampExt};
+use jiff::SignedDuration;
 use serde_json::json;
 
 use super::sync::{caps, checked, invite, local, sign_all};
@@ -104,20 +105,21 @@ pub(super) fn agent(
     let secret = chain::new_admin_secret();
     let device = chain::read_admin_secret(&secret).context("a new device key")?;
     let device = chain::bind_device(&device, "", "").0;
-    let expires = expires_secs.map(|s| system_now() + chrono::Duration::seconds(s as i64));
+    let expires =
+        expires_secs.map(|s| system_timestamp().plus(SignedDuration::from_secs(s as i64)));
     // A standing admission makes its device an agent, never an admin
     // (`Chain.agents`, `Chain::agent_refuses`): one offered for a person's own
     // device would inherit that rule.
     let record = json!({
         "type": "standing", "chain": chain.id, "device": device, "caps": caps,
         "label": label, "expires": expires.map(|e| e.to_rfc3339()),
-        "created": system_now().to_rfc3339(),
+        "created": system_timestamp().to_rfc3339(),
     });
     let fields: Option<Vec<String>> = caps.get("fields").map(|f| {
         let f = f.as_array().into_iter().flatten();
         f.filter_map(|f| f.as_str().map(Into::into)).collect()
     });
-    let until = expires.map(|e| e.timestamp() as u64);
+    let until = expires.map(|e| e.as_second() as u64);
     // What its copy is sent, which its code says (da_jevdt48z): `{}` everything.
     let reads = chain::Filter::from_json(&caps).map_or(json!({}), |f| f.to_json());
     // Its own grant to the vault, so it restores with no device online
@@ -227,9 +229,9 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
     let a = datum_sync::Agent::decode(&code)?;
     if let Some(at) = a
         .expires
-        .filter(|at| *at as i64 <= system_now().timestamp())
+        .filter(|at| *at as i64 <= system_timestamp().as_second())
     {
-        let at = chrono::DateTime::from_timestamp(at as i64, 0).unwrap_or_default();
+        let at = jiff::Timestamp::from_second(at as i64).unwrap_or_default();
         bail!(
             "this agent's code expired at {}: restoring nothing; {}",
             local(&at.to_rfc3339()),
@@ -260,7 +262,7 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
         .clone()
         .filter(|_| db.vault_store().ok().flatten().is_none())
     {
-        grant["connected"] = system_now().to_rfc3339().into();
+        grant["connected"] = system_timestamp().to_rfc3339().into();
         db.vault_store_keep(&grant)?;
     }
     let granted = db.vault_store()?.is_some();

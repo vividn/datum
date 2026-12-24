@@ -15,10 +15,11 @@
 //! stdout, as `dayview`'s does (da-apbrm). The terminal band is `datum
 //! now`'s, which builds it from [`build_fields`] here.
 
+use super::render_helpers::from_millis;
+use jiff::Timestamp;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, TimeZone, Utc};
 use datum_core::db::Db;
 use datum_core::entry::Entry;
 use datum_core::field_spec::FieldSpec;
@@ -36,10 +37,9 @@ use datum_layout::nowview_svg::{
     strip_slot, with_xml_declaration, wrap_svg_in_html,
 };
 use datum_parse::cli::DayviewOrientation;
-use datum_parse::time::chrono_compat::{local_naive, timestamp};
+use datum_parse::time::chrono_compat::local_naive;
 use datum_parse::time::dur::parse_duration;
-use datum_parse::time::DatumTime;
-use datum_parse::time::TimestampExt;
+use datum_parse::time::{DatumTime, TimestampExt};
 use serde_json::Value as JsonValue;
 
 use crate::args::{NowviewArgs, ShowFlag};
@@ -106,10 +106,10 @@ fn nowview_periodic_refresh(
 struct NowComputed {
     now_ms: i64,
     /// The instant the picture is about: the time flags', or now.
-    anchor: DateTime<Utc>,
-    at: Option<DateTime<Utc>>,
+    anchor: Timestamp,
+    at: Option<Timestamp>,
     /// Where `--center` put the window's middle, when it did (da-zccjs).
-    center: Option<DateTime<Utc>>,
+    center: Option<Timestamp>,
     history_minutes: f64,
     /// The window's two ends, in ms.
     window: (i64, i64),
@@ -139,11 +139,11 @@ fn compute_now(args: &NowviewArgs, db: &Db) -> Result<NowComputed> {
     let mut time = args.time.clone();
     let mut built = time.build(&now)?;
     if !built.unmodified && time.timezone.is_none() {
-        time.timezone = lived_zone(db, &time, now.utc())?;
+        time.timezone = lived_zone(db, &time, now.timestamp())?;
         built = time.build(&now)?;
     }
     let at = (!built.unmodified)
-        .then(|| built.time.map(|t| t.utc()))
+        .then(|| built.time.map(|t| t.timestamp()))
         .flatten();
     // da-zccjs: `--center` is any `-t` value, read in the same zone; alone,
     // in the zone a log of it is.
@@ -155,16 +155,16 @@ fn compute_now(args: &NowviewArgs, db: &Db) -> Result<NowComputed> {
                 ..Default::default()
             };
             if flags.timezone.is_none() {
-                flags.timezone = lived_zone(db, &flags, now.utc())?;
+                flags.timezone = lived_zone(db, &flags, now.timestamp())?;
             }
             let built = flags
                 .build(&now)
                 .with_context(|| format!("invalid --center: '{v}'"))?;
-            Some(built.time.context("--center names no instant")?.utc())
+            Some(built.time.context("--center names no instant")?.timestamp())
         }
         None => None,
     };
-    let now = now.utc();
+    let now = now.timestamp();
     let anchor = at.unwrap_or(now);
     // Geometry lives in `datum_layout::nowview` so the PWA reaches the same
     // config from its own store (da-6h6p) instead of re-deriving it.
@@ -211,7 +211,7 @@ fn compute_now(args: &NowviewArgs, db: &Db) -> Result<NowComputed> {
         0.0
     };
     let ahead = ahead(&geometry);
-    let minutes = |m: f64| chrono::Duration::milliseconds((m * 60_000.0) as i64);
+    let minutes = |m: f64| (m * 60_000.0) as i64;
     let middle = center.unwrap_or(anchor);
     let mut config = nowview_config(
         Vec::new(),
@@ -228,31 +228,28 @@ fn compute_now(args: &NowviewArgs, db: &Db) -> Result<NowComputed> {
     // nothing is logged, and a write asks for another.
     let day = &mut config.days[0];
     let lookback = (day.end_ms - day.start_ms) as f64 / 60_000.0;
-    let day_end = Utc.timestamp_millis_opt(day.end_ms).single().unwrap_or(now);
+    let day_end = from_millis(day.end_ms).unwrap_or(now);
     day.fields = build_dayview_fields(db, day_end, lookback.max(1.0), ahead > 0.0)?;
     let drawn = |field: &str| args.fields.is_empty() || args.fields.iter().any(|f| f == field);
     day.fields.retain(|f| drawn(&f.field));
     let window = (
-        middle.timestamp_millis() - minutes(history_minutes - after).num_milliseconds(),
-        middle.timestamp_millis() + minutes(after).num_milliseconds(),
+        middle.timestamp_millis() - minutes(history_minutes - after),
+        middle.timestamp_millis() + minutes(after),
     );
     // What `check integrity` finds in the window, read as the dayview reads
     // it, so the two views mark the same entries (da-bj14t).
-    let utc = |ms: i64| Utc.timestamp_millis_opt(ms).single().unwrap_or(now);
-    day.errors = datum_core::integrity::findings_between(
-        db.conn(),
-        timestamp(utc(window.0)),
-        timestamp(utc(window.1)),
-    )
-    .unwrap_or_default()
-    .into_iter()
-    .filter(|f| drawn(&f.field))
-    .map(|f| DayviewError {
-        time_ms: f.at.timestamp_millis(),
-        field: f.field,
-        what: f.what.to_string(),
-    })
-    .collect();
+    let instant = |ms: i64| from_millis(ms).unwrap_or(now);
+    day.errors =
+        datum_core::integrity::findings_between(db.conn(), instant(window.0), instant(window.1))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|f| drawn(&f.field))
+            .map(|f| DayviewError {
+                time_ms: f.at.timestamp_millis(),
+                field: f.field,
+                what: f.what.to_string(),
+            })
+            .collect();
     let mut layout = compute_dayview(&config);
     let mut current_states = build_current_states(db, anchor, &layout);
     // `--labels` beside a length asked for along time: their gutter comes
@@ -304,10 +301,7 @@ fn render_once(args: &NowviewArgs, db: &Db) -> Result<()> {
     let c = compute_now(args, db)?;
     let svg = if (c.at.is_some() || c.center.is_some()) && c.history_minutes > 0.0 {
         // Its strip is now's (da-dv45l), and a selected time a dashed line.
-        let now = Utc
-            .timestamp_millis_opt(c.now_ms)
-            .single()
-            .unwrap_or(c.anchor);
+        let now = from_millis(c.now_ms).unwrap_or(c.anchor);
         let states = match c.at {
             Some(_) => build_current_states(db, now, &c.layout),
             None => c.current_states.clone(),
@@ -416,7 +410,7 @@ fn duration_minutes(s: &str) -> Result<f64> {
 /// scope `[end - history, end]` instead of a calendar day.
 pub(crate) fn build_dayview_fields(
     db: &Db,
-    end: DateTime<Utc>,
+    end: Timestamp,
     history_minutes: f64,
     open_to_end: bool,
 ) -> Result<Vec<DayviewFieldInput>> {
@@ -429,13 +423,8 @@ pub(crate) fn build_dayview_fields(
     let open_end_ms = if open_to_end {
         day_end_ms
     } else {
-        day_end_ms.min(DatumTime::now().utc().timestamp_millis())
+        day_end_ms.min(DatumTime::now().timestamp().timestamp_millis())
     };
-
-    let day_start_utc = Utc
-        .timestamp_millis_opt(day_start_ms)
-        .single()
-        .context("day_start_ms out of range")?;
 
     // Pull a generous leading window so an ongoing block that started
     // before the visible window can still render. Mirrors dayview's
@@ -444,10 +433,7 @@ pub(crate) fn build_dayview_fields(
     // instant (sub-ms precision) — round-tripping `end` through
     // `day_end_ms` would truncate nanoseconds and exclude entries
     // timestamped at "now".
-    let buffer = chrono::Duration::seconds((history_minutes.max(1.0) * 60.0 * 4.0) as i64);
-    let fetch_start = day_start_utc
-        .checked_sub_signed(buffer)
-        .context("the window reaches back past the calendar")?;
+    let fetch_start = fetch_start(day_start_ms, history_minutes)?;
     let entries = db.list_entries(&super::render_helpers::live_window_params(fetch_start, end))?;
 
     let mut by_field: std::collections::BTreeMap<String, Vec<Entry>> =
@@ -490,12 +476,7 @@ pub(crate) fn build_dayview_fields(
         entries_for_field.sort_by_key(at_ms);
         // da-ncoa: a state set before the fetch window is carried in from
         // `fetch_start`, so the band does not fall back to the field color.
-        let rows = FieldStateRows::load_between(
-            db.conn(),
-            &field,
-            timestamp(fetch_start),
-            timestamp(end),
-        )?;
+        let rows = FieldStateRows::load_between(db.conn(), &field, fetch_start, end)?;
         let regions = switch_regions(&rows, (fetch_start, end), open_end_ms);
         let (mut blocks, mut points) = render_field_visuals(
             &entries_for_field,
@@ -540,7 +521,7 @@ pub(crate) fn build_dayview_fields(
 /// in the window, sorted alphabetically by the renderer.
 pub(crate) fn build_fields(
     db: &Db,
-    end: DateTime<Utc>,
+    end: Timestamp,
     history_minutes: f64,
 ) -> Result<Vec<NowviewField>> {
     let day_end_ms = end.timestamp_millis();
@@ -549,11 +530,7 @@ pub(crate) fn build_fields(
     // the right edge clamps to `end`, so a future-dated entry can't
     // truncate the current region at a timestamp past the now-line (the
     // SVG path and this terminal band must agree on where "now" ends).
-    let window_start = end
-        .checked_sub_signed(chrono::Duration::seconds(
-            (history_minutes.max(1.0) * 60.0 * 4.0) as i64,
-        ))
-        .context("the window reaches back past the calendar")?;
+    let window_start = fetch_start(day_end_ms, history_minutes)?;
     let entries = db.list_entries(&super::render_helpers::live_window_params(
         window_start,
         end,
@@ -601,12 +578,7 @@ pub(crate) fn build_fields(
         // color across the band, or omits the field entirely while the
         // state list above still shows it.
         let regions = switch_regions(
-            &FieldStateRows::load_between(
-                db.conn(),
-                field,
-                timestamp(window_start),
-                timestamp(end),
-            )?,
+            &FieldStateRows::load_between(db.conn(), field, window_start, end)?,
             (window_start, end),
             open_end_ms,
         );
@@ -632,7 +604,7 @@ pub(crate) fn build_fields(
 /// yield a row — the field name alone is a useful presence cue.
 fn build_current_states(
     db: &Db,
-    end: DateTime<Utc>,
+    end: Timestamp,
     layout: &datum_layout::dayview::DayviewLayout,
 ) -> Vec<NowviewCurrentState> {
     let day = match layout.days.first() {
@@ -646,9 +618,7 @@ fn build_current_states(
     let specs = db.batch_load_specs(&names).unwrap_or_default();
     // da-6hg6v: the governing ROW as well as its state — the chunk is
     // that entry's open block and carries its hid.
-    let states = db
-        .batch_governing_at(&names, timestamp(end))
-        .unwrap_or_default();
+    let states = db.batch_governing_at(&names, end).unwrap_or_default();
     let mut out: Vec<NowviewCurrentState> = Vec::with_capacity(day.fields.len());
     for f in &day.fields {
         let spec = specs.get(&f.field).cloned();
@@ -854,7 +824,7 @@ fn clock_marks(layout: &datum_layout::dayview::DayviewLayout) -> Vec<ClockMark> 
     let first = (day.start_ms + by * 1000 - 1).div_euclid(by * 1000);
     let last = day.end_ms.div_euclid(by * 1000);
     (first..=last)
-        .filter_map(|k| Utc.timestamp_millis_opt(k * by * 1000).single())
+        .filter_map(|k| chrono::DateTime::from_timestamp_millis(k * by * 1000))
         .filter_map(|t| {
             let local = local_naive(&zone, t);
             let s = second_of_day(local);
@@ -870,18 +840,25 @@ fn clock_marks(layout: &datum_layout::dayview::DayviewLayout) -> Vec<ClockMark> 
         .collect()
 }
 
+/// Where a read for a window of `history_minutes` begins: four times that
+/// before `ms`, a minute at least.
+fn fetch_start(ms: i64, history_minutes: f64) -> Result<Timestamp> {
+    from_millis(ms.saturating_sub((history_minutes.max(1.0) * 240_000.0) as i64))
+        .context("the window reaches back past the calendar")
+}
+
 /// How far into its day a wall clock reads, in seconds.
 fn second_of_day(t: jiff::civil::DateTime) -> i64 {
     t.duration_since(t.start_of_day()).as_secs()
 }
 
-pub(crate) fn format_local_hh_mm(t: DateTime<Utc>) -> String {
-    crate::render::action::clock_label(local_naive(&Zone::host(), t))
+pub(crate) fn format_local_hh_mm(t: Timestamp) -> String {
+    crate::render::action::clock_label(Zone::host().local_naive(t))
 }
 
 /// The clock over the now strip, `HH:MM:SS` on the host's (da-un684).
-fn format_local_hh_mm_ss(t: DateTime<Utc>) -> String {
-    let local = local_naive(&Zone::host(), t);
+fn format_local_hh_mm_ss(t: Timestamp) -> String {
+    let local = Zone::host().local_naive(t);
     format!(
         "{}:{:02}",
         crate::render::action::clock_label(local),
@@ -893,9 +870,10 @@ fn format_local_hh_mm_ss(t: DateTime<Utc>) -> String {
 mod tests {
     use super::*;
     use crate::commands::field_visuals::{stub_entry, stub_regions};
+    use chrono::{TimeZone, Utc};
     use datum_core::action::Action;
     use datum_core::entry::Verb;
-    use datum_parse::time::utc_now;
+    use datum_parse::time::{chrono_compat::timestamp, utc_now};
 
     /// da-5flt: the time flags resolve at every render, so each `--watch`
     /// redraw (`compute_now` again) centres `-q` on the clock of THAT redraw.
@@ -912,7 +890,7 @@ mod tests {
         let second = compute_now(&args, &db).unwrap();
         uninstall();
         let (a, b) = (first.at.unwrap(), second.at.unwrap());
-        assert_eq!(b - a, chrono::Duration::minutes(1));
+        assert_eq!(b - a, jiff::SignedDuration::from_mins(1));
         assert_eq!(second.now_ms - a.timestamp_millis(), 6 * 60_000);
     }
 
@@ -1043,7 +1021,7 @@ mod tests {
             assert_eq!(crate::render::action::clock_label(naive), want);
         }
         // And the host-zone wrapper keeps that shape, whatever `TZ` says.
-        let s = format_local_hh_mm("2026-03-16T02:57:00Z".parse::<DateTime<Utc>>().unwrap());
+        let s = format_local_hh_mm("2026-03-16T02:57:00Z".parse::<Timestamp>().unwrap());
         let (hh, mm) = s
             .split_once(':')
             .unwrap_or_else(|| panic!("one colon: {s}"));
@@ -1089,7 +1067,7 @@ mod tests {
             .unwrap();
         }
 
-        let fields = build_dayview_fields(&db, now, 60.0, false).unwrap();
+        let fields = build_dayview_fields(&db, timestamp(now), 60.0, false).unwrap();
         let names: Vec<&str> = fields.iter().map(|f| f.field.as_str()).collect();
         assert!(names.contains(&"visible"), "names = {names:?}");
         assert!(
@@ -1128,7 +1106,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_dayview_fields(&db, now, 30.0, false).unwrap();
+        let fields = build_dayview_fields(&db, timestamp(now), 30.0, false).unwrap();
         let focus = fields.iter().find(|f| f.field == "focus").unwrap();
         assert!((focus.y_frac - 0.4).abs() < 1e-9);
         assert!((focus.height_frac - 0.25).abs() < 1e-9);
@@ -1162,7 +1140,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_dayview_fields(&db, now, 30.0, false).unwrap();
+        let fields = build_dayview_fields(&db, timestamp(now), 30.0, false).unwrap();
         let c = fields.iter().find(|f| f.field == "caffeine").unwrap();
         assert_eq!(c.points.len(), 1);
         assert_eq!(c.points[0].fg_color, "#643200");
@@ -1194,7 +1172,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_fields(&db, now, 60.0).unwrap();
+        let fields = build_fields(&db, timestamp(now), 60.0).unwrap();
         assert!(fields.iter().all(|f| f.field != "background_telemetry"));
     }
 
@@ -1350,7 +1328,7 @@ mod tests {
         .unwrap();
 
         // history 1.0 min → 4-minute fetch window; the entry is far outside.
-        let fields = build_fields(&db, now, 1.0).unwrap();
+        let fields = build_fields(&db, timestamp(now), 1.0).unwrap();
         let mood = fields
             .iter()
             .find(|f| f.field == "mood")
@@ -1392,7 +1370,7 @@ mod tests {
             .unwrap();
         }
 
-        let fields = build_fields(&db, now, 1.0).unwrap();
+        let fields = build_fields(&db, timestamp(now), 1.0).unwrap();
         let f = fields.iter().find(|f| f.field == "presence").unwrap();
         assert_eq!(f.blocks.len(), 2, "blocks = {:?}", f.blocks);
         assert_eq!(f.blocks[0].state_label.as_deref(), Some("away"));
@@ -1423,7 +1401,7 @@ mod tests {
         .unwrap();
 
         // history 60 min → fetch buffer 4h; the entry is at -10h.
-        let fields = build_dayview_fields(&db, now, 60.0, false).unwrap();
+        let fields = build_dayview_fields(&db, timestamp(now), 60.0, false).unwrap();
         let mood = fields
             .iter()
             .find(|f| f.field == "mood")
@@ -1462,7 +1440,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_fields(&db, now, 1.0).unwrap();
+        let fields = build_fields(&db, timestamp(now), 1.0).unwrap();
         assert!(
             fields.iter().all(|f| f.field != "screen"),
             "off-state field must stay hidden",
@@ -1497,7 +1475,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_fields(&db, now, 60.0).unwrap();
+        let fields = build_fields(&db, timestamp(now), 60.0).unwrap();
         let band = render_nowview_terminal(
             &fields,
             &TerminalConfig {
@@ -1543,7 +1521,7 @@ mod tests {
 
         // The same knobs `cmd_now`'s band uses: an hour of history, a
         // five-minute now panel.
-        let fields = build_fields(&db, now, 60.0).unwrap();
+        let fields = build_fields(&db, timestamp(now), 60.0).unwrap();
         let band = render_nowview_terminal(
             &fields,
             &TerminalConfig {

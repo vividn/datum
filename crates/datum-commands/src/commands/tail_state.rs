@@ -7,7 +7,6 @@
 //! block).
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use datum_core::{
     db::Db,
     entry::Entry,
@@ -15,6 +14,7 @@ use datum_core::{
     time::DatumTime,
 };
 use datum_parse::time::chrono_compat::utc;
+use jiff::Timestamp;
 use serde_json::Value as JsonValue;
 
 use crate::render::action::{compress_offset_minutes, format_timestamp_ref};
@@ -94,12 +94,12 @@ pub fn compute_blocks(entries: &[Entry], filter: &JsonValue) -> Vec<StateBlock> 
     let by_hid: std::collections::HashMap<&str, &Entry> =
         entries.iter().map(|e| (e.hid.as_str(), e)).collect();
     let rows = FieldStateRows::from_entries(entries);
-    let events: Vec<(DateTime<Utc>, &Entry, JsonValue)> = rows
+    let events: Vec<(Timestamp, &Entry, JsonValue)> = rows
         .changes()
         .into_iter()
         .map(|c| {
             (
-                utc(c.at),
+                c.at,
                 by_hid[c.row.id.as_str()],
                 normalize_state(&c.state).to_json(),
             )
@@ -157,17 +157,17 @@ pub fn compute_blocks(entries: &[Entry], filter: &JsonValue) -> Vec<StateBlock> 
 /// `at`; a block's leading edge lands at `at - dur`
 /// (da-zwct), so re-derive the offset at that instant (DST-safe), keeping
 /// the entry's offset if the timezone name fails to parse.
-fn event_time(entry: &Entry, ts: DateTime<Utc>) -> DatumTime {
+fn event_time(entry: &Entry, ts: Timestamp) -> DatumTime {
     let occ = entry.at.as_ref().expect("state event implies at");
-    if ts == occ.utc() {
+    if ts == occ.timestamp() {
         occ.clone()
     } else {
         // With no zone that reads there is no name to have the offset from, so
         // the offset stands.
         occ.timezone()
-            .and_then(|name| DatumTime::from_utc_and_tz(ts, name).ok())
+            .and_then(|name| DatumTime::from_utc_and_tz(utc(ts), name).ok())
             .unwrap_or_else(|| {
-                DatumTime::from_stored(ts, occ.offset_minutes(), occ.timezone())
+                DatumTime::from_stored(utc(ts), occ.offset_minutes(), occ.timezone())
                     .with_uncertainty(occ.uncertainty.clone())
             })
     }
@@ -185,15 +185,17 @@ fn print_blocks(blocks: &[&StateBlock]) {
     // most common UTC offset across all displayed start/end stamps (tie →
     // the newest such stamp) prints once in the headers; only differing
     // rows carry a gray `(±off)` prefix.
-    let mut votes: std::collections::HashMap<i32, (usize, DateTime<Utc>)> =
+    let mut votes: std::collections::HashMap<i32, (usize, Timestamp)> =
         std::collections::HashMap::new();
     for t in blocks
         .iter()
         .flat_map(|b| std::iter::once(&b.start).chain(b.end.as_ref()))
     {
-        let slot = votes.entry(t.offset_minutes()).or_insert((0, t.utc()));
+        let slot = votes
+            .entry(t.offset_minutes())
+            .or_insert((0, t.timestamp()));
         slot.0 += 1;
-        slot.1 = slot.1.max(t.utc());
+        slot.1 = slot.1.max(t.timestamp());
     }
     let reference = votes
         .into_iter()
@@ -306,7 +308,7 @@ fn print_blocks(blocks: &[&StateBlock]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{Duration, TimeZone};
+    use chrono::{DateTime, Duration, TimeZone, Utc};
     use datum_core::entry::Verb;
     use datum_core::test_util::{entry_builder, fresh_db};
     use datum_core::time::chrono_compat::timestamp;

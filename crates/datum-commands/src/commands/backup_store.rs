@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 #[cfg(feature = "net")]
-use datum_parse::time::system_now;
+use datum_parse::time::{system_timestamp, TimestampExt};
 use serde_json::Value;
 
 /// What the person reads wherever a backup to a store is turned on (the bead's
@@ -428,7 +428,7 @@ fn keep(
 ) -> Result<(Option<Value>, String)> {
     let probe = format!(
         "datum-backup-connected-{}.txt",
-        system_now().format("%Y%m%dT%H%M%S%.3fZ")
+        system_timestamp().strftime("%Y%m%dT%H%M%S%.3fZ")
     );
     store
         .put_new(
@@ -438,7 +438,7 @@ fn keep(
         .context("the store refused a backup's write, so its grant is not kept")?;
     let deletes = store.delete(&probe).is_ok();
     kept["deletes"] = deletes.into();
-    kept["connected"] = system_now().to_rfc3339().into();
+    kept["connected"] = system_timestamp().to_rfc3339().into();
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let before = read_kept(dir).ok();
     let mut text = String::new();
@@ -522,7 +522,7 @@ pub fn disconnect(kind: &str) -> Result<()> {
         }
     }
     let mut left = left_by_disconnect(&kept);
-    left["disconnected"] = system_now().to_rfc3339().into();
+    left["disconnected"] = system_timestamp().to_rfc3339().into();
     write_kept(&dir, &left)?;
     match kind {
         "s3" => println!(

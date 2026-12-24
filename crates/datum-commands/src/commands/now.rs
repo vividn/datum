@@ -1,11 +1,10 @@
 //! `datum now` — snapshot of the currently-tracked fields and their states.
 
 use anyhow::Result;
-use chrono::Utc;
 use datum_core::db::{Db, NowFilter};
 use datum_core::time::DatumTime;
-use datum_parse::time::chrono_compat::timestamp;
-use datum_parse::time::{now_timestamp, utc_now};
+use datum_parse::time::{now_timestamp, TimestampExt};
+use jiff::{SignedDuration, Timestamp};
 
 use crate::args::{NowArgs, ShowFlag};
 use crate::render::{render_pending_integrity_warning, render_snapshot};
@@ -52,7 +51,7 @@ fn now_once(args: &NowArgs, db: &Db) -> Result<()> {
     let filter = NowFilter {
         include_tracked_false: args.show_tracked || args.show_all || named,
         include_ignored: args.show_all || named,
-        snapshot_time: snapshot_time.map(timestamp),
+        snapshot_time,
         fields: args.fields.clone(),
     };
     for field in &args.fields {
@@ -160,7 +159,7 @@ fn now_once(args: &NowArgs, db: &Db) -> Result<()> {
 /// effect). Uses `DatumTime::now()` as the reference so relative
 /// offsets (`-y`, `-t -1h`) compose against the host's wall-clock as a
 /// user would expect.
-fn resolve_snapshot_time(args: &NowArgs) -> Result<Option<chrono::DateTime<Utc>>> {
+fn resolve_snapshot_time(args: &NowArgs) -> Result<Option<Timestamp>> {
     let reference = DatumTime::now();
     let from = args
         .time
@@ -169,7 +168,7 @@ fn resolve_snapshot_time(args: &NowArgs) -> Result<Option<chrono::DateTime<Utc>>
     if from.unmodified {
         return Ok(None);
     }
-    Ok(from.time.map(|dt| dt.utc()))
+    Ok(from.time.map(|dt| dt.timestamp()))
 }
 
 /// Render the terminal nowview band beneath `datum now`, spanning
@@ -178,13 +177,7 @@ fn resolve_snapshot_time(args: &NowArgs) -> Result<Option<chrono::DateTime<Utc>>
 /// `at` is the pinned snapshot time: the band is then centred on it, half
 /// its window either side with the clock on the divider (da-coi0m), in
 /// place of the history-then-now-panel it draws at the wall clock.
-fn print_now_band(
-    args: &NowArgs,
-    db: &Db,
-    cols: u16,
-    at: Option<chrono::DateTime<Utc>>,
-    context: f64,
-) {
+fn print_now_band(args: &NowArgs, db: &Db, cols: u16, at: Option<Timestamp>, context: f64) {
     use datum_layout::nowview_terminal::{render_nowview_terminal, TerminalConfig};
 
     use crate::commands::nowview::{build_fields, format_local_hh_mm};
@@ -192,12 +185,12 @@ fn print_now_band(
 
     const NOW_WIDTH_MINUTES: f64 = 5.0;
 
-    let now = utc_now();
+    let now = now_timestamp();
     let (pivot, history, after) = match at {
         Some(t) => (t, context / 2.0, context / 2.0),
         None => (now, context, 0.0),
     };
-    let end = pivot + chrono::Duration::milliseconds((after * 60_000.0) as i64);
+    let end = pivot.plus(SignedDuration::from_millis((after * 60_000.0) as i64));
     let mut fields = match build_fields(db, end, context) {
         Ok(f) => f,
         Err(_) => return, // never block the state list on a band-render error

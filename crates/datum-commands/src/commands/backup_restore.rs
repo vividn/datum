@@ -25,7 +25,8 @@ use datum_core::{
     entry::{new_hid, Entry},
     error::DatumError,
 };
-use datum_parse::time::system_now;
+use datum_parse::time::{system_timestamp, TimestampExt};
+use jiff::Timestamp;
 
 use crate::{
     args::{BackupArgs, RestoreArgs, ShowFlag},
@@ -70,11 +71,7 @@ pub(crate) struct BackupHeader {
 }
 
 impl BackupHeader {
-    pub(crate) fn new(
-        db: &Db,
-        source_db: String,
-        backup_time: chrono::DateTime<chrono::Utc>,
-    ) -> Result<Self> {
+    pub(crate) fn new(db: &Db, source_db: String, backup_time: Timestamp) -> Result<Self> {
         Ok(Self {
             kind: BACKUP_HEADER_TYPE.to_string(),
             schema_version: datum_core::migrations::CURRENT_SCHEMA_VERSION,
@@ -139,7 +136,7 @@ pub fn cmd_backup(args: BackupArgs, cli_db: Option<&str>, db: &Db) -> Result<()>
         );
     }
 
-    let mut header = BackupHeader::new(db, derive_source_db(cli_db), system_now())?;
+    let mut header = BackupHeader::new(db, derive_source_db(cli_db), system_timestamp())?;
     header.history = !args.current;
 
     if args.path == STDIO_PATH {
@@ -264,7 +261,7 @@ fn backup_targz(out_file: std::fs::File, db: &Db, header: &BackupHeader) -> Resu
 
     // manifest.json — listed first so a consumer can peek schema_version
     // without scanning the entries.
-    let now_secs = system_now().timestamp().max(0) as u64;
+    let now_secs = system_timestamp().as_second().max(0) as u64;
     let mut mheader = tar::Header::new_gnu();
     mheader.set_size(manifest_bytes.len() as u64);
     mheader.set_mode(0o644);

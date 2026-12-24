@@ -14,9 +14,10 @@
 
 use datum_core::db::{CachedDay, CachedState, Dirty, Refill};
 use datum_core::migrations::CURRENT_SCHEMA_VERSION;
-use datum_parse::time::chrono_compat::{civil, duration, read_as_utc, timestamp};
-use datum_parse::time::ymd;
+use datum_parse::time::chrono_compat::{civil, read_as_utc, timestamp};
+use datum_parse::time::{parse_utc, ymd, TimestampExt};
 use datum_parse::Dur;
+use jiff::{SignedDuration, Timestamp};
 
 use super::*;
 
@@ -53,8 +54,8 @@ impl<'a> Cache<'a> {
     /// stop after its end (da-l8240), and today and a recent write's day
     /// are read in the zone of now.
     fn new(db: &'a Db) -> Result<Self> {
-        let now = DatumTime::now().utc();
-        let zones = &db.zone_timeline(Zone::host(), Some(timestamp(now - Duration::days(4))))?;
+        let now = DatumTime::now().timestamp();
+        let zones = &db.zone_timeline(Zone::host(), Some(now - FOUR_DAYS))?;
         let today = local_date_at(zones, now);
         let (mut dirty, mut zone) = (BTreeMap::new(), None);
         for row in db.stats_cache_open(&stamp())? {
@@ -80,8 +81,8 @@ impl<'a> Cache<'a> {
     pub(super) fn tally(
         &self,
         field: &str,
-        start: Option<DateTime<Utc>>,
-        end: DateTime<Utc>,
+        start: Option<Timestamp>,
+        end: Timestamp,
         zones: &ZoneTimeline,
     ) -> Result<Option<Tally>> {
         let first = first_day(start, zones)?;
@@ -156,8 +157,8 @@ impl<'a> Cache<'a> {
                 let Some((from, lo)) = plan(held, reached, want, self.today) else {
                     return Ok(None);
                 };
-                let since = from.map(|d| read_as_utc(d.into()) - Duration::days(4));
-                let zones = self.db.zone_timeline(Zone::host(), since.map(timestamp))?;
+                let since = from.map(|d| timestamp(read_as_utc(d.into())).plus(-FOUR_DAYS));
+                let zones = self.db.zone_timeline(Zone::host(), since)?;
                 let until = midnight(&zones, self.today);
                 let timeline =
                     load_timeline(field, self.db, from.map(|d| midnight(&zones, d)), until)?;
@@ -177,7 +178,7 @@ impl<'a> Cache<'a> {
                 if dates.is_empty() {
                     return Ok(None);
                 }
-                let edges: Vec<DateTime<Utc>> = (dates.iter().chain([&self.today]))
+                let edges: Vec<Timestamp> = (dates.iter().chain([&self.today]))
                     .map(|d| midnight(&zones, *d))
                     .collect();
                 let days = (dates.iter().zip(cut(&timeline, &edges)))
@@ -196,8 +197,16 @@ impl<'a> Cache<'a> {
     }
 }
 
+/// How far before a day its zones are read from.
+const FOUR_DAYS: SignedDuration = SignedDuration::from_hours(4 * 24);
+
+/// The date a UTC clock reads at `t`.
+fn utc_date(t: Timestamp) -> Date {
+    civil(&utc(t)).date()
+}
+
 /// The first whole day at or after `start` (`None`: the field's first).
-fn first_day(start: Option<DateTime<Utc>>, zones: &ZoneTimeline) -> Result<Option<Date>> {
+fn first_day(start: Option<Timestamp>, zones: &ZoneTimeline) -> Result<Option<Date>> {
     let Some(start) = start else {
         return Ok(None);
     };
@@ -248,10 +257,7 @@ fn earlier(a: Option<Date>, b: Option<Date>) -> Option<Date> {
 /// local midnight is never further — and a field's own is [`dirty_day`].
 fn reach(zones: &ZoneTimeline, (field, dur, at): &Dirty) -> Option<Date> {
     match field.is_empty() {
-        true => Some(add_days(
-            civil(&at.parse::<DateTime<Utc>>().ok()?).date(),
-            -2,
-        )),
+        true => Some(add_days(utc_date(parse_utc(at).ok()?), -2)),
         false => dirty_day(zones, dur, at),
     }
 }
@@ -270,17 +276,19 @@ fn reach(zones: &ZoneTimeline, (field, dur, at): &Dirty) -> Option<Date> {
 /// ([`reach`], two days back) covers that day, which holds only while this
 /// window is no wider than that margin.
 fn dirty_day(zones: &ZoneTimeline, dur: &str, at: &str) -> Option<Date> {
-    let at = at.parse::<DateTime<Utc>>().ok()?;
+    let at = parse_utc(at).ok()?;
     let secs = Dur::parse(dur).and_then(|d| d.as_seconds()).unwrap_or(0);
     // Whole days may be a full day's, counted by a calendar the mark says no
     // zone of: a day more covers it.
     let more = i64::from(secs > 0 && secs % 86_400 == 0);
     let edge = at
-        .checked_sub_signed(Duration::seconds(secs))?
-        .checked_sub_signed(Duration::days(more))?;
-    match edge >= DatumTime::now().utc() - Duration::days(2) {
+        .checked_sub(SignedDuration::from_secs(
+            secs.saturating_add(86_400 * more),
+        ))
+        .ok()?;
+    match edge >= DatumTime::now().timestamp() - SignedDuration::from_hours(48) {
         true => Some(local_date_at(zones, edge)),
-        false => civil(&edge).date().yesterday().ok(),
+        false => utc_date(edge).yesterday().ok(),
     }
 }
 
@@ -329,10 +337,9 @@ pub fn check_sample(
         cache.fill(&field, Some(date))?;
         let next = add_days(date, 1);
         // The day's zones, to three days after it: not on to now (da-l8240).
-        let since = read_as_utc(date.into()) - Duration::days(4);
-        let until = read_as_utc(next.into()) + Duration::days(3);
-        let zones =
-            db.zone_timeline_between(Zone::host(), Some(timestamp(since)), Some(timestamp(until)))?;
+        let since = timestamp(read_as_utc(date.into())).plus(-FOUR_DAYS);
+        let until = timestamp(read_as_utc(next.into())).plus(SignedDuration::from_hours(72));
+        let zones = db.zone_timeline_between(Zone::host(), Some(since), Some(until))?;
         let edges = [midnight(&zones, date), midnight(&zones, next)];
         let timeline = load_timeline(&field, db, Some(edges[0]), edges[1])?;
         let fresh = cut(&timeline, &edges)
@@ -372,23 +379,23 @@ fn near(
         .filter(|(.., at)| !at.is_empty())
         .map(|(hid, ..)| hid.clone())
         .collect();
-    let durs: BTreeMap<String, Duration> = (db.entries_of(&hids)?.into_iter())
-        .map(|e| (e.hid.to_string(), duration(e.elapsed())))
+    let durs: BTreeMap<String, SignedDuration> = (db.entries_of(&hids)?.into_iter())
+        .map(|e| (e.hid.to_string(), e.elapsed()))
         .collect();
     let (mut edges, mut rest) = (BTreeSet::new(), BTreeSet::new());
     for (hid, field, at) in changed {
-        let Ok(at) = at.parse::<DateTime<Utc>>() else {
+        let Ok(at) = parse_utc(at) else {
             continue;
         };
         let Some(dur) = durs.get(hid) else {
             return Ok(None);
         };
         // A duration past the calendar reaches the field's first day.
-        let edge = at.checked_sub_signed((*dur).max(Duration::zero()));
-        let edge = edge.map_or(Date::MIN, |e| civil(&e).date());
+        let edge = at.checked_sub((*dur).max(SignedDuration::ZERO));
+        let edge = edge.map_or(Date::MIN, utc_date);
         let day = |d, by| ymd(add_days(d, by));
         let edge_to = day(edge, 1);
-        for d in db.stats_cache_days(field, &day(edge, -1), &day(civil(&at).date(), 1))? {
+        for d in db.stats_cache_days(field, &day(edge, -1), &day(utc_date(at), 1))? {
             match d <= edge_to {
                 true => edges.insert((field.clone(), d)),
                 false => rest.insert((field.clone(), d)),
@@ -421,11 +428,11 @@ fn parse(t: &str) -> Result<DateTime<FixedOffset>> {
 /// The timeline's tally of each day `[edges[i], edges[i + 1])`, as
 /// [`Tally::add`] would add that day alone, in one pass: a span is cut at
 /// the midnights it crosses, a row falls in its own day.
-fn cut(timeline: &Timeline, edges: &[DateTime<Utc>]) -> Vec<Tally> {
+fn cut(timeline: &Timeline, edges: &[Timestamp]) -> Vec<Tally> {
     let n = edges.len() - 1;
     let mut days: Vec<Tally> = (0..n).map(|_| Tally::default()).collect();
-    let day_of = |t: DateTime<Utc>| edges.partition_point(|m| *m <= t).checked_sub(1);
-    let now = DatumTime::now().utc();
+    let day_of = |t: Timestamp| edges.partition_point(|m| *m <= t).checked_sub(1);
+    let now = DatumTime::now().timestamp();
     for (i, span) in timeline.spans.iter().enumerate() {
         let Some(state) = &span.state else { continue };
         let to = timeline.spans.get(i + 1).map_or(now, |next| next.from);
@@ -433,7 +440,7 @@ fn cut(timeline: &Timeline, edges: &[DateTime<Utc>]) -> Vec<Tally> {
         // At least the day the span starts in, as `Tally::add` notes every
         // span's class; then each day it overlaps. A span starting in the
         // future has `to` (now) before `from`.
-        while k < n && edges[k] < to.max(span.from + Duration::nanoseconds(1)) {
+        while k < n && edges[k] < to.max(span.from.plus(TICK)) {
             let day = &mut days[k];
             add_overlap(
                 &mut day.dur,

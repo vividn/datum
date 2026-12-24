@@ -1,9 +1,9 @@
 //! `datum tail` — list the most recent entries.
 
+use jiff::Timestamp;
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use chrono::Utc;
 use datum_core::time::{add_days, Zone};
 use datum_core::{
     db::{Db, ListParams, TimeMetric},
@@ -11,7 +11,6 @@ use datum_core::{
     field_spec::SpecRegistry,
     time::{resolve_timezone, DatumTime, TimeCtx},
 };
-use datum_parse::time::chrono_compat::{local_naive, timestamp, utc};
 
 use crate::args::{OutputFlagsExt, TailArgs};
 use crate::commands::follow_zone::lived_zone;
@@ -583,8 +582,8 @@ pub fn tail_params(args: &TailArgs, db: &Db) -> Result<ListParams> {
     Ok(ListParams {
         fields: args.fields.clone(),
         metric,
-        start_utc: start_utc.map(timestamp),
-        end_utc: end_utc.map(timestamp),
+        start_utc,
+        end_utc,
         limit,
         head: args.oldest_first,
         reverse: args.reverse,
@@ -616,9 +615,9 @@ fn state_texts(raw: &[String]) -> Result<Vec<String>> {
 }
 
 struct TailWindow {
-    point_utc: chrono::DateTime<Utc>,
-    day_start_utc: chrono::DateTime<Utc>,
-    day_end_utc: chrono::DateTime<Utc>,
+    point_utc: Timestamp,
+    day_start_utc: Timestamp,
+    day_end_utc: Timestamp,
 }
 
 fn build_window(args: &TailArgs, db: &Db) -> Result<TailWindow> {
@@ -635,16 +634,20 @@ fn build_window(args: &TailArgs, db: &Db) -> Result<TailWindow> {
                 .map_err(|e| anyhow::anyhow!("Invalid -z/--timezone value '{spec}': {e}"))?,
         ),
         // da-s3773: no `-z`, the zone a log of these flags is placed in.
-        None => lived_zone(db, &args.time, datum_core::time::DatumTime::now().utc())?,
+        None => lived_zone(
+            db,
+            &args.time,
+            datum_core::time::DatumTime::now().timestamp(),
+        )?,
     };
     let point = args
         .time
         .builder(TimeCtx::now())?
         .with_timezone(tz_name.clone())
         .build();
-    let (day_start_utc, day_end_utc) = day_bounds_utc(point.utc(), tz_name.as_deref())?;
+    let (day_start_utc, day_end_utc) = day_bounds_utc(point.timestamp(), tz_name.as_deref())?;
     Ok(TailWindow {
-        point_utc: point.utc(),
+        point_utc: point.timestamp(),
         day_start_utc,
         day_end_utc,
     })
@@ -660,20 +663,17 @@ fn build_window(args: &TailArgs, db: &Db) -> Result<TailWindow> {
 /// drifted: the explicit-`-z` branch bailed on a DST seam while the host
 /// branch `unwrap()`ed and panicked. Both ends are window bounds, so
 /// [`Resolved::for_boundary`] is the policy — it always yields an instant.
-fn day_bounds_utc(
-    at: chrono::DateTime<Utc>,
-    tz_name: Option<&str>,
-) -> Result<(chrono::DateTime<Utc>, chrono::DateTime<Utc>)> {
+fn day_bounds_utc(at: Timestamp, tz_name: Option<&str>) -> Result<(Timestamp, Timestamp)> {
     let zone = match tz_name {
         Some(name) => Zone::named(name).map_err(|_| anyhow::anyhow!("Unknown timezone: {name}"))?,
         None => Zone::host(),
     };
-    let day = local_naive(&zone, at).date();
+    let day = zone.local_naive(at).date();
     let start = add_days(day, -1).into();
     let end = add_days(day, 1).at(23, 59, 59, 0);
     Ok((
-        utc(zone.resolve(start).for_boundary()),
-        utc(zone.resolve(end).for_boundary()),
+        zone.resolve(start).for_boundary(),
+        zone.resolve(end).for_boundary(),
     ))
 }
 

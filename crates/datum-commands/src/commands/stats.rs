@@ -23,17 +23,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Duration, FixedOffset, Utc};
+use chrono::{DateTime, FixedOffset};
 use datum_core::db::{Db, GroupColumn, ListParams, TimeMetric};
 use datum_core::shape::{is_inactive_state, is_off_state};
 use datum_core::state::{FieldStateRows, StateChange};
 use datum_core::time::DatumTime;
 use datum_core::visible::visible;
 use datum_parse::input::TimeArgs;
-use datum_parse::time::chrono_compat::{local_naive, timestamp, utc};
-use datum_parse::time::{add_days, resolve_timezone, Direction, TimeCtx, Zone, ZoneTimeline};
+use datum_parse::time::chrono_compat::{timestamp, utc};
 use jiff::civil::{Date, Weekday};
-use jiff::ToSpan;
+use jiff::{SignedDuration, Timestamp, ToSpan};
 use serde_json::Value as JsonValue;
 
 use crate::args::{ShowFlag, StatsArgs, StatsPeriod, StatsWindowFlag};
@@ -43,7 +42,10 @@ use crate::commands::time_bounds::{bound_date, parse_since, parse_until};
 use crate::config::resolve_week_start;
 use crate::render::colors::{field_hex, paint, parse_hex, Rgb};
 use crate::render::term_layout::clip_lines;
-use datum_parse::time::{format_human_duration, DurationPrecision};
+use datum_parse::time::{
+    add_days, format_human_duration, resolve_timezone, Direction, DurationPrecision, TimeCtx,
+    TimestampExt, Zone, ZoneTimeline,
+};
 
 mod cache;
 pub use cache::check_sample;
@@ -274,7 +276,7 @@ pub struct Intersection {
 /// read whole, past the per-day cache, which holds totals and no spans to
 /// take a union of.
 pub fn compute_pooled(args: &StatsArgs, db: &Db) -> Result<AllFieldsStats> {
-    let (start, end, _) = resolve_window(args, db, Duration::zero())?;
+    let (start, end, _) = resolve_window(args, db, SignedDuration::ZERO)?;
     let names: Vec<&str> = args.pool.iter().map(String::as_str).collect();
     let specs = db.load_registry_for(&names)?.fields;
     let color = |field: &String| field_hex(field, specs.get(field));
@@ -303,8 +305,10 @@ pub fn compute_pooled(args: &StatsArgs, db: &Db) -> Result<AllFieldsStats> {
         }
     }
     let (union_seconds, sets) = stretches(&spans);
-    let from = all.earliest.map(|first| start.unwrap_or(first.to_utc()));
-    let span = from.map(|from| (end.min(DatumTime::now().utc()) - from).num_seconds());
+    let from = all
+        .earliest
+        .map(|first| start.unwrap_or(timestamp(first.to_utc())));
+    let span = from.map(|from| (end.min(DatumTime::now().timestamp()) - from).as_secs());
     all.pooled = Some(Pooled {
         fields: args.pool.clone(),
         count: all.total_count,
@@ -385,7 +389,7 @@ fn intersections(sets: &BTreeMap<Vec<usize>, i64>, pool: &[String]) -> Result<Ve
 /// it off the widget bar, not out of the record, and `stats <ignored>`
 /// answers for one today.
 pub fn compute_all_fields(args: &StatsArgs, db: &Db) -> Result<AllFieldsStats> {
-    let (start, end, zones) = resolve_window(args, db, Duration::zero())?;
+    let (start, end, zones) = resolve_window(args, db, SignedDuration::ZERO)?;
     let cache = Cache::open(db, args)?;
     let registry = db.load_registry()?;
     let mut rows = Vec::new();
@@ -406,7 +410,7 @@ pub fn compute_by_client(args: &StatsArgs, db: &Db) -> Result<AllFieldsStats> {
     if field.contains(':') {
         bail!("stats --group-by client takes a field, not a field:state");
     }
-    let (start, end, _) = resolve_window(args, db, Duration::zero())?;
+    let (start, end, _) = resolve_window(args, db, SignedDuration::ZERO)?;
     let color = field_hex(field, db.load_registry()?.fields.get(field));
     let label = crate::commands::sync::client_labeller(db)?;
     let timeline = load_timeline(field, db, start, end)?;
@@ -498,9 +502,9 @@ pub fn compute_stats(args: &StatsArgs, db: &Db) -> Result<StatsResult> {
     };
 
     // The periods reach back a year and a day at most: YTD's 1 January.
-    let (start, end, zones) = resolve_window(args, db, Duration::days(367))?;
+    let (start, end, zones) = resolve_window(args, db, SignedDuration::from_hours(367 * 24))?;
     // Every period is read as of the window's end, in the window's zones.
-    let anchor = end.min(DatumTime::now().utc() + TICK);
+    let anchor = end.min(DatumTime::now().timestamp() + TICK);
     let periods = named_periods(anchor, resolve_week_start()?, &zones)?;
     // The periods line is one read of the year it reaches back, whatever the
     // window: a year of rows costs less than nine windows' cached days and
@@ -519,7 +523,7 @@ pub fn compute_stats(args: &StatsArgs, db: &Db) -> Result<StatsResult> {
     let until = periods
         .iter()
         .map(|(_, (_, e))| *e)
-        .fold(end, DateTime::max);
+        .fold(end, Timestamp::max);
     let timeline = load_timeline(&field, db, from, until)?;
     let mut r = match &cache {
         Some(cache) => {
@@ -567,7 +571,7 @@ fn field_stats(
     selected_state: Option<String>,
     args: &StatsArgs,
     db: &Db,
-    (start, end): (Option<DateTime<Utc>>, DateTime<Utc>),
+    (start, end): (Option<Timestamp>, Timestamp),
     cache: Option<&Cache>,
     zones: &ZoneTimeline,
 ) -> Result<StatsResult> {
@@ -589,8 +593,8 @@ fn field_stats(
 fn load_timeline(
     field: &str,
     db: &Db,
-    from: Option<DateTime<Utc>>,
-    until: DateTime<Utc>,
+    from: Option<Timestamp>,
+    until: Timestamp,
 ) -> Result<Timeline> {
     let edges = state_spans(field, db, from, until)?;
     // Oldest→newest, time-bearing state rows only. `TimeMetric::At` drops
@@ -610,8 +614,8 @@ fn load_timeline(
     {
         let at = Some(at);
         begun.extend(db.list_timeline(&ListParams {
-            start_utc: at.map(timestamp),
-            end_utc: at.map(timestamp),
+            start_utc: at,
+            end_utc: at,
             ..params.clone()
         })?);
     }
@@ -622,7 +626,7 @@ fn load_timeline(
             Some(TimelineRow {
                 state: label(e.state.as_ref()),
                 class: classify(e.state.as_ref()),
-                occur: e.at.as_ref()?.utc(),
+                occur: e.at.as_ref()?.timestamp(),
                 local: e.at.as_ref()?.local_time(),
                 client: e.client_id.clone(),
             })
@@ -647,12 +651,12 @@ fn load_timeline(
 
 /// The rows a timeline of `[from, until]` counts: its whole history when
 /// `from` is unbounded.
-fn timeline_params(field: &str, from: Option<DateTime<Utc>>, until: DateTime<Utc>) -> ListParams {
+fn timeline_params(field: &str, from: Option<Timestamp>, until: Timestamp) -> ListParams {
     ListParams {
         fields: vec![field.to_string()],
         metric: TimeMetric::At,
-        start_utc: from.map(timestamp),
-        end_utc: from.map(|_| until).map(timestamp),
+        start_utc: from,
+        end_utc: from.map(|_| until),
         ..Default::default()
     }
 }
@@ -685,14 +689,14 @@ fn seen_outside(db: &Db, params: &ListParams) -> Result<Vec<(String, StateClass,
 
 /// A state span, with no client yet, and the hid and time of the row
 /// whose edge it is.
-type Edge = (StateSpan, String, Option<DateTime<Utc>>);
+type Edge = (StateSpan, String, Option<Timestamp>);
 
 /// The field's state spans for rollups within `[from, until)`.
 fn state_spans(
     field: &str,
     db: &Db,
-    from: Option<DateTime<Utc>>,
-    until: DateTime<Utc>,
+    from: Option<Timestamp>,
+    until: Timestamp,
 ) -> Result<Vec<Edge>> {
     let span = |c: StateChange| {
         let span = StateSpan {
@@ -700,10 +704,10 @@ fn state_spans(
             // stretch after it is left unattributed (da-phoe).
             state: c.governing.and(state_label(Some(&c.state))),
             class: classify(Some(&c.state)),
-            from: utc(c.at),
+            from: c.at,
             client: String::new(),
         };
-        (span, c.row.id.clone(), c.row.occur.map(utc))
+        (span, c.row.id.clone(), c.row.occur)
     };
     let Some(from) = from else {
         let history = FieldStateRows::load_transitions(db.conn(), field)?;
@@ -711,18 +715,13 @@ fn state_spans(
     };
     // The last span runs to the next change, or to `now` when there is
     // none: past `now`, the next change can be any later one.
-    let until = match until > DatumTime::now().utc() + TICK {
-        true => DateTime::<Utc>::from_timestamp(253_402_300_799, 0).expect("9999-12-31"),
+    let until = match until > DatumTime::now().timestamp() + TICK {
+        true => Timestamp::MAX,
         false => until,
     };
-    let window = FieldStateRows::load_transitions_between(
-        db.conn(),
-        field,
-        timestamp(from),
-        timestamp(until),
-    )?;
+    let window = FieldStateRows::load_transitions_between(db.conn(), field, from, until)?;
     Ok(window
-        .changes_between(timestamp(from), timestamp(until))
+        .changes_between(from, until)
         .into_iter()
         .map(span)
         .collect())
@@ -734,8 +733,8 @@ fn rollup(
     selected_state: Option<String>,
     args: &StatsArgs,
     timeline: &Timeline,
-    start: Option<DateTime<Utc>>,
-    end: DateTime<Utc>,
+    start: Option<Timestamp>,
+    end: Timestamp,
 ) -> StatsResult {
     let mut tally = Tally::default();
     tally.add(timeline, start, end);
@@ -758,8 +757,8 @@ struct Tally {
 impl Tally {
     /// Add `timeline` over `[start, end)`, which follows whatever was added
     /// before it.
-    fn add(&mut self, timeline: &Timeline, start: Option<DateTime<Utc>>, end: DateTime<Utc>) {
-        let now = DatumTime::now().utc();
+    fn add(&mut self, timeline: &Timeline, start: Option<Timestamp>, end: Timestamp) {
+        let now = DatumTime::now().timestamp();
         // Each state holds until the next change, the last until `now`.
         for (i, span) in timeline.spans.iter().enumerate() {
             let Some(state) = &span.state else { continue };
@@ -789,11 +788,11 @@ impl Tally {
         field: &str,
         selected_state: Option<String>,
         args: &StatsArgs,
-        start: Option<DateTime<Utc>>,
-        end: DateTime<Utc>,
+        start: Option<Timestamp>,
+        end: Timestamp,
     ) -> StatsResult {
         let field = field.to_string();
-        let now = DatumTime::now().utc();
+        let now = DatumTime::now().timestamp();
         let Tally {
             dur: mut dur_by_state,
             count: count_by_state,
@@ -884,8 +883,8 @@ impl Tally {
         // A window that names its start is divided by all of it, so seven
         // named days divide by seven whichever hour the first entry fell at
         // (da-9hori); one with none from its first counted entry.
-        let from = earliest.map(|first| start.unwrap_or(first.to_utc()));
-        let span = from.map(|from| (end.min(now) - from).num_seconds());
+        let from = earliest.map(|first| start.unwrap_or(timestamp(first.to_utc())));
+        let span = from.map(|from| (end.min(now) - from).as_secs());
         r.frequency = span.filter(|_| !timed).map(|s| Frequency::new(count, s));
         // How often, so a state no entry logged has no row, in the text or the
         // JSON: an occur's TRACKED (da-795cy) holds time and nothing else
@@ -916,10 +915,10 @@ impl Timeline {
     fn counted_spans(
         &self,
         args: &StatsArgs,
-        start: Option<DateTime<Utc>>,
-        end: DateTime<Utc>,
+        start: Option<Timestamp>,
+        end: Timestamp,
     ) -> Vec<(i64, i64)> {
-        let now = DatumTime::now().utc();
+        let now = DatumTime::now().timestamp();
         let mut tally = Tally::default();
         tally.add(self, start, end);
         (self.spans.iter().enumerate())
@@ -1009,7 +1008,7 @@ fn compute_bins(args: &StatsArgs, db: &Db, bin: &str) -> Result<Vec<(Date, Stats
     if field.contains(':') {
         bail!("stats --bin takes a field, not a field:state");
     }
-    let (start, end, zones) = resolve_window(args, db, Duration::zero())?;
+    let (start, end, zones) = resolve_window(args, db, SignedDuration::ZERO)?;
     let start = start.context("stats --bin needs a start: --since DATE")?;
     let week_start = resolve_week_start()?;
     let next = |d: Date| -> Result<Date> {
@@ -1126,25 +1125,25 @@ fn render_bins_text(bins: &[(Date, StatsResult)]) -> String {
 fn resolve_window(
     args: &StatsArgs,
     db: &Db,
-    reach: Duration,
-) -> Result<(Option<DateTime<Utc>>, DateTime<Utc>, ZoneTimeline)> {
-    let now = DatumTime::now().utc();
+    reach: SignedDuration,
+) -> Result<(Option<Timestamp>, Timestamp, ZoneTimeline)> {
+    let now = DatumTime::now().timestamp();
     let order = window_order(args);
     refuse_two_starts(args, &order)?;
 
-    let since = now - reach - ZONES_BEFORE;
+    let since = now.plus(-reach - ZONES_BEFORE);
     let mut zones = window_zones(args, db, since, None)?;
-    let here = zones.zone_at(timestamp(now)).clone();
+    let here = zones.zone_at(now).clone();
     let flags = flags_zone(args, &order, db, &here, now)?;
     let window = |zones: &ZoneTimeline| fold_window(args, &order, zones, &here, &flags, now);
     let earliest = |(start, end): Bounds| {
         let anchor = end.min(now);
-        start.map_or(anchor, |s| s.min(anchor)) - reach
+        (start.map_or(anchor, |s| s.min(anchor))).plus(-reach)
     };
     let mut bounds = window(&zones)?;
     if earliest(bounds) < since + ZONES_TRUSTED {
-        let until = bounds.1.checked_add_signed(ZONES_AFTER);
-        zones = window_zones(args, db, earliest(bounds) - ZONES_BEFORE, until)?;
+        let until = Some(bounds.1.plus(ZONES_AFTER));
+        zones = window_zones(args, db, earliest(bounds).plus(-ZONES_BEFORE), until)?;
         bounds = window(&zones)?;
     }
     refuse_empty_window(bounds, &zones, &args.time, &flags, now)?;
@@ -1170,22 +1169,22 @@ fn resolve_window(
 /// it: 51 hours, so three days would do. The first read starts as far back,
 /// so a window that begins within its excess over [`ZONES_TRUSTED`], two
 /// days, is read once: `--today` always.
-const ZONES_BEFORE: Duration = Duration::days(4);
+const ZONES_BEFORE: SignedDuration = SignedDuration::from_hours(4 * 24);
 
 /// The first read's window is kept when it begins this far past where the
 /// read began. A start the first read got wrong was truly before that, so
 /// it read at most a day and two hours past it; one it got right has its
 /// midnight 25 hours before it at most. So this must be a day and two hours
 /// or more.
-const ZONES_TRUSTED: Duration = Duration::days(2);
+const ZONES_TRUSTED: SignedDuration = SignedDuration::from_hours(2 * 24);
 
 /// How far past the window's end the second read goes: the end the first
 /// read got wrong by up to a day and two hours, and the day and two hours
 /// past the true one a reading stays exact before `until`. That is 52 hours.
-const ZONES_AFTER: Duration = Duration::days(3);
+const ZONES_AFTER: SignedDuration = SignedDuration::from_hours(3 * 24);
 
 /// A window's `(start, end)`: `start = None` is unbounded below.
-type Bounds = (Option<DateTime<Utc>>, DateTime<Utc>);
+type Bounds = (Option<Timestamp>, Timestamp);
 
 /// The `SLICE` positional is a window start of its own, so it refuses every
 /// other flag that names one; `--until` it takes.
@@ -1223,7 +1222,7 @@ fn flags_zone(
     order: &[StatsWindowFlag],
     db: &Db,
     here: &Zone,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Zone> {
     if args.time.timezone.is_some() || !order.contains(&StatsWindowFlag::Time) {
         return Ok(here.clone());
@@ -1243,7 +1242,7 @@ fn fold_window(
     zones: &ZoneTimeline,
     here: &Zone,
     flags: &Zone,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Bounds> {
     // The flags from the last back, each setting the ends no later one did.
     let (mut start, mut end): Ends = (None, None);
@@ -1265,7 +1264,7 @@ fn fold_window(
 
 /// A start and an end as [`fold_window`] holds them while it walks: `None`
 /// is one no flag has set yet, and a start of `Some(None)` is unbounded below.
-type Ends = (Option<Option<DateTime<Utc>>>, Option<DateTime<Utc>>);
+type Ends = (Option<Option<Timestamp>>, Option<Timestamp>);
 
 /// The ends one window flag sets, `None` for one it leaves to an earlier flag.
 fn flag_ends(
@@ -1274,13 +1273,13 @@ fn flag_ends(
     zones: &ZoneTimeline,
     here: &Zone,
     flags: &Zone,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Ends> {
     let through_now = now + TICK;
     Ok(match flag {
         StatsWindowFlag::Period => {
             let period = args.period.expect("a period flag sets the period");
-            let today = local_naive(here, now).date();
+            let today = here.local_naive(now).date();
             let (s, e) = period_window(period, resolve_week_start()?, zones, today, through_now)?;
             (Some(Some(s)), Some(e))
         }
@@ -1294,14 +1293,14 @@ fn flag_ends(
             (None, until.transpose()?)
         }
         StatsWindowFlag::Time => {
-            let builder = args.time.builder(TimeCtx::at(local_naive(flags, now)))?;
+            let builder = args.time.builder(TimeCtx::at(flags.local_naive(now)))?;
             let only_date = builder.is_only_date();
-            let at = builder.build_at(timestamp(now), flags.clone(), None);
+            let at = builder.build_at(now, flags.clone(), None);
             if only_date {
                 let (s, e) = day_window(flags.local_naive(at.timestamp()).date(), zones);
                 (Some(Some(s)), Some(e))
             } else {
-                (Some(Some(at.utc())), None)
+                (Some(Some(at.timestamp())), None)
             }
         }
     })
@@ -1316,13 +1315,15 @@ fn refuse_empty_window(
     zones: &ZoneTimeline,
     time: &TimeArgs,
     flags: &Zone,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<()> {
     let Some(s) = start else {
         return Ok(());
     };
-    let show = |t: DateTime<Utc>| {
-        local_naive(zones.zone_at(timestamp(t)), t)
+    let show = |t: Timestamp| {
+        zones
+            .zone_at(t)
+            .local_naive(t)
             .strftime("%Y-%m-%d %H:%M")
             .to_string()
     };
@@ -1331,7 +1332,7 @@ fn refuse_empty_window(
             "empty window: the end ({}) is not after the start ({}), local time in {}{}",
             show(end),
             show(s),
-            zones.zone_at(timestamp(s)).name(),
+            zones.zone_at(s).name(),
             last_clock_hint(time, flags, now, end)?,
         );
     }
@@ -1340,7 +1341,7 @@ fn refuse_empty_window(
             "the window has not begun: it starts {}, after now ({}), local time in {}",
             show(s),
             show(now),
-            zones.zone_at(timestamp(s)).name(),
+            zones.zone_at(s).name(),
         );
     }
     Ok(())
@@ -1349,13 +1350,8 @@ fn refuse_empty_window(
 /// What to type for the last such clock, when a window is empty because a
 /// bare `-t` clock is still ahead today: a clock means today's in every
 /// command (da-6qlpi). Empty unless `-t`'s own `-` mark would open the window.
-fn last_clock_hint(
-    time: &TimeArgs,
-    zone: &Zone,
-    now: DateTime<Utc>,
-    end: DateTime<Utc>,
-) -> Result<String> {
-    let mut builder = time.builder(TimeCtx::at(local_naive(zone, now)))?;
+fn last_clock_hint(time: &TimeArgs, zone: &Zone, now: Timestamp, end: Timestamp) -> Result<String> {
+    let mut builder = time.builder(TimeCtx::at(zone.local_naive(now)))?;
     let (Some(clock), None, false, Some(typed)) = (
         builder.time_override,
         builder.time_direction,
@@ -1365,7 +1361,7 @@ fn last_clock_hint(
         return Ok(String::new());
     };
     builder.time_direction = Some(Direction::Past);
-    if builder.build_at(timestamp(now), zone.clone(), None).utc() >= end {
+    if builder.build_at(now, zone.clone(), None).timestamp() >= end {
         return Ok(String::new());
     }
     let clock = clock.strftime("%H:%M");
@@ -1403,16 +1399,12 @@ fn names_a_moment(t: &TimeArgs) -> bool {
 fn window_zones(
     args: &StatsArgs,
     db: &Db,
-    since: DateTime<Utc>,
-    until: Option<DateTime<Utc>>,
+    since: Timestamp,
+    until: Option<Timestamp>,
 ) -> Result<ZoneTimeline> {
     match args.time.timezone.as_deref() {
         Some(spec) => Ok(ZoneTimeline::single(Zone::named(&resolve_timezone(spec)?)?)),
-        None => Ok(db.zone_timeline_between(
-            Zone::host(),
-            Some(timestamp(since)),
-            until.map(timestamp),
-        )?),
+        None => Ok(db.zone_timeline_between(Zone::host(), Some(since), until)?),
     }
 }
 
@@ -1431,8 +1423,8 @@ fn period_window(
     week_start: Weekday,
     zones: &ZoneTimeline,
     today: Date,
-    end: DateTime<Utc>,
-) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
+    end: Timestamp,
+) -> Result<(Timestamp, Timestamp)> {
     Ok(match period {
         StatsPeriod::Today => (midnight(zones, today), end),
         StatsPeriod::Week => (midnight(zones, week_open(today, week_start)), end),
@@ -1460,25 +1452,30 @@ fn period_window(
 }
 
 /// A half-open `[start, end)`.
-type Span = (DateTime<Utc>, DateTime<Utc>);
+type Span = (Timestamp, Timestamp);
 
 /// The resolution an `at` is stored at. A window that runs up to
 /// now ends a tick after it, so it holds an entry logged at exactly now and
 /// still none after it (da-wa9fh): the comparison stays half-open, which is
 /// what lets consecutive windows tile.
-const TICK: Duration = Duration::nanoseconds(1);
+const TICK: SignedDuration = SignedDuration::from_nanos(1);
 
 /// The periods line's windows as of `anchor`, keyed by the names the JSON
 /// carries (da-ehxou). The calendar ones are `--today`'s and friends' own
 /// windows; the rolling ones are whole days back from the anchor.
 fn named_periods(
-    anchor: DateTime<Utc>,
+    anchor: Timestamp,
     week_start: Weekday,
     zones: &ZoneTimeline,
 ) -> Result<[(&'static str, Span); 8]> {
-    let today = local_date_at(zones, anchor - TICK);
+    let today = local_date_at(zones, anchor.plus(-TICK));
     let calendar = |p| period_window(p, week_start, zones, today, anchor);
-    let back = |days| (anchor - Duration::days(days), anchor);
+    let back = |days| {
+        (
+            anchor.plus(SignedDuration::from_hours(-24 * i64::from(days))),
+            anchor,
+        )
+    };
     let year = today.year();
     Ok([
         ("today", calendar(StatsPeriod::Today)?),
@@ -1503,7 +1500,7 @@ fn week_open(date: Date, week_start: Weekday) -> Date {
 /// interpreted in local time. Returns half-open `[start, end)` covering the
 /// whole period, so `stats activity 2026-06` ≡ `--since 2026-06-01 --until
 /// 2026-06-30`.
-fn parse_slice(s: &str, zones: &ZoneTimeline) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
+fn parse_slice(s: &str, zones: &ZoneTimeline) -> Result<(Timestamp, Timestamp)> {
     let digits = |v: &str| v.chars().all(|c| c.is_ascii_digit());
 
     // YYYY — a whole year.
@@ -1543,14 +1540,14 @@ fn first_of_month(year: i16, month: i8) -> Result<Date> {
 }
 
 /// `[midnight, next midnight)` — the whole of one local day.
-fn day_window(date: Date, zones: &ZoneTimeline) -> (DateTime<Utc>, DateTime<Utc>) {
+fn day_window(date: Date, zones: &ZoneTimeline) -> (Timestamp, Timestamp) {
     (midnight(zones, date), midnight(zones, add_days(date, 1)))
 }
 
 /// `--since` (or, `closes`, `--until`): a bare date is the midnight that
 /// opens (closes) that day in the database's zones, as a slice's is, so
 /// `--since D1 --until D7` is the slice of those seven days (da-9hori).
-fn bound(s: &str, zones: &ZoneTimeline, closes: bool) -> Result<DateTime<Utc>> {
+fn bound(s: &str, zones: &ZoneTimeline, closes: bool) -> Result<Timestamp> {
     match bound_date(s) {
         Some(date) => {
             let (open, close) = day_window(date, zones);
@@ -1562,16 +1559,16 @@ fn bound(s: &str, zones: &ZoneTimeline, closes: bool) -> Result<DateTime<Utc>> {
 }
 
 /// The local date `at` falls on, read in the zone that was in effect then.
-fn local_date_at(zones: &ZoneTimeline, at: DateTime<Utc>) -> Date {
-    local_naive(zones.zone_at(timestamp(at)), at).date()
+fn local_date_at(zones: &ZoneTimeline, at: Timestamp) -> Date {
+    zones.zone_at(at).local_naive(at).date()
 }
 
-fn midnight(zones: &ZoneTimeline, date: Date) -> DateTime<Utc> {
+fn midnight(zones: &ZoneTimeline, date: Date) -> Timestamp {
     // da-ztae: the one sanctioned local→UTC conversion. `for_boundary` takes
     // the first of an ambiguous pair and clamps a nonexistent instant to the
     // transition, so month and day edges abut exactly — nothing skipped, nothing
     // counted twice, even on the two days a year a zone changes offset.
-    utc(zones.resolve_local(date.into()).for_boundary())
+    zones.resolve_local(date.into()).for_boundary()
 }
 
 // ─── Block math ─────────────────────────────────────────────────────────────
@@ -1590,7 +1587,7 @@ struct Timeline {
 struct TimelineRow {
     state: String,
     class: StateClass,
-    occur: DateTime<Utc>,
+    occur: Timestamp,
     /// `occur` in the zone the entry was logged in.
     local: DateTime<FixedOffset>,
     /// The client that wrote it.
@@ -1603,7 +1600,7 @@ struct TimelineRow {
 struct StateSpan {
     state: Option<String>,
     class: StateClass,
-    from: DateTime<Utc>,
+    from: Timestamp,
     /// The client whose entry began it.
     client: String,
 }
@@ -1650,10 +1647,10 @@ fn note_class(map: &mut BTreeMap<String, StateClass>, state: &str, class: StateC
 fn add_overlap(
     map: &mut BTreeMap<String, i64>,
     state: &str,
-    block_start: DateTime<Utc>,
-    block_end: DateTime<Utc>,
-    start: Option<DateTime<Utc>>,
-    end: DateTime<Utc>,
+    block_start: Timestamp,
+    block_end: Timestamp,
+    start: Option<Timestamp>,
+    end: Timestamp,
 ) {
     if let Some((lo, hi)) = clipped(block_start, block_end, start, end) {
         *map.entry(state.to_string()).or_default() += hi - lo;
@@ -1662,10 +1659,10 @@ fn add_overlap(
 
 /// A span cut to `[start, end)`, in whole seconds, `None` when none is left.
 fn clipped(
-    block_start: DateTime<Utc>,
-    block_end: DateTime<Utc>,
-    start: Option<DateTime<Utc>>,
-    end: DateTime<Utc>,
+    block_start: Timestamp,
+    block_end: Timestamp,
+    start: Option<Timestamp>,
+    end: Timestamp,
 ) -> Option<(i64, i64)> {
     let lo = match start {
         Some(s) => block_start.max(s),
@@ -1676,11 +1673,13 @@ fn clipped(
     // elapsed time truncated: the instants carry nanoseconds, and only the
     // first adds up exactly when a span is cut at midnights — the cache's
     // days (da-n7tp2). The two differ by a second at most.
-    let (lo, hi) = (lo.timestamp(), hi.timestamp());
+    // Floored, also before 1970, where jiff's `as_second` rounds up.
+    let secs = |t: Timestamp| t.timestamp_millis().div_euclid(1000);
+    let (lo, hi) = (secs(lo), secs(hi));
     (hi > lo).then_some((lo, hi))
 }
 
-fn within(t: DateTime<Utc>, start: Option<DateTime<Utc>>, end: DateTime<Utc>) -> bool {
+fn within(t: Timestamp, start: Option<Timestamp>, end: Timestamp) -> bool {
     start.is_none_or(|s| t >= s) && t < end
 }
 
@@ -2099,7 +2098,7 @@ fn format_dur(secs: i64) -> String {
 mod tests {
     use super::*;
 
-    fn utc(s: &str) -> DateTime<Utc> {
+    fn utc(s: &str) -> Timestamp {
         s.parse().unwrap()
     }
 
@@ -2122,13 +2121,13 @@ mod tests {
         week_start: Weekday,
         zones: &ZoneTimeline,
         now: &str,
-    ) -> (DateTime<Utc>, DateTime<Utc>) {
+    ) -> (Timestamp, Timestamp) {
         let today = local_date_at(zones, utc(now) - TICK);
         period_window(period, week_start, zones, today, utc(now)).unwrap()
     }
 
-    fn hours(span: (DateTime<Utc>, DateTime<Utc>)) -> f64 {
-        (span.1 - span.0).num_seconds() as f64 / 3600.0
+    fn hours(span: (Timestamp, Timestamp)) -> f64 {
+        (span.1 - span.0).as_secs() as f64 / 3600.0
     }
 
     // ── week_open ─────────────────────────────────────────────────────
@@ -2325,10 +2324,10 @@ mod tests {
         let timeline = ZoneTimeline::new(
             [
                 (
-                    timestamp(utc("2026-01-01T00:00:00Z")),
+                    utc("2026-01-01T00:00:00Z"),
                     Zone::named("Europe/Berlin").unwrap(),
                 ),
-                (timestamp(moved), Zone::named("Europe/Lisbon").unwrap()),
+                (moved, Zone::named("Europe/Lisbon").unwrap()),
             ],
             Zone::named("UTC").unwrap(),
         );
@@ -2452,7 +2451,10 @@ mod tests {
         use std::sync::Arc;
 
         let base = utc("2026-01-01T00:00:00Z");
-        let at = |min: i64| DatumTime::from_stored(base + Duration::minutes(min), 0, Some("UTC"));
+        let at = |min: i64| {
+            let t = base + SignedDuration::from_mins(min);
+            DatumTime::from_stored(datum_parse::time::chrono_compat::utc(t), 0, Some("UTC"))
+        };
         let now = 1000;
         install(Arc::new(MockClock::new(at(now))));
         // (verb, state, occur minute, dur minutes, following_state)
@@ -2575,17 +2577,17 @@ mod tests {
             }
             let whole = load_timeline(field, &db, None, base).unwrap();
             let args = StatsArgs::default();
-            let secs = |min: i64| Duration::minutes(min);
+            let secs = SignedDuration::from_mins;
             edges.sort();
             edges.dedup();
             // Every edge of a short history; a sample of the long one's.
             for edge in edges.iter().step_by(edges.len() / 24 + 1) {
-                for from in [-1, 0, 1].map(|s| base + secs(*edge) + Duration::seconds(s)) {
+                for from in [-1, 0, 1].map(|s| base + secs(*edge) + SignedDuration::from_secs(s)) {
                     for until in [
                         from + secs(30),
                         from + secs(400),
-                        at(now).utc(),
-                        at(now + 1440).utc(),
+                        at(now).timestamp(),
+                        at(now + 1440).timestamp(),
                     ] {
                         if until <= from {
                             continue;
@@ -2613,14 +2615,21 @@ mod tests {
             .iter()
             .map(|s| (s.from, s.state.as_deref()))
             .collect();
-        assert!(spans.contains(&(at(200).utc(), None)), "{spans:?}");
+        assert!(spans.contains(&(at(200).timestamp(), None)), "{spans:?}");
         // PR #369 review: a window inside a Null decided BEFORE it, with no
         // row of its own. The deciding row is still read (the look-back),
         // so the whole history answers there.
-        let (from, until) = (at(450).utc(), at(480).utc());
+        let (from, until) = (at(450).timestamp(), at(480).timestamp());
         let roll = |from| {
             let t = load_timeline("null-switch", &db, from, until).unwrap();
-            rollup("null-switch", None, &args, &t, Some(at(450).utc()), until)
+            rollup(
+                "null-switch",
+                None,
+                &args,
+                &t,
+                Some(at(450).timestamp()),
+                until,
+            )
         };
         assert_eq!(roll(Some(from)), roll(None), "null-switch inside its null");
         uninstall();
@@ -2641,7 +2650,7 @@ mod tests {
             entry_builder("work")
                 .verb(Verb::Switch)
                 .state(serde_json::json!(state))
-                .time_start_utc(timestamp(utc(t)))
+                .time_start_utc(utc(t))
                 .insert(&db);
         }
         let args = StatsArgs {

@@ -23,8 +23,8 @@ use datum_core::{
     time::{DatumTime, Zone},
 };
 use datum_parse::entry_id::DATE_ONLY_PRECISION;
-use datum_parse::time::chrono_compat::{timestamp, utc};
-use datum_parse::time::utc_now;
+use datum_parse::time::chrono_compat::utc;
+use datum_parse::time::{now_timestamp, TimestampExt};
 use jiff::civil::Date;
 use serde_json::Value as JsonValue;
 
@@ -324,10 +324,12 @@ pub fn import(args: DbImportArgs, db: &Db) -> Result<()> {
             .map(|o| strip_create_time_literal(strip_field_prefix(o).unwrap_or(o)))
             .or(own_id);
 
-        let created_at = create_time.map(|t| t.utc()).unwrap_or_else(utc_now);
+        let created_at = create_time
+            .map(|t| t.timestamp())
+            .unwrap_or_else(now_timestamp);
         // Prefer source modifyTime; fall back to createTime so imported rows
         // never carry a fresh "now" stamp when the source had a time at all.
-        let modified_at = modify_time.map(|t| t.utc()).unwrap_or(created_at);
+        let modified_at = modify_time.map(|t| t.timestamp()).unwrap_or(created_at);
 
         let mut entry = Entry::new(
             field,
@@ -339,8 +341,8 @@ pub fn import(args: DbImportArgs, db: &Db) -> Result<()> {
             client.clone(),
         );
         entry.following_state = following_state;
-        entry.create_time = timestamp(created_at);
-        entry.modify_time = timestamp(modified_at);
+        entry.create_time = created_at;
+        entry.modify_time = modified_at;
         // A timeless row slugs on its create time, which is the source's,
         // not the clock `Entry::new` read (da-dvyga).
         entry.slug = build_slug(&entry.field, entry.at.as_ref(), &entry.create_time);
@@ -718,7 +720,7 @@ fn write_skip_log(
     let mut f = std::fs::File::create(path)?;
     writeln!(f, "# datum db v2import skip log")?;
     writeln!(f, "# backup: {backup_path}")?;
-    writeln!(f, "# generated: {}", utc_now().to_rfc3339())?;
+    writeln!(f, "# generated: {}", now_timestamp().to_rfc3339())?;
     writeln!(f, "# format: <reason>\\t<id>\\t<detail>")?;
     for (reason, id, detail) in records {
         let detail = detail.as_deref().unwrap_or("");

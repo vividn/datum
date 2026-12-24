@@ -231,12 +231,12 @@ mod tests {
             (
                 "integrity",
                 2,
-                "6e75245f070414b6d292ec14bc1c3ae440e0873142bf01908bd9b953ce184ded",
+                "674bcbb9d041bbd66c4514890b1d60a5ae4a0453adb83808009c73198ef3729b",
             ),
             (
                 "integrity_finished",
                 1,
-                "480ad2cbd5849b4af7333b4206e25cf7b15704fb5276ff9597a034ec0d856b33",
+                "d589427f19cdfca007a84456e56339db96da464662e752e4d593d4f6b03b5cea",
             ),
             (
                 "flags",
@@ -256,7 +256,7 @@ mod tests {
             (
                 "stats",
                 1,
-                "63bb47a7588a9e39a8ee455f04067b577098871d22921164e76e0319d782802b",
+                "360b13198ea180a6bc6c6317a2af409cbec9dae107f207832f4ae18ee9fa20d2",
             ),
             (
                 "sync",

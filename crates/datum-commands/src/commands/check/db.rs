@@ -7,10 +7,10 @@
 //! the cheaper `quick_check` first. The last result of either is kept in
 //! `_meta` `check_db` for `datum db info`.
 
-use chrono::{DateTime, Utc};
 use datum_core::db::Db;
 use datum_core::visible::visible;
-use datum_parse::time::system_now;
+use datum_parse::time::system_timestamp;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{Domain, Issue, Severity};
@@ -19,7 +19,8 @@ use super::{Domain, Issue, Severity};
 /// where it found the file whole.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Checked {
-    pub at: DateTime<Utc>,
+    #[serde(with = "datum_parse::time::rfc3339::serde_utc")]
+    pub at: Timestamp,
     pub said: Vec<String>,
 }
 
@@ -34,7 +35,7 @@ pub fn check_db(db: &Db, whole: bool) -> Checked {
         "PRAGMA quick_check"
     };
     let checked = Checked {
-        at: system_now(),
+        at: system_timestamp(),
         said: pragma_check(db, pragma),
     };
     let kept = match db.read_only() {

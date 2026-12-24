@@ -18,14 +18,14 @@
 //! file is whole and the slot's previous file removed only after that, so a
 //! run killed anywhere leaves an index naming whole files.
 
+use datum_parse::time::chrono_compat::utc;
+use jiff::{SignedDuration, Timestamp};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
 use datum_core::db::Db;
-use datum_parse::time::system_now;
-use datum_parse::time::{format_human_duration, DurationPrecision};
+use datum_parse::time::{format_human_duration, system_timestamp, DurationPrecision, TimestampExt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -85,7 +85,8 @@ struct Slot {
     period: u64,
     /// Relative to the directory.
     file: String,
-    backup_time: DateTime<Utc>,
+    #[serde(with = "datum_parse::time::rfc3339::serde_utc")]
+    backup_time: Timestamp,
     source_db: String,
     entry_count: usize,
     size: u64,
@@ -126,7 +127,7 @@ pub fn plan(latest: u64, cap: Option<u32>) -> Vec<(u32, u64)> {
 }
 
 pub fn cmd_backup_rotation(args: BackupRotationArgs, cli_db: Option<&str>, db: &Db) -> Result<()> {
-    let now = system_now();
+    let now = system_timestamp();
     let mut failed = Vec::new();
     let (doc, text) = match &args.action {
         RotationAction::To(to) => {
@@ -233,7 +234,7 @@ fn onto_store(
 /// rest taken (da-bw7ur).
 fn rotate_all(
     dir: &Path,
-    now: DateTime<Utc>,
+    now: Timestamp,
     failed: &mut Vec<String>,
 ) -> Result<(serde_json::Value, String)> {
     // Refused whole, as one database's step into a DIR holding none is.
@@ -311,7 +312,7 @@ fn rotate(
     dir: &Path,
     source_db: &str,
     schedule: Option<Schedule>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(serde_json::Value, String)> {
     let top = dir;
     let sub = home(dir, source_db)?;
@@ -347,12 +348,13 @@ fn rotate(
         });
     let period = match rotation.backups.iter().find(|b| b.slot == 0) {
         None => 0,
-        Some(first) => match (now - first.backup_time).num_seconds() / every {
+        Some(first) => match (now - first.backup_time).as_secs() / every {
             p if p > 0 => p as u64,
             // Slot 0's own period, or a clock that went back before it.
             _ => {
-                let until = first.backup_time + chrono::Duration::seconds(every);
-                let doc = json!({ "slot": null, "until": until, "written": [], "removed": [] });
+                let until = first.backup_time.plus(SignedDuration::from_secs(every));
+                let doc =
+                    json!({ "slot": null, "until": utc(until), "written": [], "removed": [] });
                 let text = match now < first.backup_time {
                     true => format!(
                         "The clock is behind slot 0's backup ({}): nothing written.\n",
@@ -467,12 +469,12 @@ fn write_slot(
     source_db: &str,
     slot: u32,
     period: u64,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Slot> {
     let file = format!(
         "{}.slot{slot}.{}.jsonl.gz",
         label(source_db),
-        now.format("%Y%m%dT%H%M%S%.3fZ")
+        now.strftime("%Y%m%dT%H%M%S%.3fZ")
     );
     let tmp = dir.join(format!("{file}.tmp"));
     let header = BackupHeader::new(db, source_db.to_string(), now)?;
@@ -590,18 +592,18 @@ fn read_all(dir: &Path) -> Result<Index> {
 /// When the newest backup of `source_db` in DIR was taken, and its
 /// rotation's period, by its index: what a backup daemon of every database
 /// reads of each (da-bw7ur).
-pub(crate) fn newest(dir: &Path, source_db: &str) -> Option<(DateTime<Utc>, i64)> {
+pub(crate) fn newest(dir: &Path, source_db: &str) -> Option<(Timestamp, i64)> {
     let index = read_all(dir).ok()?;
     let rotation = index.dbs.get(source_db)?;
     let at = rotation.backups.iter().map(|b| b.backup_time).max()?;
     Some((at, rotation.every_secs))
 }
 
-fn list(dir: &Path, now: DateTime<Utc>) -> Result<(serde_json::Value, String)> {
+fn list(dir: &Path, now: Timestamp) -> Result<(serde_json::Value, String)> {
     let index = read_all(dir)?;
     let mut all: Vec<&Slot> = index.dbs.values().flat_map(|r| &r.backups).collect();
     all.sort_by_key(|b| std::cmp::Reverse(b.backup_time));
-    let age = |b: &Slot| (now - b.backup_time).num_seconds();
+    let age = |b: &Slot| (now - b.backup_time).as_secs();
     let backups: Vec<_> = all
         .iter()
         .map(|b| {
@@ -689,13 +691,13 @@ mod tests {
 
     const HOUR: i64 = 3600;
 
-    fn t0() -> DateTime<Utc> {
+    fn t0() -> Timestamp {
         "2026-01-01T00:00:00Z".parse().unwrap()
     }
 
     /// One run `p` periods (plus `extra` seconds) after slot 0's time.
     fn run_at(db: &Db, dir: &Path, p: i64, extra: i64, cap: Option<u32>) -> serde_json::Value {
-        let now = t0() + chrono::Duration::seconds(p * HOUR + extra);
+        let now = t0() + SignedDuration::from_secs(p * HOUR + extra);
         rotate(db, dir, "main", every(cap), now).unwrap().0
     }
 
@@ -836,7 +838,7 @@ mod tests {
         let home = dir.path().join("main");
         let before = std::fs::read(home.join(INDEX_FILE)).unwrap();
         // Period 2 again, killed after its file and before the index.
-        let now = t0() + chrono::Duration::seconds(2 * HOUR + 1800);
+        let now = t0() + SignedDuration::from_secs(2 * HOUR + 1800);
         write_slot(&db, &home, "main", 2, 2, now).unwrap();
         assert_eq!(std::fs::read(home.join(INDEX_FILE)).unwrap(), before);
         for b in &read_index(&dir.path().join("main")).unwrap().dbs["main"].backups {
@@ -896,7 +898,7 @@ mod tests {
         };
         let mut last = Vec::new();
         for p in 0..=4 {
-            let now = t0() + chrono::Duration::seconds(p * HOUR);
+            let now = t0() + SignedDuration::from_secs(p * HOUR);
             let step = rotate(&db, staging.path(), "main", every(Some(2)), now).unwrap();
             let (doc, text) = onto_store(dir, "local:", false, step).unwrap();
             let uploaded: Vec<String> =
@@ -970,7 +972,7 @@ mod tests {
         let r = &read_index(&home).unwrap().dbs["main"];
         assert!(r.backups.is_empty());
         assert_eq!((r.every_secs, r.slots), (HOUR, Some(2)));
-        let now = t0() + chrono::Duration::seconds(9 * HOUR);
+        let now = t0() + SignedDuration::from_secs(9 * HOUR);
         assert_eq!(
             rotate(&db, staging.path(), "main", None, now).unwrap().0["slot"],
             0
@@ -1016,7 +1018,7 @@ mod tests {
         let flat = json!({ "version": 1, "dbs": { "a": {} } });
         std::fs::write(dir.path().join(INDEX_FILE), flat.to_string()).unwrap();
         let run = |name: &str, p: i64| {
-            let now = t0() + chrono::Duration::seconds(p * HOUR);
+            let now = t0() + SignedDuration::from_secs(p * HOUR);
             rotate(&db, dir.path(), name, every(None), now).unwrap().0
         };
         let a = run("a", 0);
@@ -1026,7 +1028,7 @@ mod tests {
         assert_eq!(run("a", 1)["written"][1], INDEX_FILE);
         let top = read_index(dir.path()).unwrap();
         assert_eq!(top.dbs.keys().collect::<Vec<_>>(), ["a"]);
-        let (doc, _) = list(dir.path(), t0() + chrono::Duration::seconds(HOUR)).unwrap();
+        let (doc, _) = list(dir.path(), t0() + SignedDuration::from_secs(HOUR)).unwrap();
         let mut files: Vec<_> = (doc["backups"].as_array().unwrap().iter())
             .map(|b| b["file"].as_str().unwrap())
             .collect();
@@ -1064,7 +1066,7 @@ mod tests {
         };
         set_schedule(dir.path(), Some("main"), capped).unwrap();
         for p in 0..=12 {
-            let now = t0() + chrono::Duration::seconds(p * HOUR);
+            let now = t0() + SignedDuration::from_secs(p * HOUR);
             rotate(&db, dir.path(), "main", None, now).unwrap();
         }
         assert_eq!(held(dir.path()), plan(12, Some(2)));

@@ -17,9 +17,9 @@
 //! push helpers, emitting `NowviewBlock`/`NowviewPoint`) is NOT duplicated —
 //! it exists once in `commands/nowview.rs` and stays there.
 
+use jiff::Timestamp;
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
 use datum_core::action::Action;
 use datum_core::entry::{Entry, Verb};
 use datum_core::field_spec::FieldSpec;
@@ -29,8 +29,7 @@ use datum_core::state::FieldStateRows;
 use datum_core::time::ZoneTimeline;
 use datum_layout::dayview::{BlockFill, DayviewBlock, DayviewPoint, LabelAt, MarkLabel};
 use datum_parse::time::chrono_compat::{local_naive, timestamp};
-use datum_parse::time::TimestampExt;
-use datum_parse::time::{format_human_duration, DurationPrecision};
+use datum_parse::time::{format_human_duration, DurationPrecision, TimestampExt};
 use serde_json::Value as JsonValue;
 
 use crate::render::action::clock_label;
@@ -98,10 +97,10 @@ pub(crate) struct SwitchRegion {
 /// is drawn from there.
 pub(crate) fn switch_regions(
     rows: &FieldStateRows,
-    (from, until): (DateTime<Utc>, DateTime<Utc>),
+    (from, until): (Timestamp, Timestamp),
     open_end_ms: i64,
 ) -> Vec<SwitchRegion> {
-    let changes = rows.changes_between_by_row(timestamp(from), timestamp(until));
+    let changes = rows.changes_between_by_row(from, until);
     let mut out: Vec<SwitchRegion> = Vec::new();
     for (i, c) in changes.iter().enumerate() {
         let mut start_ms = c.at.timestamp_millis();
@@ -562,7 +561,7 @@ pub(crate) fn title_marks(
     zones: &ZoneTimeline,
 ) {
     let clock = |ms: i64| {
-        DateTime::from_timestamp_millis(ms)
+        chrono::DateTime::from_timestamp_millis(ms)
             .map(|t| clock_label(local_naive(zones.zone_at(timestamp(t)), t)))
             .unwrap_or_default()
     };
@@ -659,11 +658,7 @@ pub(crate) fn stub_entry(
 #[cfg(test)]
 pub(crate) fn stub_regions(entries: &[Entry], open_end_ms: i64) -> Vec<SwitchRegion> {
     let rows = FieldStateRows::from_entries(entries);
-    switch_regions(
-        &rows,
-        (DateTime::UNIX_EPOCH, DateTime::<Utc>::MAX_UTC),
-        open_end_ms,
-    )
+    switch_regions(&rows, (Timestamp::UNIX_EPOCH, Timestamp::MAX), open_end_ms)
 }
 
 #[cfg(test)]

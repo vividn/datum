@@ -14,7 +14,6 @@
 //!   `-y` moves it a calendar day and keeps its clock, `-qqq` 15 minutes.
 
 use anyhow::{Context, Result};
-use datum_core::time::chrono_compat::timestamp;
 use datum_core::{
     db::{Db, RetimeFilter},
     entry::Entry,
@@ -130,8 +129,8 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
         vec![RetimeFilter {
             slug_or_hid: slugs.first().map(Slug::as_str),
             field: args.field.as_deref(),
-            after_utc: after_utc.map(timestamp),
-            before_utc: before_utc.map(timestamp),
+            after_utc,
+            before_utc,
         }]
     } else {
         slugs
@@ -195,7 +194,7 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     // does (da-jix52): `1040` is 10:40 on the entry's day, `-5` five minutes
     // before it. With no time-args the target is now; under `-r` no
     // time-args is no shift, and the entry stays where it is.
-    let now = DatumTime::now().utc();
+    let now = DatumTime::now().timestamp();
     let placed = args.relative || args.time != Default::default();
     let mut from_now = args.time_flags && !args.relative;
     #[cfg(feature = "test-util")]
@@ -231,7 +230,7 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     let shifted = args.relative
         || anchored && (args.time.time.as_deref()).is_none_or(|t| t.starts_with(['+', '-']));
     let build = |time: &datum_parse::input::TimeArgs, own: &DatumTime| match anchored {
-        true => build_time_anchored(time, own.utc(), Some(own), shift),
+        true => build_time_anchored(time, own.timestamp(), Some(own), shift),
         false => build_time_anchored(time, now, None, false),
     };
     // da-z3fzv: a wall time a fall-back night repeats is asked about as a

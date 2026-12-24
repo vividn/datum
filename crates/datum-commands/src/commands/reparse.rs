@@ -36,6 +36,7 @@
 //! `--fix` wrote, which stamps the content hash it wrote as
 //! `extra_metadata.reparsed`, so its own write is no later change.
 
+use jiff::Timestamp;
 use std::collections::BTreeMap;
 
 use anyhow::Result;
@@ -288,7 +289,7 @@ fn replay_side(
     } else if log_args.time.places() {
         Some(Some(build_time_from_flags(
             &log_args.time,
-            utc(entry.create_time),
+            entry.create_time,
         )?))
     } else {
         // An untimed record or remark takes no time from its line.
@@ -332,25 +333,25 @@ fn replay_side(
     // resolved as the insert resolved them, against its own clock.
     if let (Some(s), Some(e)) = (&lifted.start, &lifted.end) {
         // Each end the reading the row holds (da-1ppce).
-        let at = |raw: &String, held: Option<chrono::DateTime<chrono::Utc>>| {
+        let at = |raw: &String, held: Option<Timestamp>| {
             let read = |later| {
                 let time = TimeArgs {
                     time: Some(raw.clone()),
                     later,
                     ..log_args.time.clone()
                 };
-                build_time_from_flags(&time, utc(entry.create_time))
+                build_time_from_flags(&time, entry.create_time)
             };
             let second = read(true)?;
-            if Some(second.utc()) == held {
+            if Some(second.timestamp()) == held {
                 Ok(second)
             } else {
                 read(false)
             }
         };
-        let end = entry.at.as_ref().map(|t| t.utc());
+        let end = entry.at.as_ref().map(|t| t.timestamp());
         dur = Some(Dur::of(
-            at(e, end)?.since(&at(s, entry.computed_start_utc().map(utc))?),
+            at(e, end)?.since(&at(s, entry.computed_start_utc())?),
         ));
     }
     if matches!(action, Action::Occur) && dur.is_none() {

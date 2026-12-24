@@ -11,12 +11,11 @@
 //!
 //! [`quick_ordinals`]: datum_core::ids::quick_ordinals
 
+use jiff::Timestamp;
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
 use datum_core::entry::Entry;
 use datum_core::ids::{Hid, QuickRef, QUICK_ORDINAL_CAP};
-use datum_core::time::chrono_compat::timestamp;
 
 use super::RenderContext;
 
@@ -32,14 +31,14 @@ use super::RenderContext;
 /// Past the cap a row has no short form. It is left out of the map rather
 /// than given a number, because a `_100` the resolver would refuse is
 /// worse than no shorthand at all.
-pub fn quick_ordinal_map(entries: &[Entry], now: DateTime<Utc>) -> HashMap<Hid, QuickRef> {
+pub fn quick_ordinal_map(entries: &[Entry], now: Timestamp) -> HashMap<Hid, QuickRef> {
     let key = |e: &Entry| {
         let time = e.at.as_ref().map_or(e.create_time, |t| t.timestamp());
         (time, e.slug.0.clone())
     };
     let mut order: Vec<_> = entries.iter().map(|e| (key(e), e)).collect();
     order.sort_by(|a, b| a.0.cmp(&b.0));
-    let split = order.partition_point(|(k, _)| k.0 <= timestamp(now));
+    let split = order.partition_point(|(k, _)| k.0 <= now);
     let (past, future) = order.split_at(split);
     let past = past.iter().rev().take(QUICK_ORDINAL_CAP).enumerate();
     let past = past.map(|(i, (_, e))| {
@@ -99,7 +98,7 @@ mod tests {
     }
 
     /// After every row the tests below make, so each is in the past.
-    fn now() -> DateTime<Utc> {
+    fn now() -> Timestamp {
         "2026-06-01T00:00:00Z".parse().unwrap()
     }
 

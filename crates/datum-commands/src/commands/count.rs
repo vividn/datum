@@ -2,7 +2,6 @@
 
 use anyhow::Result;
 use datum_core::db::{Db, GroupColumn, GroupCount};
-use datum_core::time::chrono_compat::timestamp;
 
 use crate::args::{CountArgs, ShowFlag};
 use crate::commands::time_bounds::parse_since;
@@ -20,7 +19,7 @@ pub fn compute_count(args: &CountArgs, db: &Db) -> Result<CountResult> {
 
     if let Some(raw) = &args.group_by {
         let col: GroupColumn = raw.parse().map_err(|e: String| anyhow::anyhow!(e))?;
-        let mut rows = db.count_entries_grouped(&args.fields, col, since_utc.map(timestamp))?;
+        let mut rows = db.count_entries_grouped(&args.fields, col, since_utc)?;
         if col == GroupColumn::Client {
             let label = crate::commands::sync::client_labeller(db)?;
             rows.iter_mut().for_each(|(k, ..)| *k = label(k));
@@ -28,7 +27,7 @@ pub fn compute_count(args: &CountArgs, db: &Db) -> Result<CountResult> {
         return Ok(CountResult::Grouped(rows));
     }
 
-    let n = db.count_entries_filtered(&args.fields, since_utc.map(timestamp))?;
+    let n = db.count_entries_filtered(&args.fields, since_utc)?;
     Ok(CountResult::Total(n))
 }
 

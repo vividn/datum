@@ -2,7 +2,6 @@
 //! is in, and what a device in another zone does about it.
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use datum_core::time::{DatumTime, TimeCtx};
 use datum_core::{
     action::Action,
@@ -11,8 +10,10 @@ use datum_core::{
 };
 use datum_parse::input::TimeArgs;
 use datum_parse::time::chrono_compat::timestamp;
-use datum_parse::time::utc_now;
+use datum_parse::time::rfc3339::millis_text;
+use datum_parse::time::{now_timestamp, TimestampExt};
 use datum_parse::ParseError;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
@@ -80,7 +81,7 @@ pub(crate) fn declared_zone(
     db: &Db,
     args: &LogArgs,
     action: Action,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<String>> {
     declared_by(db, &args.time, |zone| read_in(args, action, zone, now))
 }
@@ -105,7 +106,7 @@ fn declared_by(
 /// (da-s3773): the one a log of the same flags is placed in, the `timezone`
 /// field's at the instant, else the entries around it, else the host's
 /// (`None`). So `tail -yyyt 3` stops at the instant `occur -yyyt 3` logs at.
-pub(crate) fn lived_zone(db: &Db, time: &TimeArgs, now: DateTime<Utc>) -> Result<Option<String>> {
+pub(crate) fn lived_zone(db: &Db, time: &TimeArgs, now: Timestamp) -> Result<Option<String>> {
     let read = |zone: Option<&str>| {
         let time = TimeArgs {
             timezone: zone.map(str::to_string),
@@ -129,7 +130,7 @@ fn read_in(
     args: &LogArgs,
     action: Action,
     zone: Option<&str>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<DatumTime> {
     let time = TimeArgs {
         timezone: zone.map(str::to_string),
@@ -187,7 +188,7 @@ pub(crate) fn neighbours_zone(
     db: &Db,
     args: &LogArgs,
     action: Action,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<String> {
     neighbours_by(db, &args.time, |zone| read_in(args, action, zone, now), now)
 }
@@ -197,14 +198,14 @@ fn neighbours_by(
     db: &Db,
     time: &TimeArgs,
     read: impl Fn(Option<&str>) -> Option<DatumTime>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<String> {
     if zone_is_settled(time) {
         return None;
     }
     let around = |zone: Option<&str>| -> Option<(String, Option<String>)> {
         let at = read(zone)?;
-        if at.utc() >= now {
+        if at.timestamp() >= now {
             return None;
         }
         let (before, after) = db.zones_around(at.timestamp()).ok()?;
@@ -219,7 +220,7 @@ fn neighbours_by(
 
 /// How far from now a line's time may be and still be the place this device
 /// is in now, for the question below.
-const ABOUT_NOW: chrono::TimeDelta = chrono::TimeDelta::minutes(15);
+const ABOUT_NOW: SignedDuration = SignedDuration::from_mins(15);
 
 /// The zone of the `timezone` switch this log is moved by, already logged, or
 /// `None`, the entry keeping `stored`. Only at about now, read in either zone:
@@ -235,7 +236,7 @@ pub(crate) fn following(
     args: &LogArgs,
     action: Action,
     stored: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<String>> {
     if is_meta_field(&args.field_or_verb) || crate::args::window_now().is_some() {
         return Ok(None);
@@ -243,8 +244,8 @@ pub(crate) fn following(
     let Some(device) = device_zone() else {
         return Ok(None);
     };
-    let in_device = read_in(args, action, Some(&device), now).map(|at| at.utc());
-    let in_stored = read_in(args, action, Some(stored), now).map(|at| at.utc());
+    let in_device = read_in(args, action, Some(&device), now).map(|at| at.timestamp());
+    let in_stored = read_in(args, action, Some(stored), now).map(|at| at.timestamp());
     let about_now = [in_stored, in_device]
         .into_iter()
         .flatten()
@@ -309,10 +310,10 @@ fn follows(db: &Db, stored: &str, device: &str, dry_run: bool) -> Result<bool> {
 fn log_zone_switch(
     db: &Db,
     zone: &str,
-    at: DateTime<Utc>,
+    at: Timestamp,
     output: &datum_parse::input::OutputArgs,
 ) -> Result<()> {
-    let at = at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let at = millis_text(at.timestamp_millis());
     let line = vec![
         TIMEZONE_FIELD.to_string(),
         zone.to_string(),
@@ -349,10 +350,10 @@ fn log_zone_switch(
 /// `datum follow-zone`: datum.day's load, the question of a log at now, with
 /// no log (da-mvt5i). A person there, the page's env, is the caller's to be.
 pub fn follow_zone(db: &Db) -> Result<()> {
-    let now = utc_now();
+    let now = now_timestamp();
     let (Some(device), Some(stored)) = (
         device_zone(),
-        db.declared_zones()?.at(timestamp(now)).map(str::to_string),
+        db.declared_zones()?.at(now).map(str::to_string),
     ) else {
         return Ok(());
     };

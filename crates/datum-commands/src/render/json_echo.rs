@@ -37,6 +37,8 @@
 //! Buffering is thread-local, so the in-process test harnesses (which drive
 //! many runs on one thread) and the single-threaded WASI build behave alike.
 
+use datum_parse::time::rfc3339::millis_text;
+use datum_parse::time::TimestampExt;
 use std::cell::RefCell;
 
 use serde_json::{json, Value as JsonValue};
@@ -93,7 +95,7 @@ fn document(lines: &ActionLines) -> JsonValue {
     if let Some(undid) = &lines.undid {
         doc["undid"] = json!({
             "action": undid.action,
-            "time": undid.time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            "time": millis_text(undid.time.timestamp_millis()),
         });
     }
     doc

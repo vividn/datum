@@ -18,13 +18,14 @@
 //!   `datum-core::db::ConflictStrategy` conversions to the shared
 //!   intent structs.
 
+use datum_parse::time::TimestampExt;
+use jiff::{SignedDuration, Timestamp};
 use std::cell::RefCell;
 
 use datum_core::db::ConflictStrategy;
 use datum_parse::alias::{self as palias, AliasStep as ParseAliasStep, Resolver};
 use datum_parse::cli as pcli;
 use datum_parse::error::ParseError;
-use datum_parse::time::chrono_compat::utc;
 use serde_json::json;
 
 use crate::render::{OutputArgs, Show};
@@ -206,7 +207,7 @@ pub fn begin_multi_collector() {
 }
 
 /// An instant's first and second reading.
-pub type Readings = (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>);
+pub type Readings = (Timestamp, Timestamp);
 
 /// Which of `readings` an earlier name of this line's array took, if any.
 pub fn array_reading(readings: Readings) -> Option<bool> {
@@ -288,15 +289,13 @@ pub fn window_now() -> Option<datum_core::time::DatumTime> {
 /// da-2mg58: a timeless entry's id is its create time to the millisecond, so
 /// in a multi window each side's is a millisecond past the last one's or
 /// later. `t` outside a window.
-pub(crate) fn own_create_time(t: chrono::DateTime<chrono::Utc>) -> chrono::DateTime<chrono::Utc> {
+pub(crate) fn own_create_time(t: Timestamp) -> Timestamp {
     MULTI_COLLECTOR.with(|slot| {
         let slot = slot.borrow();
         let sides = slot.iter().flat_map(|(_, buf)| buf);
         let timeless = sides.filter(|(e, ..)| e.at.is_none());
         let last = timeless.map(|(e, ..)| e.create_time).max();
-        last.map_or(t, |last| {
-            t.max(utc(last) + chrono::Duration::milliseconds(1))
-        })
+        last.map_or(t, |last| t.max(last.plus(SignedDuration::from_millis(1))))
     })
 }
 

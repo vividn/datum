@@ -9,11 +9,12 @@
 //! vocabulary reaches all four surfaces for free.
 
 use anyhow::{anyhow, Result};
-use chrono::{DateTime, Utc};
-use datum_parse::time::chrono_compat::utc;
-use datum_parse::time::{add_days, TimeCtx, Zone};
-use datum_parse::time::{parse_date, parse_duration, parse_time, DatumTime, TimeBuilder};
+use datum_parse::time::chrono_compat::timestamp;
+use datum_parse::time::{
+    add_days, parse_date, parse_duration, parse_time, DatumTime, TimeBuilder, TimeCtx, Zone,
+};
 use jiff::civil::Date;
+use jiff::Timestamp;
 
 /// Which flag a bound is being parsed for. It names itself in the error,
 /// and it decides where a date-only input lands — a bare `2026-06-01`
@@ -52,22 +53,22 @@ impl Edge {
 }
 
 /// Parse `--since` into a UTC lower bound.
-pub(crate) fn parse_since(s: &str) -> Result<DateTime<Utc>> {
+pub(crate) fn parse_since(s: &str) -> Result<Timestamp> {
     parse_bound(s, Edge::Since)
 }
 
 /// Parse `--until` into a UTC upper bound.
-pub(crate) fn parse_until(s: &str) -> Result<DateTime<Utc>> {
+pub(crate) fn parse_until(s: &str) -> Result<Timestamp> {
     parse_bound(s, Edge::Until)
 }
 
 /// Parse retime's `--after` into a UTC lower bound.
-pub(crate) fn parse_after(s: &str) -> Result<DateTime<Utc>> {
+pub(crate) fn parse_after(s: &str) -> Result<Timestamp> {
     parse_bound(s, Edge::After)
 }
 
 /// Parse retime's `--before` into a UTC upper bound.
-pub(crate) fn parse_before(s: &str) -> Result<DateTime<Utc>> {
+pub(crate) fn parse_before(s: &str) -> Result<Timestamp> {
     parse_bound(s, Edge::Before)
 }
 
@@ -92,13 +93,13 @@ pub(crate) fn parse_before(s: &str) -> Result<DateTime<Utc>> {
 ///      times (`9:15am`, `21:30`), signed offsets (`-30`, `+2h`),
 ///      ISO-8601 datetimes with or without a zone suffix, and every word
 ///      the shared vocabulary learns from here on.
-fn parse_bound(s: &str, edge: Edge) -> Result<DateTime<Utc>> {
+fn parse_bound(s: &str, edge: Edge) -> Result<Timestamp> {
     if !s.starts_with(['+', '-']) {
         if let Ok(dur) = parse_duration(s) {
             // Through `DatumTime::now`, like every other clock read in the
             // codebase — `utc_now()` would ignore an installed clock and
             // make `--since 1h` disagree with `-t -60` under a test clock.
-            return Ok(DatumTime::now().plus(-dur));
+            return Ok(timestamp(DatumTime::now().plus(-dur)));
         }
     }
     if let Some(date) = bound_date(s) {
@@ -106,7 +107,7 @@ fn parse_bound(s: &str, edge: Edge) -> Result<DateTime<Utc>> {
     }
     let arg =
         parse_time(s, TimeCtx::now()).map_err(|e| anyhow!("invalid {} '{s}': {e}", edge.flag()))?;
-    Ok(TimeBuilder::now().with_time_arg(arg).build().utc())
+    Ok(TimeBuilder::now().with_time_arg(arg).build().timestamp())
 }
 
 /// The calendar date a bound names, when it names one: tier 2 of
@@ -119,7 +120,7 @@ pub(crate) fn bound_date(s: &str) -> Option<Date> {
 }
 
 /// The local-midnight instant that opens or closes `date`.
-fn day_edge(date: Date, edge: Edge) -> DateTime<Utc> {
+fn day_edge(date: Date, edge: Edge) -> Timestamp {
     let date = if edge.closes_the_day() {
         add_days(date, 1)
     } else {
@@ -131,24 +132,24 @@ fn day_edge(date: Date, edge: Edge) -> DateTime<Utc> {
     // none double-counted. That is precisely what a range boundary wants, and
     // it replaces the hand-rolled `Local.from_local_datetime(..).single()` the
     // disallowed-methods lint now forbids.
-    utc(Zone::host().resolve(date.into()).for_boundary())
+    Zone::host().resolve(date.into()).for_boundary()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Duration;
-    use datum_parse::time::utc_now;
+    use datum_parse::time::now_timestamp;
     use jiff::civil::{date, time};
+    use jiff::SignedDuration;
 
     /// Assert `actual` is within a second of `expected` — the bounds that
     /// resolve against "now" are re-read from the clock inside the parser.
-    fn near(actual: DateTime<Utc>, expected: DateTime<Utc>) {
-        let skew = (actual - expected).num_milliseconds().abs();
+    fn near(actual: Timestamp, expected: Timestamp) {
+        let skew = (actual - expected).as_millis().abs();
         assert!(skew < 1000, "expected ~{expected}, got {actual}");
     }
 
-    fn local_midnight(y: i16, m: i8, d: i8) -> DateTime<Utc> {
+    fn local_midnight(y: i16, m: i8, d: i8) -> Timestamp {
         day_edge(date(y, m, d), Edge::Since)
     }
 
@@ -157,16 +158,16 @@ mod tests {
     #[test]
     fn unsigned_durations_mean_that_long_ago() {
         for (input, dur) in [
-            ("1h", Duration::hours(1)),
-            ("30m", Duration::minutes(30)),
-            ("1d", Duration::days(1)),
-            ("PT5M", Duration::minutes(5)),
+            ("1h", SignedDuration::from_hours(1)),
+            ("30m", SignedDuration::from_mins(30)),
+            ("1d", SignedDuration::from_hours(24)),
+            ("PT5M", SignedDuration::from_mins(5)),
             // Colon and bare-number forms: `-t` would read these as the
             // clock times 01:30 and 05:00. The duration reading wins.
-            ("1:30", Duration::minutes(90)),
-            ("5", Duration::minutes(5)),
+            ("1:30", SignedDuration::from_mins(90)),
+            ("5", SignedDuration::from_mins(5)),
         ] {
-            near(parse_since(input).unwrap(), utc_now() - dur);
+            near(parse_since(input).unwrap(), now_timestamp() - dur);
         }
     }
 
@@ -232,7 +233,7 @@ mod tests {
 
     #[test]
     fn now_resolves_to_the_current_instant() {
-        near(parse_since("now").unwrap(), utc_now());
+        near(parse_since("now").unwrap(), now_timestamp());
     }
 
     #[test]
@@ -242,25 +243,25 @@ mod tests {
         // so the sign doesn't get inverted by the "N ago" reading.
         near(
             parse_since("-30").unwrap(),
-            utc_now() - Duration::minutes(30),
+            now_timestamp() - SignedDuration::from_mins(30),
         );
-        near(parse_until("+2h").unwrap(), utc_now() + Duration::hours(2));
+        near(
+            parse_until("+2h").unwrap(),
+            now_timestamp() + SignedDuration::from_hours(2),
+        );
     }
 
     #[test]
     fn rfc3339_instant_is_used_verbatim() {
         let s = "2026-06-15T10:45:00Z";
-        assert_eq!(parse_since(s).unwrap(), s.parse::<DateTime<Utc>>().unwrap());
+        assert_eq!(parse_since(s).unwrap(), s.parse::<Timestamp>().unwrap());
     }
 
     #[test]
     fn clock_time_lands_on_today() {
         let today = || DatumTime::now().civil().date();
         let before = today();
-        let got = datum_parse::time::chrono_compat::local_naive(
-            &Zone::host(),
-            parse_since("9:15am").unwrap(),
-        );
+        let got = Zone::host().local_naive(parse_since("9:15am").unwrap());
         // Bracket the call: reading the date only afterwards makes this flake
         // when local midnight falls between them (Copilot, PR #85).
         assert!(

@@ -12,8 +12,8 @@ use datum_core::{
     field_spec::SpecRegistry,
     ids::{contains_wildcard, resolve_quickid, resolve_quickid_all, resolve_quickid_single, Hid},
 };
-use datum_parse::time::chrono_compat::{duration, timestamp, utc};
 use datum_parse::time::system_timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::Value as JsonValue;
 
 use crate::commands::question::{is_yes, Question};
@@ -599,11 +599,10 @@ pub(crate) fn resolve_batch(
 /// entry it names (da-nduwi).
 ///
 /// [`STALE_WARNING_MINUTES`]: datum_core::last_docs::STALE_WARNING_MINUTES
-pub(crate) fn warn_if_stale(phrase: &str, reference_time: chrono::DateTime<chrono::Utc>) {
-    if let Some(age) =
-        datum_core::last_docs::stale_warning_age(timestamp(reference_time), system_timestamp())
+pub(crate) fn warn_if_stale(phrase: &str, reference_time: Timestamp) {
+    if let Some(age) = datum_core::last_docs::stale_warning_age(reference_time, system_timestamp())
     {
-        eprintln!("warning: {phrase} {}", spell_age(duration(age)));
+        eprintln!("warning: {phrase} {}", spell_age(age));
     }
 }
 
@@ -612,13 +611,13 @@ pub(crate) fn warn_if_stale(phrase: &str, reference_time: chrono::DateTime<chron
 /// pointer has no age to report and says nothing.
 pub(crate) fn warn_if_stale_default_last(phrase: &str, db: &Db) {
     if let Ok(Some(reference)) = datum_core::last_docs::get_last_docs(db) {
-        warn_if_stale(phrase, utc(reference.time));
+        warn_if_stale(phrase, reference.time);
     }
 }
 
 /// "23 minutes ago", "1 hour 5 minutes ago" — the age spelled out, because
 /// the warning is a sentence and `2h5m` is not.
-fn spell_age(age: chrono::Duration) -> String {
+fn spell_age(age: SignedDuration) -> String {
     fn unit(n: i64, name: &str) -> String {
         if n == 1 {
             format!("1 {name}")
@@ -626,7 +625,7 @@ fn spell_age(age: chrono::Duration) -> String {
             format!("{n} {name}s")
         }
     }
-    let minutes = age.num_minutes();
+    let minutes = age.as_mins();
     let spelled = if minutes < 60 {
         unit(minutes, "minute")
     } else if minutes < 60 * 24 {

@@ -2,11 +2,11 @@
 //! row, the stored row an op's `effect.create` holds less what the importer
 //! derives. `docs/import.md` is the spec; [`SCHEMA`] its JSON Schema.
 
+use jiff::{SignedDuration, Timestamp};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Duration, Utc};
 use datum_core::{
     action::Action,
     db::{is_meta_field, ConflictStrategy, Db, InsertOutcome, ListParams},
@@ -19,7 +19,7 @@ use datum_core::{
     timezone_field::{self, TIMEZONE_FIELD},
 };
 use datum_parse::time::chrono_compat::timestamp;
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
 use serde_json::{Map, Value};
 
 use crate::args::{ExportArgs, ImportArgs};
@@ -113,7 +113,7 @@ pub fn import(args: ImportArgs, db: &Db) -> Result<()> {
         Some(f) => std::fs::read_to_string(f).with_context(|| format!("cannot read {f}"))?,
     };
     let client = crate::config::client_id()?;
-    let now = utc_now();
+    let now = now_timestamp();
     let mut fields: HashMap<String, Field> = HashMap::new();
     let (mut rows, mut lines, mut refused) = (Vec::new(), Vec::new(), Vec::new());
     let mut zoneless = false;
@@ -137,7 +137,7 @@ pub fn import(args: ImportArgs, db: &Db) -> Result<()> {
     for (n, row) in read {
         // A row with no create_time is the import's, a millisecond apart, so
         // two untimed rows of one field keep two slugs.
-        let created = now + Duration::milliseconds(n as i64);
+        let created = now + SignedDuration::from_millis(n as i64);
         let read =
             row.and_then(|row| read_row(row, created, &client, db, &mut fields, &mut zoneless));
         match read.and_then(|e| match refuses(&e)? {
@@ -280,7 +280,7 @@ fn write_specs(db: &Db, rows: &[Entry]) -> Result<()> {
 /// One row's entry, or why it is refused.
 fn read_row(
     row: Value,
-    created: DateTime<Utc>,
+    created: Timestamp,
     client: &str,
     db: &Db,
     fields: &mut HashMap<String, Field>,
@@ -387,7 +387,7 @@ fn read_row(
     entry.following_state = following_state;
     entry.create_time = match get("create_time") {
         Some(v) => timestamp(read_time(v, &mut false)?.utc()),
-        None => timestamp(created),
+        None => created,
     };
     entry.modify_time = entry.create_time;
     entry.slug = build_slug(&entry.field, entry.at.as_ref(), &entry.create_time);
@@ -653,7 +653,7 @@ fn read_time(v: &Value, zoneless: &mut bool) -> Result<DatumTime> {
                 .get("utc")
                 .and_then(Value::as_str)
                 .context("a time object has `utc`")?;
-            let utc: DateTime<Utc> = utc
+            let utc: chrono::DateTime<chrono::Utc> = utc
                 .parse()
                 .with_context(|| format!("{utc:?} is not a time"))?;
             let zone = match o.get("timezone").and_then(Value::as_str) {

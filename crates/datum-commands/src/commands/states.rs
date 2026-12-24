@@ -12,7 +12,8 @@ use datum_core::db::Db;
 use datum_core::shape::is_status_state;
 use datum_core::time::Zone;
 use datum_core::visible::visible;
-use datum_parse::time::chrono_compat::{local_naive, utc};
+use datum_parse::time::{parse_rfc3339, TimestampExt};
+use jiff::Timestamp;
 use serde_json::{json, Value as JsonValue};
 
 use crate::args::{ShowFlag, StatesArgs};
@@ -75,7 +76,7 @@ pub fn compute_states(db: &Db, field: &str) -> Result<JsonValue> {
             "declared": declared,
             "archived": archived,
             "count": count,
-            "last_used": last.map(|t: chrono::DateTime<chrono::Utc>| t.to_rfc3339()),
+            "last_used": last.map(|t: Timestamp| t.to_rfc3339()),
             // A multi-state's color is each of its states', none of its own (da-dz32d);
             // an object's its id's, as the tail paints it (da-65mbu).
             "color": match &state {
@@ -89,13 +90,11 @@ pub fn compute_states(db: &Db, field: &str) -> Result<JsonValue> {
     let mut rows = Vec::new();
     for state in spec.iter().flat_map(|s| s.declared_states()) {
         let found = used.iter().position(|(s, ..)| name(s) == *state);
-        let use_ = found
-            .map(|i| used.remove(i))
-            .map(|(_, n, last)| (n, last.map(utc)));
+        let use_ = found.map(|i| used.remove(i)).map(|(_, n, last)| (n, last));
         rows.push(row(json!(state), true, use_));
     }
     for (state, n, last) in used {
-        rows.push(row(state, false, Some((n, last.map(utc)))));
+        rows.push(row(state, false, Some((n, last))));
     }
     Ok(json!({ "field": field, "states": rows }))
 }
@@ -112,10 +111,10 @@ pub fn format_states(listing: &JsonValue, start: bool) -> String {
             let last = match (r["count"].as_u64(), r["last_used"].as_str()) {
                 (Some(0), _) => "never".to_string(),
                 (_, None) => "timeless".to_string(),
-                (_, Some(t)) => chrono::DateTime::parse_from_rfc3339(t).map_or_else(
+                (_, Some(t)) => parse_rfc3339(t).map_or_else(
                     |_| t.to_string(),
                     |t| {
-                        let local = local_naive(&Zone::host(), t.to_utc());
+                        let local = Zone::host().local_naive(t);
                         local.strftime("%Y-%m-%d %H:%M").to_string()
                     },
                 ),

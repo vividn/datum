@@ -30,8 +30,8 @@ use datum_core::{
     ids::Hid,
     last_docs, undo_log,
 };
-use datum_parse::time::chrono_compat::utc;
 use datum_parse::time::system_timestamp;
+use jiff::Timestamp;
 
 use crate::{
     args::{OutputFlagsExt, RedoArgs, RevertArgs, UndoArgs},
@@ -98,7 +98,7 @@ struct Step {
     action: Option<i64>,
     /// What a `revert <field>` took back, on which field.
     took: Vec<(i64, String)>,
-    time: chrono::DateTime<chrono::Utc>,
+    time: Timestamp,
     skipped: Vec<Hid>,
     report: String,
     members: Vec<(undo_log::Member, Entry)>,
@@ -183,7 +183,7 @@ fn step_at_cursor(db: &Db, skip_changed: bool) -> Result<Step> {
     Ok(Step {
         action: Some(action.id),
         took: Vec::new(),
-        time: utc(action.time),
+        time: action.time,
         skipped: [action.skipped, skipped].concat(),
         report,
         members,
@@ -237,7 +237,7 @@ fn last_on_fields(db: &Db, fields: &[String]) -> Result<Step> {
     Ok(Step {
         action: None,
         took,
-        time: utc(time.unwrap_or_else(system_timestamp)),
+        time: time.unwrap_or_else(system_timestamp),
         skipped: Vec::new(),
         report: String::new(),
         members: all,
@@ -338,7 +338,7 @@ fn redo_stack(
             undo_log::set_redone(tx, id)?;
             Ok((time, all_skipped, steps))
         })?;
-    warn_if_stale("redoing a change from", utc(time));
+    warn_if_stale("redoing a change from", time);
     if all_skipped {
         eprintln!(
             "redo: the undo left every entry of that command as another copy left it, \
@@ -536,7 +536,7 @@ fn pointer_after_step(db: &Db, hids: Vec<Hid>) -> Vec<Hid> {
 enum Echo {
     /// UNDONE or REVERT, naming the change taken back (da-3mryj): made at the
     /// stack action's time, or for a named entry at its own last change's.
-    Undo(Option<chrono::DateTime<chrono::Utc>>),
+    Undo(Option<Timestamp>),
     /// The change put back, as the forward action it was: bringing a
     /// tombstone back is a CREATE, tombstoning is a DELETE, and anything
     /// else is an UPDATE drawn as what changed.
@@ -551,7 +551,7 @@ fn show_step(
     output: &OutputArgs,
 ) {
     if let Echo::Undo(time) = echo {
-        let time = time.unwrap_or(utc(before.modify_time));
+        let time = time.unwrap_or(before.modify_time);
         return show_undone(before, after, time, registry, output);
     }
     match (before.deleted_at.is_some(), after.deleted_at.is_some()) {
@@ -601,7 +601,7 @@ fn show_steps(
                     deleted_at: None,
                     ..spec.clone()
                 };
-                show_undone(&was, spec, utc(spec.create_time), registry, output);
+                show_undone(&was, spec, spec.create_time, registry, output);
             }
             Echo::Redo => show_delete(spec, registry, output),
         }

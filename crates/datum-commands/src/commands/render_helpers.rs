@@ -4,9 +4,9 @@
 //! update_core / log_entry can share the per-batch state-probe cache without
 //! pulling in the dispatch shell.
 
+use jiff::Timestamp;
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
 use datum_core::{
     db::{Db, ListParams, TimeMetric},
     entry::Entry,
@@ -42,6 +42,12 @@ pub(crate) fn field_positions(
     Ok(resolve_positions(&all, fields.iter().map(|f| f.to_string())).positions)
 }
 
+/// The instant `ms` after 1970, at [`Timestamp`]'s edge past its range;
+/// `None` past chrono's.
+pub(crate) fn from_millis(ms: i64) -> Option<Timestamp> {
+    chrono::DateTime::from_timestamp_millis(ms).map(timestamp)
+}
+
 /// Query window shared by the live render surfaces — dayview's day builder
 /// and both nowview field builders (da-v0uy). One constructor so the three
 /// mirrors can't drift: every surface clamps the window's right edge to the
@@ -51,12 +57,12 @@ pub(crate) fn field_positions(
 /// deliberate feature, not an accident of an unset bound. The leading
 /// `fetch_start` buffer is the caller's choice; the layout clips to the
 /// visible window.
-pub(crate) fn live_window_params(fetch_start: DateTime<Utc>, end: DateTime<Utc>) -> ListParams {
+pub(crate) fn live_window_params(fetch_start: Timestamp, end: Timestamp) -> ListParams {
     ListParams {
         fields: Vec::new(),
         metric: TimeMetric::At,
-        start_utc: Some(timestamp(fetch_start)),
-        end_utc: Some(timestamp(end)),
+        start_utc: Some(fetch_start),
+        end_utc: Some(end),
         limit: None,
         head: false,
         reverse: false,
@@ -170,8 +176,9 @@ pub(crate) fn rasterize_to_png(svg_xml: &str) -> anyhow::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Utc;
     use datum_core::test_util::{entry_builder, fresh_db};
-    use datum_parse::time::utc_now;
+    use datum_parse::time::now_timestamp;
 
     /// The wiring proof for da-8sx8: what a listing prints as `_N` is
     /// what `_N` resolves to. The renderer only ever sees the ordinal
@@ -260,7 +267,7 @@ mod tests {
                 .insert(&db),
         );
         assert_eq!(
-            crate::render::quick_ordinal_map(&entries, utc_now()),
+            crate::render::quick_ordinal_map(&entries, now_timestamp()),
             datum_core::ids::quick_ordinals(&db).unwrap()
         );
     }

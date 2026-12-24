@@ -25,14 +25,13 @@
 //! `Db::execute_read_only`, which flips `PRAGMA query_only = 1`.
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
 use datum_core::db::{Db, InstalledKitCommand, ViewResult};
 use datum_core::kit_color_rule::{self, ColorRule, RowLookup};
 use datum_core::visible::visible;
 use datum_parse::input::{handle_data_args, DataArgs, Show};
 use datum_parse::spec_keys::parse_key_decl;
-use datum_parse::time::chrono_compat::timestamp;
-use datum_parse::time::{format_human_duration, DatumTime, DurationPrecision};
+use datum_parse::time::{format_human_duration, parse_rfc3339, DatumTime, DurationPrecision};
+use jiff::Timestamp;
 use serde_json::{Map, Value as JsonValue};
 use std::collections::HashMap;
 use std::io::Write;
@@ -341,7 +340,7 @@ fn render(
             }
         });
     }
-    let now = DatumTime::now().utc();
+    let now = DatumTime::now().timestamp();
     let painted: Vec<Option<Paint>> = view
         .rows
         .iter()
@@ -481,7 +480,7 @@ fn header_labels(
 fn format_cells(
     view: &ViewResult,
     formats: &std::collections::BTreeMap<String, String>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<Vec<String>> {
     let today = dates::today();
     view.rows
@@ -528,17 +527,14 @@ fn iso_smart_date(v: &JsonValue, today: jiff::civil::Date) -> String {
 }
 
 /// A date with no time is its short date (`Nov 6`, da-9rda8).
-fn format_smart_date(v: &JsonValue, now: DateTime<Utc>, today: jiff::civil::Date) -> String {
+fn format_smart_date(v: &JsonValue, now: Timestamp, today: jiff::civil::Date) -> String {
     let Some(s) = v.as_str() else {
         return json_to_plain(v);
     };
-    let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) else {
+    let Ok(dt) = parse_rfc3339(s) else {
         return dates::date_cell(s.to_string(), today);
     };
-    let secs = dt
-        .with_timezone(&Utc)
-        .signed_duration_since(now)
-        .num_seconds();
+    let secs = (dt - now).as_secs();
     let abs = secs.abs();
     if abs < 60 {
         return "just now".to_string();
@@ -644,14 +640,14 @@ fn row_paint(
     rules: &[ColorRule],
     columns: &[String],
     raw: &[JsonValue],
-    now: chrono::DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<Paint> {
     let mut map: HashMap<&str, &JsonValue> = HashMap::new();
     for (i, c) in columns.iter().enumerate() {
         map.insert(c.as_str(), &raw[i]);
     }
     let lookup: &dyn RowLookup = &map;
-    let rule = kit_color_rule::pick_rule(rules, lookup, timestamp(now))?;
+    let rule = kit_color_rule::pick_rule(rules, lookup, now)?;
     let bg = rule.background.as_deref().map(background_for);
     let fg = rule
         .color

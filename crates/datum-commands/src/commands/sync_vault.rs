@@ -17,7 +17,7 @@ use std::io::Read;
 
 use anyhow::{anyhow, ensure, Result};
 use datum_core::db::Db;
-use datum_parse::time::system_now;
+use datum_parse::time::{system_timestamp, TimestampExt};
 use datum_sync::vault::channel;
 use serde_json::{json, Value};
 
@@ -105,7 +105,7 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
                 approve_pin(db, &mut grant, admin_key.as_deref())?;
             }
             let names = channel::names_key(db, &mut grant)?;
-            grant["connected"] = system_now().to_rfc3339().into();
+            grant["connected"] = system_timestamp().to_rfc3339().into();
             db.vault_store_keep(&grant)?;
             channel::note_names(db, names)?;
             let mut out = shown(db, Some(&grant))?;
@@ -494,7 +494,7 @@ pub(super) fn beside<T>(path: Option<std::path::PathBuf>, run: impl FnOnce() -> 
 
 #[cfg(feature = "net")]
 fn stamp() -> String {
-    system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    system_timestamp().to_rfc3339_secs()
 }
 
 /// The store kept, never its secret, with what its last pass waits on, and

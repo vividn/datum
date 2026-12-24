@@ -18,8 +18,9 @@ use datum_core::{
 };
 use datum_parse::input::{split_key_value, TimeArgs};
 use datum_parse::spec_keys::{parse_key_decl, KeyKind, SpecKeyWords};
-use datum_parse::time::chrono_compat::{timestamp, utc};
+use datum_parse::time::chrono_compat::utc;
 use datum_parse::time::{now_timestamp, utc_now};
+use jiff::Timestamp;
 use serde_json::{json, Value as JsonValue};
 use std::collections::BTreeMap;
 
@@ -167,18 +168,18 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // da-mvt5i: an entry is in the zone the `timezone` field holds at its
     // instant; at about now a device in another asks to move the field, unless
     // this line is the field's own, however it spells it (da-ckito).
-    if let Some(zone) = declared_zone(db, &args, action, now.utc())? {
+    if let Some(zone) = declared_zone(db, &args, action, now.timestamp())? {
         let moved = if own_line {
             None
         } else {
-            following(db, &args, action, &zone, now.utc())?
+            following(db, &args, action, &zone, now.timestamp())?
         };
         args.time.timezone = Some(moved.unwrap_or(zone));
     }
     // da-h8dvi: a past instant with no `-z` the field does not place is placed
     // as if `-z` named the zone the entries around it agree on, recorded and
     // said below.
-    let inferred_zone = neighbours_zone(db, &args, action, now.utc());
+    let inferred_zone = neighbours_zone(db, &args, action, now.timestamp());
     if inferred_zone.is_some() {
         args.time.timezone = inferred_zone.clone();
     }
@@ -195,7 +196,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                     later,
                     ..args.time.clone()
                 },
-                now.utc(),
+                now.timestamp(),
             )
             .ok()
         };
@@ -204,7 +205,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         // line, naming another hour, is asked its own.
         let readings = read(false)
             .zip(read(true))
-            .map(|(first, second)| (first.utc(), second.utc()))
+            .map(|(first, second)| (first.timestamp(), second.timestamp()))
             .filter(|_| args.in_array && crate::args::in_multi_window());
         let answered = readings.and_then(crate::args::array_reading);
         match answered.map_or_else(|| which_reading(read, &option), |a| Ok(Some(a)))? {
@@ -221,7 +222,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         }
     }
     let created = (args.time.omit_timestamp)
-        .then(|| now.at_utc(crate::args::own_create_time(now.utc())))
+        .then(|| now.at_utc(utc(crate::args::own_create_time(now.timestamp()))))
         .transpose()?;
     let base = match &created {
         Some(now) if args.time.timezone.is_none() => Some(now.clone()),
@@ -231,10 +232,10 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                 full_day: false,
                 ..args.time.clone()
             },
-            now.utc(),
+            now.timestamp(),
         )
         .ok(),
-        None => build_time_from_flags(&args.time, now.utc()).ok(),
+        None => build_time_from_flags(&args.time, now.timestamp()).ok(),
     };
     // da-job98: and so is a `*_time` key's, each time the line is read.
     let mut later = BTreeMap::new();
@@ -263,7 +264,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             full_day: false,
             ..args.time.clone()
         };
-        let read_from = build_time_from_flags(&clock, now.utc()).ok();
+        let read_from = build_time_from_flags(&clock, now.timestamp()).ok();
         let Some(again) = parse(read_from)? else {
             println!("Aborted.");
             return Ok(());
@@ -521,7 +522,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     let (time_start, time_end) = if args.time.omit_timestamp {
         (None, None)
     } else {
-        let base_time = build_time_from_flags(&args.time, now.utc())?;
+        let base_time = build_time_from_flags(&args.time, now.timestamp())?;
 
         // da-mjwq: the two lifted forms that are not a plain `-t` twin.
         // `base_time` is the lifted anchor (`end_time=`, else `start_time=`):
@@ -551,7 +552,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                         later,
                         ..at_start.clone()
                     };
-                    build_time_from_flags(&at, now.utc()).ok()
+                    build_time_from_flags(&at, now.timestamp()).ok()
                 };
                 match which_reading(read, "start_time=")? {
                     Some(later) => at_start.later = later,
@@ -560,7 +561,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                         return Ok(());
                     }
                 }
-                let start = build_time_from_flags(&at_start, now.utc())?;
+                let start = build_time_from_flags(&at_start, now.timestamp())?;
                 if base_time.utc() < start.utc() {
                     anyhow::bail!("end_time={e} is before start_time={s}");
                 }
@@ -725,7 +726,10 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         }
     }
     if let (Some(note), false) = (
-        entry.at.as_ref().and_then(|at| last_night(at, now.utc())),
+        entry
+            .at
+            .as_ref()
+            .and_then(|at| last_night(at, now.timestamp())),
         args.output()?.silent(),
     ) {
         eprintln!("{note}");
@@ -822,7 +826,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         entry.modify_time = jiff::Timestamp::UNIX_EPOCH;
         entry.client_id.clear();
     } else if entry.at.is_none() {
-        entry.create_time = timestamp(crate::args::own_create_time(utc(entry.create_time)));
+        entry.create_time = crate::args::own_create_time(entry.create_time);
         entry.modify_time = entry.create_time;
     }
 
@@ -2636,7 +2640,7 @@ pub(crate) fn whole_day(t: &DatumTime) -> Result<DatumTime> {
         full_day: true,
         ..Default::default()
     };
-    build_time_anchored(&full_day, t.utc(), Some(t), false)
+    build_time_anchored(&full_day, t.timestamp(), Some(t), false)
 }
 
 /// The `-t` path proper: the timing flag group resolved against `now`.
@@ -2644,10 +2648,7 @@ pub(crate) fn whole_day(t: &DatumTime) -> Result<DatumTime> {
 /// raw value in the `-t` slot, so the keys and the flag cannot disagree —
 /// and both keys of a pair against the same `now`, so `-20` and `-5` are
 /// fifteen minutes apart exactly.
-pub(crate) fn build_time_from_flags(
-    time: &TimeArgs,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Result<DatumTime> {
+pub(crate) fn build_time_from_flags(time: &TimeArgs, now: Timestamp) -> Result<DatumTime> {
     build_time_anchored(time, now, None, false)
 }
 
@@ -2676,11 +2677,10 @@ pub(crate) fn zone_name(time: &TimeArgs) -> Result<Option<String>> {
 /// alone is not stripped to the whole day, and no uncertainty is stated.
 pub(crate) fn build_time_anchored(
     time: &TimeArgs,
-    now: chrono::DateTime<chrono::Utc>,
+    now: Timestamp,
     own: Option<&DatumTime>,
     shift: bool,
 ) -> Result<DatumTime> {
-    let now = timestamp(now);
     let tz_name = zone_name(time)?;
     let own = match (own, &tz_name) {
         (Some(_), Some(name)) => Some((Zone::named(name)?, tz_name.clone())),
@@ -2729,7 +2729,9 @@ mod tests {
                 later,
                 ..TimeArgs::default()
             };
-            build_time_from_flags(&time, at).unwrap().utc()
+            build_time_from_flags(&time, datum_parse::time::chrono_compat::timestamp(at))
+                .unwrap()
+                .utc()
         };
         let first = read(false);
         clock.advance(chrono::Duration::seconds(2));
@@ -2768,7 +2770,7 @@ mod tests {
         let mut args = LogArgs::with_field("sleep");
         args.duration.duration = Some("8h".to_string());
         // Just verify the dur parsing logic: an 8h duration → end = start + 8h
-        let base = build_time_from_flags(&args.time, DatumTime::now().utc()).unwrap();
+        let base = build_time_from_flags(&args.time, DatumTime::now().timestamp()).unwrap();
         let dur = parse_duration("8h").unwrap();
         let end_utc = base.plus(dur);
         let diff_secs = (end_utc - base.utc()).num_seconds();

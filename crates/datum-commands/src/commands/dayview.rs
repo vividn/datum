@@ -13,11 +13,12 @@
 //! whatever zone the reader is in now. [`day_spans`] cuts each day where
 //! that clock jumped, and the layout draws the jump.
 
+use super::render_helpers::from_millis;
 use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use chrono::{Duration, FixedOffset, TimeZone, Utc};
+use chrono::FixedOffset;
 use datum_core::action::Action;
 use datum_core::db::{Db, KeptDay};
 use datum_core::dur::Dur;
@@ -34,8 +35,7 @@ use datum_layout::dayview_svg::{
 };
 use datum_parse::cli::DayviewOrientation;
 use datum_parse::time::chrono_compat::{civil, read_as_utc, timestamp, utc};
-use datum_parse::time::TimestampExt;
-use datum_parse::time::{add_days, parse_date, ymd, DateArg, TimeCtx};
+use datum_parse::time::{add_days, parse_date, ymd, DateArg, TimeCtx, TimestampExt};
 use jiff::civil::{Date, DateTime};
 use jiff::SignedDuration;
 
@@ -206,7 +206,7 @@ fn by_days(args: &DayviewArgs, db: &Db) -> Result<JsonValue> {
     if args.digests.is_empty() {
         return Ok(out.into());
     }
-    let now_ms = DatumTime::now().utc().timestamp_millis();
+    let now_ms = DatumTime::now().timestamp().timestamp_millis();
     // A key a past day's data layer, with no sample: what the strip asks.
     let keyed: Vec<(u32, DayviewArgs, Option<String>)> = (args.digests.iter())
         .map(|&back| {
@@ -279,7 +279,7 @@ fn kept_day(digest: &str, day: &datum_layout::dayview::RenderedDay) -> KeptDay {
             .filter(|&end| end >= day.end_ms)
             .map(|end| match end > day.end_ms {
                 true => end,
-                false => day.end_ms + FETCH_BUFFER.num_milliseconds(),
+                false => day.end_ms + FETCH_BUFFER.as_millis() as i64,
             });
         if let Some(until) = reads.max() {
             reach.insert(field.field.clone(), until);
@@ -297,7 +297,7 @@ fn kept_day(digest: &str, day: &datum_layout::dayview::RenderedDay) -> KeptDay {
 fn draw_days(db: &Db, days: Vec<(u32, DayviewArgs)>) -> Result<Vec<(u32, String, DayviewLayout)>> {
     let midnight = |day: &DayviewArgs| {
         Date::strptime("%Y-%m-%d", day.end_date.as_deref().unwrap_or_default())
-            .map(|d| read_as_utc(d.into()))
+            .map(|d| timestamp(read_as_utc(d.into())))
     };
     // What `check integrity` finds, most of a day's cost, read once for
     // days a week apart or less (`layout_of`'s window, each side): a read
@@ -314,11 +314,10 @@ fn draw_days(db: &Db, days: Vec<(u32, DayviewArgs)>) -> Result<Vec<(u32, String,
                 .expect("a day asked")
                 .1
         };
-        let since = midnight(day(run[run.len() - 1]))? - Duration::days(3);
-        let until = midnight(day(run[0]))? + Duration::days(3);
+        let since = midnight(day(run[run.len() - 1]))?.plus(-THREE_DAYS);
+        let until = midnight(day(run[0]))?.plus(THREE_DAYS);
         let findings = std::rc::Rc::new(
-            datum_core::integrity::findings_between(db.conn(), timestamp(since), timestamp(until))
-                .unwrap_or_default(),
+            datum_core::integrity::findings_between(db.conn(), since, until).unwrap_or_default(),
         );
         read.extend(run.iter().map(|&back| (back, findings.clone())));
     }
@@ -392,11 +391,10 @@ fn layout_of(
     // days after the last,
     // the same margin the other way, so a past day does not read on to now
     // (da-e853a).
-    let midnight = |d: Date| read_as_utc(d.into());
-    let since = midnight(day_dates[0]) - Duration::days(3);
-    let until = midnight(end_date) + Duration::days(3);
-    let zones =
-        db.zone_timeline_between(Zone::host(), Some(timestamp(since)), Some(timestamp(until)))?;
+    let midnight = |d: Date| timestamp(read_as_utc(d.into()));
+    let since = midnight(day_dates[0]).plus(-THREE_DAYS);
+    let until = midnight(end_date).plus(THREE_DAYS);
+    let zones = db.zone_timeline_between(Zone::host(), Some(since), Some(until))?;
     // What `check integrity` finds in the window, bucketed below by the day
     // each flagged entry happened on (da-0lful). Empty result is fine; just
     // no error marks, and none around a sample (da-jc8ic).
@@ -404,8 +402,7 @@ fn layout_of(
         (Some(_), _) => Vec::new(),
         (None, Some(read)) => read.to_vec(),
         (None, None) => {
-            datum_core::integrity::findings_between(db.conn(), timestamp(since), timestamp(until))
-                .unwrap_or_default()
+            datum_core::integrity::findings_between(db.conn(), since, until).unwrap_or_default()
         }
     };
     let (sample, sample_day) = match args.sample.as_deref() {
@@ -694,9 +691,9 @@ fn day_spans(zones: &ZoneTimeline, date: Date) -> Vec<DayviewSpan> {
     let next = midnight.saturating_add(SignedDuration::from_hours(24));
     // No offset is a day from UTC, so every instant of the date is within
     // a day of its own midnights read as UTC.
-    let to = read_as_utc(next) + Duration::days(1);
+    let to = read_as_utc(next) + chrono::Duration::days(1);
     let runs = zones.offsets(
-        timestamp(read_as_utc(midnight) - Duration::days(1)),
+        timestamp(read_as_utc(midnight) - chrono::Duration::days(1)),
         timestamp(to),
     );
     let mut spans = Vec::new();
@@ -751,7 +748,10 @@ fn format_day_label(date: Date) -> Vec<String> {
 /// whether it is drawn in place of what the field has (`--context`,
 /// da-jc8ic) or only where it has nothing.
 /// How far either side of a day [`build_day_fields`] reads its rows.
-const FETCH_BUFFER: Duration = Duration::days(2);
+const FETCH_BUFFER: SignedDuration = SignedDuration::from_hours(48);
+
+/// How far either side of its days a drawing reads the zones and findings.
+const THREE_DAYS: SignedDuration = SignedDuration::from_hours(72);
 
 /// A full-day entry's mark (`-D`, ALLDAY, da-bz9pb, vividn, 2026-11-05: «a
 /// special band between the date label and the start of the day strip that
@@ -796,14 +796,8 @@ fn build_day_fields(
 ) -> Result<Vec<DayviewFieldInput>> {
     let (sample, sample_day, sample_always) =
         sample.map_or((None, None, false), |(s, d, a)| (Some(s), d, a));
-    let day_start_utc = Utc
-        .timestamp_millis_opt(day_start_ms)
-        .single()
-        .context("day_start_ms out of range")?;
-    let day_end_utc = Utc
-        .timestamp_millis_opt(day_end_ms)
-        .single()
-        .context("day_end_ms out of range")?;
+    let day_start_utc = from_millis(day_start_ms).context("day_start_ms out of range")?;
+    let day_end_utc = from_millis(day_end_ms).context("day_end_ms out of range")?;
 
     // Pull every entry whose hybrid time intersects this day. We include
     // a leading buffer so a block that started before the day can render,
@@ -813,8 +807,8 @@ fn build_day_fields(
     // carried in below. The layout clips to the visible window.
     let buffer = FETCH_BUFFER;
     let entries = db.list_entries(&super::render_helpers::live_window_params(
-        day_start_utc - buffer,
-        day_end_utc + buffer,
+        day_start_utc.plus(-buffer),
+        day_end_utc.plus(buffer),
     ))?;
 
     // Bucket by field.
@@ -846,7 +840,7 @@ fn build_day_fields(
         specs.insert(s.field.clone(), s.clone());
     }
     let positions = super::render_helpers::field_positions(db, &specs, &field_names)?;
-    let fetch_start = day_start_utc - buffer;
+    let fetch_start = day_start_utc.plus(-buffer);
     drop(field_names);
 
     let mut out: Vec<DayviewFieldInput> = Vec::with_capacity(by_field.len());
@@ -866,13 +860,8 @@ fn build_day_fields(
         }
         entries_for_field.sort_by_key(at_ms);
         let fallback_end_ms = day_end_ms.min(now_ms);
-        let window = (fetch_start, day_end_utc + buffer);
-        let rows = FieldStateRows::load_between(
-            db.conn(),
-            &field,
-            timestamp(window.0),
-            timestamp(window.1),
-        )?;
+        let window = (fetch_start, day_end_utc.plus(buffer));
+        let rows = FieldStateRows::load_between(db.conn(), &field, window.0, window.1)?;
         let regions = switch_regions(&rows, window, fallback_end_ms);
         let (mut blocks, mut points) = render_field_visuals(
             &entries_for_field,
@@ -1074,7 +1063,8 @@ fn sample_entries(spec: &FieldSpec, start_ms: i64, end_ms: i64) -> Vec<Entry> {
 /// another length (DST) the same share, so a sample stays inside its day.
 fn sample_at(start_ms: i64, end_ms: i64, minutes: i64) -> DatumTime {
     DatumTime::from_stored(
-        (Utc.timestamp_millis_opt(start_ms + (end_ms - start_ms) * minutes / 1440)).unwrap(),
+        chrono::DateTime::from_timestamp_millis(start_ms + (end_ms - start_ms) * minutes / 1440)
+            .unwrap(),
         0,
         None,
     )
@@ -1209,6 +1199,7 @@ mod tests {
     use super::*;
     use crate::commands::field_visuals::rgb_to_hex;
     use crate::render::colors::md5_rgb;
+    use chrono::Utc;
     use datum_core::action::Action;
     use datum_parse::cli::DayviewOrientation;
     use serde_json::Value as JsonValue;

@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, ensure, Context, Result};
-use datum_parse::time::system_now;
+use datum_parse::time::{system_timestamp, TimestampExt};
 use sha2::{Digest, Sha256};
 
 use super::backup_restore::derive_source_db;
@@ -188,7 +188,7 @@ fn run(act: BackupDaemonAct, cli_db: Option<&str>) -> Result<()> {
                             (true, None) => println!("  {name}: no backup yet"),
                             (true, Some(at)) => println!(
                                 "  {name}: newest backup {} ago",
-                                ago((system_now() - at).num_seconds())
+                                ago((system_timestamp() - at).as_secs())
                             ),
                         }
                     }
@@ -698,7 +698,7 @@ pub fn findings(db: &Path) -> Vec<(&'static str, String)> {
                 let name = name.as_deref().unwrap_or_default();
                 let at = newest(to, name);
                 // Runs stand at most a period apart: older, the last missed it.
-                if at.is_none_or(|(at, every)| (system_now() - at).num_seconds() > every) {
+                if at.is_none_or(|(at, every)| (system_timestamp() - at).as_secs() > every) {
                     let had = at.map_or("none there yet".into(), |(at, _)| {
                         format!("its newest is {}", at.to_rfc3339())
                     });

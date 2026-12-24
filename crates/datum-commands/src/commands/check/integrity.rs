@@ -9,9 +9,8 @@ use datum_core::db::Db;
 use datum_core::entry::Entry;
 use datum_core::integrity::Pending;
 use datum_core::time::DatumTime;
-use datum_parse::time::chrono_compat::{duration, timestamp, utc};
-use datum_parse::time::TimestampExt;
-use jiff::Timestamp;
+use datum_parse::time::{parse_utc, rfc3339::serde_utc, TimestampExt};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::Value as JsonValue;
 
 use super::kept::Plan;
@@ -61,10 +60,11 @@ pub(super) fn integrity_pending(
 ) -> Result<(Pending, Vec<String>)> {
     use datum_core::integrity::{pending, repeats_from, Repeat, BLOCK_REACH};
     use std::collections::BTreeMap;
-    type Kept = (
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Kept(
         String,
-        Option<chrono::DateTime<chrono::Utc>>,
-        Option<chrono::DateTime<chrono::Utc>>,
+        #[serde(with = "serde_utc::option")] Option<Timestamp>,
+        #[serde(with = "serde_utc::option")] Option<Timestamp>,
     );
     let (mut found, kept) = match plan.since(db, "integrity") {
         None => match walked {
@@ -82,26 +82,25 @@ pub(super) fn integrity_pending(
             // the dayview's reach for a block. `None`, a change at no
             // instant (a spec, a timeless row), is the whole field.
             let hids: Vec<String> = changed.iter().map(|c| c.0.clone()).collect();
-            let durs: BTreeMap<String, chrono::Duration> = (db.entries_of(&hids)?.into_iter())
-                .map(|e| (e.hid.to_string(), duration(e.elapsed())))
+            let durs: BTreeMap<String, SignedDuration> = (db.entries_of(&hids)?.into_iter())
+                .map(|e| (e.hid.to_string(), e.elapsed()))
                 .collect();
-            let mut edges: BTreeMap<String, Option<chrono::DateTime<chrono::Utc>>> =
-                BTreeMap::new();
+            let mut edges: BTreeMap<String, Option<Timestamp>> = BTreeMap::new();
             for (hid, field, at) in changed {
-                let edge = at.parse::<chrono::DateTime<chrono::Utc>>().ok().map(|at| {
+                let edge = parse_utc(&at).ok().map(|at| {
                     let dur = durs.get(&hid).copied().unwrap_or_default();
-                    at - dur.max(duration(BLOCK_REACH))
+                    at.plus(-dur.max(BLOCK_REACH))
                 });
                 let was = edges.entry(field).or_insert(edge);
                 *was = was.zip(edge).map(|(a, b)| a.min(b));
             }
             let mut found = pending(db.conn(), Some(&[]))?;
             // Where each changed field was read from, `None` all of it.
-            let mut read: BTreeMap<String, Option<chrono::DateTime<chrono::Utc>>> = BTreeMap::new();
+            let mut read: BTreeMap<String, Option<Timestamp>> = BTreeMap::new();
             for (field, edge) in edges {
                 let (from, repeats) = match edge {
                     Some(edge) => {
-                        let (from, repeats) = repeats_from(db.conn(), &field, timestamp(edge))?;
+                        let (from, repeats) = repeats_from(db.conn(), &field, edge)?;
                         (Some(from), repeats)
                     }
                     None => (
@@ -113,7 +112,7 @@ pub(super) fn integrity_pending(
                     ),
                 };
                 found.repeats.extend(repeats);
-                read.insert(field, from.map(utc));
+                read.insert(field, from);
             }
             let kept: Vec<Kept> = kept
                 .iter()
@@ -125,14 +124,13 @@ pub(super) fn integrity_pending(
                     .map(|e| (e.hid.to_string(), e))
                     .collect();
             let unchanged = (kept.into_iter())
-                .filter_map(|(hid, from, to)| {
+                .filter_map(|Kept(hid, from, to)| {
                     let entry = rows.get(&hid)?.clone();
-                    let before = |from: &Option<chrono::DateTime<chrono::Utc>>| {
+                    let before = |from: &Option<Timestamp>| {
                         let edge = entry.leading_edge_utc();
-                        from.zip(edge)
-                            .is_some_and(|(from, edge)| edge < timestamp(from))
+                        from.zip(edge).is_some_and(|(from, edge)| edge < from)
                     };
-                    let span = from.map(|from| (timestamp(from), to.map(timestamp)));
+                    let span = from.map(|from| (from, to));
                     // Kept: a repeat of a field no change reached, or one
                     // before where its changed field was read from.
                     (read.get(&entry.field).is_none_or(before)).then_some(Repeat { entry, span })
@@ -148,10 +146,8 @@ pub(super) fn integrity_pending(
     });
     let kept = (found.repeats.iter())
         .filter_map(|r| {
-            let (from, to) = r
-                .span
-                .map_or((None, None), |(from, to)| (Some(utc(from)), to.map(utc)));
-            serde_json::to_string(&(r.entry.hid.to_string(), from, to)).ok()
+            let (from, to) = r.span.map_or((None, None), |(from, to)| (Some(from), to));
+            serde_json::to_string(&Kept(r.entry.hid.to_string(), from, to)).ok()
         })
         .collect();
     Ok((found, kept))

@@ -36,8 +36,8 @@ use datum_core::entry::Verb;
 use datum_core::visible::visible;
 use datum_core::{entry::Entry, field_spec::SpecRegistry, time::DatumTime};
 use datum_parse::time::chrono_compat::utc;
-use datum_parse::time::utc_now;
-use datum_parse::time::{format_human_duration, DurationPrecision};
+use datum_parse::time::{format_human_duration, now_timestamp, DurationPrecision};
+use jiff::Timestamp;
 use serde_json::Value as JsonValue;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -375,13 +375,13 @@ pub(crate) fn extract_with_context_at(
         .as_ref()
         .map(|t| self::action::format_timestamp_ref(t, now, at_uncertainty, reference_offset));
     let create = Some(self::action::format_timestamp_ref(
-        &self::action::synthesize_local_datumtime(utc(entry.create_time)),
+        &self::action::synthesize_local_datumtime(entry.create_time),
         now,
         None,
         reference_offset,
     ));
     let modify = Some(self::action::format_timestamp_ref(
-        &self::action::synthesize_local_datumtime(utc(entry.modify_time)),
+        &self::action::synthesize_local_datumtime(entry.modify_time),
         now,
         None,
         reference_offset,
@@ -390,7 +390,7 @@ pub(crate) fn extract_with_context_at(
         Some(format_grey_prefix(
             "c",
             self::action::format_timestamp_ref(
-                &self::action::synthesize_local_datumtime(utc(entry.create_time)),
+                &self::action::synthesize_local_datumtime(entry.create_time),
                 now,
                 None,
                 reference_offset,
@@ -585,7 +585,7 @@ fn echo_rows(lines: &ActionLines, entry: &Entry, show: Show, format: Option<&str
 pub struct Undid {
     /// `UPDATE`, `CREATE` or `DELETE`.
     pub action: &'static str,
-    pub time: chrono::DateTime<chrono::Utc>,
+    pub time: Timestamp,
     /// What the header says after the slug: `(the UPDATE of 09:01:00+1)`,
     /// and `, gone` for a create taken back, `, back` for a delete.
     pub note: String,
@@ -797,7 +797,7 @@ pub fn update_lines_at(
 pub fn show_undone(
     before: &Entry,
     after: &Entry,
-    time: chrono::DateTime<chrono::Utc>,
+    time: Timestamp,
     registry: Option<&SpecRegistry>,
     args: &OutputArgs,
 ) {
@@ -810,7 +810,7 @@ pub fn show_undone(
 pub fn undone_lines_at(
     before: &Entry,
     after: &Entry,
-    time: chrono::DateTime<chrono::Utc>,
+    time: Timestamp,
     registry: Option<&SpecRegistry>,
     now: &DatumTime,
 ) -> ActionLines {
@@ -1109,7 +1109,7 @@ fn build_rows(
     let reference_offset: Option<i32> = if args.suppress_header || dates::iso_times() {
         None
     } else {
-        let mut votes: HashMap<i32, (usize, chrono::DateTime<chrono::Utc>, usize)> = HashMap::new();
+        let mut votes: HashMap<i32, (usize, Timestamp, usize)> = HashMap::new();
         for (i, e) in entries.iter().enumerate() {
             // P1D rows render a bare date (no clock, no offset) and
             // entries without the metric's stamp render nothing — neither
@@ -1117,10 +1117,10 @@ fn build_rows(
             let at_vote =
                 e.at.as_ref()
                     .filter(|_| e.at_uncertainty() != Some("P1D"))
-                    .map(|t| (t.offset_minutes(), t.utc()));
-            let host_vote = |utc: chrono::DateTime<chrono::Utc>| {
-                let t = self::action::synthesize_local_datumtime(utc);
-                (t.offset_minutes(), t.utc())
+                    .map(|t| (t.offset_minutes(), t.timestamp()));
+            let host_vote = |at: Timestamp| {
+                let t = self::action::synthesize_local_datumtime(at);
+                (t.offset_minutes(), at)
             };
             let vote = match args.metric {
                 TimeMetricCol::At => at_vote,
@@ -1128,11 +1128,11 @@ fn build_rows(
                     if e.at.is_some() {
                         at_vote
                     } else {
-                        Some(host_vote(utc(e.create_time)))
+                        Some(host_vote(e.create_time))
                     }
                 }
-                TimeMetricCol::Create => Some(host_vote(utc(e.create_time))),
-                TimeMetricCol::Modify => Some(host_vote(utc(e.modify_time))),
+                TimeMetricCol::Create => Some(host_vote(e.create_time)),
+                TimeMetricCol::Modify => Some(host_vote(e.modify_time)),
                 TimeMetricCol::None => None,
             };
             if let Some((off, ts)) = vote {
@@ -1172,13 +1172,9 @@ fn build_rows(
         let shown = match args.metric {
             TimeMetricCol::At => e.at.clone(),
             TimeMetricCol::Hybrid => (e.at.clone())
-                .or_else(|| Some(self::action::synthesize_local_datumtime(utc(e.create_time)))),
-            TimeMetricCol::Create => {
-                Some(self::action::synthesize_local_datumtime(utc(e.create_time)))
-            }
-            TimeMetricCol::Modify => {
-                Some(self::action::synthesize_local_datumtime(utc(e.modify_time)))
-            }
+                .or_else(|| Some(self::action::synthesize_local_datumtime(e.create_time))),
+            TimeMetricCol::Create => Some(self::action::synthesize_local_datumtime(e.create_time)),
+            TimeMetricCol::Modify => Some(self::action::synthesize_local_datumtime(e.modify_time)),
             TimeMetricCol::None => None,
         };
         let day_only = e.at.is_some()
@@ -1999,7 +1995,7 @@ pub fn render_snapshot(
     cols: Option<usize>,
 ) -> String {
     use std::fmt::Write;
-    let now = utc_now();
+    let now = now_timestamp();
     let now_dt = DatumTime::now();
 
     let mut active: Vec<NowRow> = Vec::new();
@@ -2053,10 +2049,10 @@ pub fn render_snapshot(
                 // treatment — same time-column rules legacy
                 // render_now_view applied to its `stopped` bucket.
                 Some(e) => {
-                    let local_t = in_now_zone(utc(t), &now_dt);
+                    let local_t = in_now_zone(t, &now_dt);
                     format_now_time(&local_t, &now_dt, now, false, &e.verb, e.at_uncertainty())
                 }
-                None => format_now_time_utc(utc(t), &now_dt, now),
+                None => format_now_time_utc(t, &now_dt, now),
             },
         };
         tracked_false.push(NowRow {
@@ -2183,30 +2179,24 @@ pub fn render_snapshot(
 /// the same rules as [`format_now_time`]. Used by the
 /// `tracked_false` / `ignored` snapshot variants where we only have
 /// the bare timestamp, not the originating `Entry`.
-fn format_now_time_utc(
-    utc: chrono::DateTime<chrono::Utc>,
-    now_dt: &DatumTime,
-    now_utc: chrono::DateTime<chrono::Utc>,
-) -> String {
-    let t = in_now_zone(utc, now_dt);
+fn format_now_time_utc(at: Timestamp, now_dt: &DatumTime, now_utc: Timestamp) -> String {
+    let t = in_now_zone(at, now_dt);
     if let Some(prefix) = self::action::format_relative_day_prefix(&t, now_dt) {
         let local = t.local_time();
         return format!("{prefix} {}", local.format("%H:%M"));
     }
-    format_ago((now_utc - utc).num_seconds())
+    format_ago((now_utc - at).as_secs())
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/// `utc` in now's zone at its own offset, not now's: across a DST change
+/// `at` in now's zone at its own offset, not now's: across a DST change
 /// now's put a `-D` row logged that day on the day before (da-wd6r5).
-fn in_now_zone(utc: chrono::DateTime<chrono::Utc>, now_dt: &DatumTime) -> DatumTime {
+fn in_now_zone(at: Timestamp, now_dt: &DatumTime) -> DatumTime {
     let offset_minutes = datum_core::time::Zone::of(now_dt).map_or(now_dt.offset_minutes(), |z| {
-        z.offset_at(datum_core::time::chrono_compat::timestamp(utc))
-            .local_minus_utc()
-            / 60
+        z.offset_at(at).local_minus_utc() / 60
     });
-    DatumTime::from_stored(utc, offset_minutes, now_dt.timezone())
+    DatumTime::from_stored(utc(at), offset_minutes, now_dt.timezone())
 }
 
 fn format_ago(secs: i64) -> String {
@@ -2242,7 +2232,7 @@ fn format_span(secs: i64) -> String {
 fn format_now_time(
     t: &DatumTime,
     now_dt: &DatumTime,
-    now_utc: chrono::DateTime<chrono::Utc>,
+    now_utc: Timestamp,
     is_active: bool,
     verb: &Verb,
     uncertainty: Option<&str>,
@@ -2263,7 +2253,7 @@ fn format_now_time(
     if !is_active && *verb == Verb::Point {
         t.local_time().format("@%H:%M").to_string()
     } else {
-        format_ago((now_utc - t.utc()).num_seconds())
+        format_ago((now_utc - t.timestamp()).as_secs())
     }
 }
 
