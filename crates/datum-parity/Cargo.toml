@@ -24,6 +24,7 @@ toml = { workspace = true }
 [dev-dependencies]
 tempfile = "3"
 chrono = { workspace = true }
+jiff = { workspace = true }
 regex-lite = { workspace = true }
 # Reads both runtimes' dayview SVG as a drawing, not as bytes (da-ma5pr).
 roxmltree = "0.21"

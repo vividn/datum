@@ -339,12 +339,11 @@ fn rows(text: &str, cols: usize, edited: bool) -> usize {
 /// was made, in this host's.
 fn stamp(entry: &datum_core::entry::Entry) -> String {
     match &entry.at {
-        Some(at) => at.local_time().format("%H:%M:%S").to_string(),
+        Some(at) => at.civil().strftime("%H:%M:%S").to_string(),
         None => {
-            let here = datum_parse::DatumTime::now().local_time();
-            let made = datum_core::time::chrono_compat::utc(entry.create_time)
-                .with_timezone(here.offset());
-            made.format("%H:%M:%S").to_string()
+            let here = *datum_parse::DatumTime::now().local_time().offset();
+            let made = datum_parse::time::Zone::Fixed(here).local_naive(entry.create_time);
+            made.strftime("%H:%M:%S").to_string()
         }
     }
 }

@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use datum_core::db::account::hmac_sha256;
-use datum_parse::time::system_now;
+use datum_parse::time::system_timestamp;
 use sha2::{Digest, Sha256};
 
 pub use super::s3_grant::Grant;
@@ -135,7 +135,7 @@ impl S3Store {
         extra: &[(&str, &str)],
         body: Option<&[u8]>,
     ) -> Result<(u16, Vec<u8>), VaultError> {
-        let now = system_now().format("%Y%m%dT%H%M%SZ").to_string();
+        let now = system_timestamp().strftime("%Y%m%dT%H%M%SZ").to_string();
         let payload = hex(&Sha256::digest(body.unwrap_or_default()));
         let mut headers = vec![
             ("host".to_owned(), self.grant.host().to_owned()),

@@ -1,14 +1,14 @@
 //! da-1mof — A6: Apply --last-state and --moment to start/end/switch.
 
 use crate::common;
-use datum_parse::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::action::Action;
 use datum_core::db::Db;
 use datum_core::entry::Verb;
 use datum_core::test_util::{fresh_db, spec_builder};
-use datum_parse::time::{now_timestamp, utc_now};
+use datum_parse::time::now_timestamp;
+use jiff::SignedDuration;
 
 #[test]
 fn stop_last_state_closes_most_recent_open_block() {
@@ -36,10 +36,7 @@ fn stop_last_state_closes_most_recent_open_block() {
 
     // After the stop, the active state is false (block closed).
     let active = db
-        .get_active_state(
-            "working",
-            timestamp(utc_now() + chrono::Duration::seconds(1)),
-        )
+        .get_active_state("working", now_timestamp() + SignedDuration::from_secs(1))
         .unwrap();
     assert_eq!(active, serde_json::json!(false));
 }
@@ -303,7 +300,7 @@ fn a_zero_duration_is_stored_as_a_moment() {
         let entries = datum_core::test_util::logged_entries(&db, line[1]);
         let e = entries
             .iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.timestamp()))
             .unwrap();
         assert_eq!(
             e.dur
@@ -322,7 +319,7 @@ fn a_zero_duration_is_stored_as_a_moment() {
     let last = |db: &Db| {
         datum_core::test_util::logged_entries(db, "tea")
             .into_iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.timestamp()))
             .unwrap()
     };
     let hid = last(&db).hid.to_string();

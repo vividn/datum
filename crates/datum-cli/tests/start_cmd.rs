@@ -14,12 +14,12 @@
 //! Each Rust test maps 1-to-1 to a TS case; headers identify the source it.
 
 use crate::common;
-use datum_core::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::entry::Verb;
 use datum_core::test_util::fresh_db;
 use datum_core::{assert_count, assert_entry_matches};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
 /// TS #1: "creates an occur document with state: true"
@@ -40,7 +40,7 @@ fn start_creates_open_block_with_no_time_end() {
     assert!(entry.dur.is_none(), "moment-shape must not set dur");
 
     let state = db
-        .get_active_state("dance", timestamp(entry.at.as_ref().unwrap().utc()))
+        .get_active_state("dance", entry.at.as_ref().unwrap().timestamp())
         .unwrap();
     assert_eq!(state, json!(true), "start compiles to state=true at at");
 }
@@ -76,20 +76,19 @@ fn start_after_switch_preserves_prior_state() {
         .find(|e| matches!(e.verb, Verb::Switch) && e.state.as_ref() == Some(&json!("preparing")))
         .expect("switch entry present");
 
-    let start_ts = start_entry.at.as_ref().unwrap().utc();
-    let switch_ts = switch_entry.at.as_ref().unwrap().utc();
+    let start_ts = start_entry.at.as_ref().unwrap().timestamp();
+    let switch_ts = switch_entry.at.as_ref().unwrap().timestamp();
 
     // A hair before the start, the switch state still governs.
-    let just_before_start = start_ts - chrono::Duration::seconds(1);
+    let just_before_start = start_ts - SignedDuration::from_secs(1);
     assert!(just_before_start > switch_ts);
     assert_eq!(
-        db.get_active_state("machine", timestamp(just_before_start))
-            .unwrap(),
+        db.get_active_state("machine", just_before_start).unwrap(),
         json!("preparing"),
     );
     // At the start time, the Start verb takes over as `true`.
     assert_eq!(
-        db.get_active_state("machine", timestamp(start_ts)).unwrap(),
+        db.get_active_state("machine", start_ts).unwrap(),
         json!(true),
     );
 }
@@ -116,9 +115,9 @@ fn trailing_duration_sets_time_end_for_closed_block() {
     // Start with a closed duration → shape=block, generated verb='block'.
     assert_entry_matches!(entry, field: "dance", verb: "block");
     assert_eq!(entry.duration_seconds(), Some(5 * 60));
-    let te = entry.at.as_ref().unwrap().utc();
-    let ts = entry.computed_start_time().unwrap().utc();
-    assert_eq!((te - ts).num_seconds(), 5 * 60);
+    let te = entry.at.as_ref().unwrap().timestamp();
+    let ts = entry.computed_start_time().unwrap().timestamp();
+    assert_eq!((te - ts).as_secs(), 5 * 60);
 }
 
 /// TS #4: "creates a hole of time where state was false when duration is
@@ -446,29 +445,22 @@ fn a_full_days_duration_spans_calendar_days() {
         ("clock", "2026-10-24T23:00:00Z", 24),
     ] {
         let e = datum_core::test_util::logged_entries(&db, field)[0].clone();
-        let from = from.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
+        let from = from.parse::<Timestamp>().unwrap();
         assert_eq!(
             e.dur.as_ref().unwrap().to_storage_string(),
             "P1D",
             "{field}"
         );
-        assert_eq!(e.computed_start_utc(), Some(timestamp(from)), "{field}");
+        assert_eq!(e.computed_start_utc(), Some(from), "{field}");
         assert_eq!(
             e.elapsed(),
             jiff::SignedDuration::from_hours(hours),
             "{field}"
         );
         // The state read from the columns begins there too.
-        let second = chrono::Duration::seconds(1);
-        assert_eq!(
-            db.state_at(field, timestamp(from - second)).unwrap(),
-            None,
-            "{field}"
-        );
-        assert!(
-            db.state_at(field, timestamp(from)).unwrap().is_some(),
-            "{field}"
-        );
+        let second = SignedDuration::from_secs(1);
+        assert_eq!(db.state_at(field, from - second).unwrap(), None, "{field}");
+        assert!(db.state_at(field, from).unwrap().is_some(), "{field}");
     }
 }
 

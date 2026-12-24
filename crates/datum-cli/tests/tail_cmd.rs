@@ -6,15 +6,14 @@
 //! `--watch`) are re-homed as explicit `#[ignore]`d skeletons documenting the
 //! deferred scope, so the 19-case ledger stays intact.
 
-use chrono::{DateTime, Duration, Utc};
 use datum_cli::args::TailArgs;
 use datum_commands::commands::tail::{split_columns, tail_entries, tail_params};
 use datum_core::db::{Db, ListParams, TimeMetric};
 use datum_core::entry::{Entry, Verb};
 use datum_core::test_util::fresh_db;
 use datum_core::time::DatumTime;
-use datum_parse::time::chrono_compat::timestamp;
-use datum_parse::time::{now_timestamp, utc_now};
+use datum_parse::time::{chrono_compat::utc, now_timestamp, TimestampExt};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -23,12 +22,16 @@ use serde_json::json;
 /// clock. Chosen far from DST boundaries.
 const ANCHOR_ISO: &str = "2024-03-16T00:00:00Z";
 
-fn anchor() -> DateTime<Utc> {
+fn anchor() -> Timestamp {
     ANCHOR_ISO.parse().unwrap()
 }
 
 fn t_at(mins: i64) -> DatumTime {
-    DatumTime::from_stored(anchor() + Duration::minutes(mins), 0, Some("UTC"))
+    DatumTime::from_stored(
+        utc(anchor() + SignedDuration::from_mins(mins)),
+        0,
+        Some("UTC"),
+    )
 }
 
 fn insert(db: &Db, field: &str, verb: Verb, mins: i64) -> Entry {
@@ -173,7 +176,7 @@ fn tail_since_bounds_the_listing_from_below() {
         .map(|m| insert(&db, "walk", Verb::Point, m))
         .collect();
     let hids = |rows: &[Entry]| -> Vec<String> { rows.iter().map(|e| e.hid.0.clone()).collect() };
-    let iso = |m: i64| (anchor() + Duration::minutes(m)).to_rfc3339();
+    let iso = |m: i64| (anchor() + SignedDuration::from_mins(m)).to_rfc3339();
     let mut range = tail_args();
     range.since = Some(iso(2));
     range.time.time = Some(iso(4));
@@ -190,7 +193,7 @@ fn tail_since_bounds_the_listing_from_below() {
 #[test]
 fn the_listing_orders_a_timeless_row_at_its_create_time() {
     let db = fresh_db();
-    let at = |h: i64, m: i64| anchor() + Duration::minutes(h * 60 + m);
+    let at = |h: i64, m: i64| anchor() + SignedDuration::from_mins(h * 60 + m);
     let mut walk = Entry::new(
         "walk",
         Verb::Point,
@@ -200,9 +203,9 @@ fn the_listing_orders_a_timeless_row_at_its_create_time() {
         None,
         "d1",
     );
-    (walk.create_time, walk.modify_time) = (timestamp(at(18, 0)), timestamp(at(18, 0)));
+    (walk.create_time, walk.modify_time) = (at(18, 0), at(18, 0));
     let mut note = Entry::new("journal", Verb::Point, None, None, None, None, "d1");
-    (note.create_time, note.modify_time) = (timestamp(at(17, 30)), timestamp(at(19, 0)));
+    (note.create_time, note.modify_time) = (at(17, 30), at(19, 0));
     db.insert_entry(&note).unwrap();
     db.insert_entry(&walk).unwrap();
     let fields = |args: TailArgs| -> Vec<String> {
@@ -227,7 +230,7 @@ fn the_listing_orders_a_timeless_row_at_its_create_time() {
     );
     let before_eight = db
         .list_entries(&ListParams {
-            end_utc: Some(timestamp(at(8, 0))),
+            end_utc: Some(at(8, 0)),
             ..Default::default()
         })
         .unwrap();
@@ -339,22 +342,22 @@ fn tail_time_filter_respects_bounds() {
     for m in [60, 120, 180, 240] {
         insert(&db, "x", Verb::Point, m);
     }
-    let upper = anchor() + Duration::minutes(150);
+    let upper = anchor() + SignedDuration::from_mins(150);
     let got_upper = db
         .list_entries(&ListParams {
-            end_utc: Some(timestamp(upper)),
+            end_utc: Some(upper),
             ..Default::default()
         })
         .unwrap();
     let upper_times: Vec<i64> = got_upper.iter().map(v_as_i64).collect();
     assert_eq!(upper_times, vec![60, 120]);
 
-    let lower = anchor() + Duration::minutes(150);
-    let upper2 = anchor() + Duration::minutes(210);
+    let lower = anchor() + SignedDuration::from_mins(150);
+    let upper2 = anchor() + SignedDuration::from_mins(210);
     let got_range = db
         .list_entries(&ListParams {
-            start_utc: Some(timestamp(lower)),
-            end_utc: Some(timestamp(upper2)),
+            start_utc: Some(lower),
+            end_utc: Some(upper2),
             ..Default::default()
         })
         .unwrap();
@@ -462,7 +465,10 @@ fn t05b_multi_field_filter_interleaves_by_at() {
     assert!(got.iter().any(|e| e.field == "project"));
     // Interleaved by at, oldest-first: stretch rows come before
     // project rows because they all occur earlier in the morning.
-    let times: Vec<_> = got.iter().map(|e| e.at.as_ref().unwrap().utc()).collect();
+    let times: Vec<_> = got
+        .iter()
+        .map(|e| e.at.as_ref().unwrap().timestamp())
+        .collect();
     let mut sorted = times.clone();
     sorted.sort();
     assert_eq!(times, sorted, "rows are ordered by at ascending");
@@ -633,16 +639,19 @@ fn t10_moment_in_time_upper_bound_and_absent_future() {
     let got = db
         .list_entries(&ListParams {
             metric: TimeMetric::Hybrid,
-            end_utc: Some(timestamp(anchor() + Duration::minutes(9 * 60 + 30))),
+            end_utc: Some(anchor() + SignedDuration::from_mins(9 * 60 + 30)),
             ..Default::default()
         })
         .unwrap();
     assert!(!got.is_empty());
     let last = got.last().unwrap();
-    assert!(last.at.as_ref().unwrap().utc() <= anchor() + Duration::minutes(9 * 60 + 30));
+    assert!(
+        last.at.as_ref().unwrap().timestamp() <= anchor() + SignedDuration::from_mins(9 * 60 + 30)
+    );
     assert!(got
         .iter()
-        .all(|e| e.at.as_ref().unwrap().utc() <= anchor() + Duration::minutes(9 * 60 + 30)));
+        .all(|e| e.at.as_ref().unwrap().timestamp()
+            <= anchor() + SignedDuration::from_mins(9 * 60 + 30)));
 }
 
 #[test]
@@ -669,13 +678,13 @@ fn t12_t_now_excludes_future() {
     let _past = insert(&db, "sleep", Verb::Point, -60);
     // Use wall-clock-relative time so the row is genuinely in the future at
     // test-run time, independent of the anchor.
-    let future_utc = utc_now() + Duration::days(365);
+    let future_utc = now_timestamp() + SignedDuration::from_hours(8760);
     let future_entry = Entry::new(
         "sleep",
         Verb::Point,
         Some(json!("future")),
         None,
-        Some(DatumTime::from_stored(future_utc, 0, Some("UTC"))),
+        Some(DatumTime::from_stored(utc(future_utc), 0, Some("UTC"))),
         None,
         "d1",
     );

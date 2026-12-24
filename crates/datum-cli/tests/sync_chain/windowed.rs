@@ -2,8 +2,8 @@
 //! while, the one that set each field's state at its start, and with
 //! `--specs` every spec and alias.
 
-use chrono::{DateTime, Duration, DurationRound, Utc};
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, TimestampExt};
+use jiff::{SignedDuration, Timestamp};
 
 use super::*;
 
@@ -20,7 +20,7 @@ fn admit_with(member: &Copy, copy: &Copy, filter: &[&str]) {
 }
 
 /// `args` on `copy` with its window judged at `now`.
-fn at(copy: &Copy, now: DateTime<Utc>, args: &[&str], stdin: &str) -> String {
+fn at(copy: &Copy, now: Timestamp, args: &[&str], stdin: &str) -> String {
     let mut child = copy
         .cmd(args)
         .env("DATUM_SYNC_TEST_NOW", now.to_rfc3339())
@@ -42,7 +42,7 @@ fn at(copy: &Copy, now: DateTime<Utc>, args: &[&str], stdin: &str) -> String {
 }
 
 /// [`feed`] with both sides judging at `now`, and the verify both compute.
-fn feed_at(from: &Copy, to: &Copy, now: DateTime<Utc>) -> (String, String) {
+fn feed_at(from: &Copy, to: &Copy, now: Timestamp) -> (String, String) {
     for _ in 0..3 {
         let vector = to.ok(&["sync", "pipe", "vector"]);
         let since = [
@@ -83,7 +83,7 @@ fn holds(copy: &Copy, hid: &str) -> bool {
 #[test]
 fn a_day_window_holds_the_day_every_spec_and_alias_and_each_fields_state_at_its_start() {
     let (a, _b) = chained();
-    let hour = utc_now().duration_trunc(Duration::hours(1)).unwrap();
+    let hour = Timestamp::from_second(now_timestamp().as_second() / 3600 * 3600).unwrap();
     a.ok(&["switch", "mood", "happy", "-t", "-4320"]);
     // coffee's first is what made it tracked: its state at the start.
     for ago in ["-4400", "-2880", "-600"] {
@@ -133,7 +133,7 @@ fn a_day_window_holds_the_day_every_spec_and_alias_and_each_fields_state_at_its_
     );
 
     // A day later, ten hours ago is outside it, with nothing new sent.
-    let (theirs, mine) = feed_at(&a, &r, hour + Duration::days(1));
+    let (theirs, mine) = feed_at(&a, &r, hour + SignedDuration::from_hours(24));
     assert!(!holds(&r, &today), "aged out");
     assert!(holds(&r, &nth(&a, "coffee", 3)) && holds(&r, &nth(&a, "mood", 0)));
     assert!(r.query("SELECT COUNT(*) FROM entries WHERE slug = 'spec:tea'") != "0");

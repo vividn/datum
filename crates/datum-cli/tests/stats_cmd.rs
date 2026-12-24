@@ -6,17 +6,17 @@
 
 mod common;
 
-use chrono::{DateTime, Utc};
 use common::run_cli;
 use datum_cli::args::{StatsArgs, StatsPeriod};
 use datum_commands::commands::stats::{compute_all_fields, compute_stats};
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, freeze_time, fresh_db};
 use datum_parse::time::chrono_compat::timestamp;
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
-fn at(s: &str) -> DateTime<Utc> {
+fn at(s: &str) -> Timestamp {
     s.parse().unwrap()
 }
 
@@ -31,7 +31,7 @@ fn seed_activity(db: &datum_core::db::Db) {
         entry_builder("activity")
             .verb(Verb::Switch)
             .state(json!(state))
-            .time_start_utc(timestamp(at(t)))
+            .time_start_utc(at(t))
             .insert(db);
     }
 }
@@ -215,13 +215,13 @@ fn stats_attributes_the_span_a_finished_block_handed_back() {
     entry_builder("work")
         .verb(Verb::Switch)
         .state(json!("datum"))
-        .time_start_utc(timestamp(at("2026-06-15T10:00:00Z")))
+        .time_start_utc(at("2026-06-15T10:00:00Z"))
         .insert(&db);
     entry_builder("work")
         .verb(Verb::Block)
         .state(json!(false))
-        .time_start_utc(timestamp(at("2026-06-15T10:30:00Z")))
-        .time_end_utc(timestamp(at("2026-06-15T10:42:00Z")))
+        .time_start_utc(at("2026-06-15T10:30:00Z"))
+        .time_end_utc(at("2026-06-15T10:42:00Z"))
         .insert(&db);
 
     let r = compute_stats(&selector("work"), &db).unwrap();
@@ -248,7 +248,7 @@ fn stats_resumes_past_every_finished_block() {
     entry_builder("work")
         .verb(Verb::Switch)
         .state(json!("datum"))
-        .time_start_utc(timestamp(at("2026-06-15T10:00:00Z")))
+        .time_start_utc(at("2026-06-15T10:00:00Z"))
         .insert(&db);
     for (start, end) in [
         ("2026-06-15T10:10:00Z", "2026-06-15T10:15:00Z"),
@@ -257,8 +257,8 @@ fn stats_resumes_past_every_finished_block() {
         entry_builder("work")
             .verb(Verb::Block)
             .state(json!(false))
-            .time_start_utc(timestamp(at(start)))
-            .time_end_utc(timestamp(at(end)))
+            .time_start_utc(at(start))
+            .time_end_utc(at(end))
             .insert(&db);
     }
 
@@ -279,8 +279,8 @@ fn stats_resumes_to_nothing_when_a_block_interrupted_nothing() {
     entry_builder("work")
         .verb(Verb::Block)
         .state(json!(false))
-        .time_start_utc(timestamp(at("2026-06-15T10:00:00Z")))
-        .time_end_utc(timestamp(at("2026-06-15T10:12:00Z")))
+        .time_start_utc(at("2026-06-15T10:00:00Z"))
+        .time_end_utc(at("2026-06-15T10:12:00Z"))
         .insert(&db);
 
     let r = compute_stats(&selector("work"), &db).unwrap();
@@ -300,7 +300,7 @@ fn stats_times_a_switch_inside_a_block_switch_as_now_reads_it() {
     let mut sit = entry_builder("posture")
         .verb(Verb::BlockSwitch)
         .state(json!("sit"))
-        .time_start_utc(timestamp(at("2026-06-15T10:40:00Z")))
+        .time_start_utc(at("2026-06-15T10:40:00Z"))
         .build();
     // Twenty minutes of sitting up to 10:40 (da-zwct), then vertical.
     sit.dur = Some(datum_core::dur::Dur::of_secs(1200));
@@ -309,7 +309,7 @@ fn stats_times_a_switch_inside_a_block_switch_as_now_reads_it() {
     entry_builder("posture")
         .verb(Verb::Switch)
         .state(json!("stand"))
-        .time_start_utc(timestamp(at("2026-06-15T10:30:00Z")))
+        .time_start_utc(at("2026-06-15T10:30:00Z"))
         .insert(&db);
 
     let r = compute_stats(&selector("posture"), &db).unwrap();
@@ -328,14 +328,14 @@ fn stats_stored_dur_block_does_not_gap_fill() {
     entry_builder("exercise")
         .verb(Verb::Switch)
         .state(json!("run"))
-        .time_start_utc(timestamp(at("2026-06-15T08:00:00Z")))
-        .time_end_utc(timestamp(at("2026-06-15T08:30:00Z")))
+        .time_start_utc(at("2026-06-15T08:00:00Z"))
+        .time_end_utc(at("2026-06-15T08:30:00Z"))
         .insert(&db);
     entry_builder("exercise")
         .verb(Verb::Switch)
         .state(json!("yoga"))
-        .time_start_utc(timestamp(at("2026-06-15T18:00:00Z")))
-        .time_end_utc(timestamp(at("2026-06-15T18:20:00Z")))
+        .time_start_utc(at("2026-06-15T18:00:00Z"))
+        .time_end_utc(at("2026-06-15T18:20:00Z"))
         .insert(&db);
 
     let r = compute_stats(&selector("exercise"), &db).unwrap();
@@ -394,7 +394,7 @@ fn seed_with_closed(db: &datum_core::db::Db) {
         entry_builder("activity")
             .verb(Verb::Switch)
             .state(state)
-            .time_start_utc(timestamp(at(t)))
+            .time_start_utc(at(t))
             .insert(db);
     }
 }
@@ -443,7 +443,7 @@ fn stats_classifies_a_label_by_rows_outside_the_window() {
         entry_builder("activity")
             .verb(Verb::Switch)
             .state(state)
-            .time_start_utc(timestamp(at(t)))
+            .time_start_utc(at(t))
             .insert(&db);
     }
 
@@ -489,7 +489,7 @@ fn stats_excludes_untracked_states_from_the_denominator() {
         entry_builder("activity")
             .verb(Verb::Switch)
             .state(state)
-            .time_start_utc(timestamp(at(t)))
+            .time_start_utc(at(t))
             .insert(&db);
     }
 
@@ -558,7 +558,9 @@ fn seed_zoned(db: &datum_core::db::Db, tz: &str, rows: &[(&str, &str)]) {
         entry_builder("activity")
             .verb(Verb::Switch)
             .state(json!(state))
-            .time_start(datum_core::time::DatumTime::from_utc_and_tz(at(t), tz).unwrap())
+            .time_start(
+                datum_core::time::DatumTime::from_utc_and_tz(t.parse().unwrap(), tz).unwrap(),
+            )
             .insert(db);
     }
 }
@@ -829,7 +831,7 @@ fn timing_flags_are_read_in_the_databases_zone_not_the_hosts() {
     );
     for host in ["Pacific/Pago_Pago", "Pacific/Kiritimati"] {
         let _g = freeze_time(NOW);
-        let now = DatumTime::from_utc_and_tz(at(NOW), host).unwrap();
+        let now = DatumTime::from_utc_and_tz(NOW.parse().unwrap(), host).unwrap();
         install(std::sync::Arc::new(MockClock::new(now)));
         let work = |date: Option<&str>, time: Option<&str>, yesterday| {
             let mut args = selector("activity");
@@ -1174,14 +1176,14 @@ fn seed_three_shapes(db: &datum_core::db::Db) {
     entry_builder("work")
         .verb(Verb::Block)
         .state(json!(true))
-        .time_start_utc(timestamp(at("2026-06-15T09:00:00Z")))
-        .time_end_utc(timestamp(at("2026-06-15T10:00:00Z")))
+        .time_start_utc(at("2026-06-15T09:00:00Z"))
+        .time_end_utc(at("2026-06-15T10:00:00Z"))
         .insert(db);
     for t in ["2026-06-15T08:00:00Z", "2026-06-15T09:30:00Z"] {
         entry_builder("coffee")
             .verb(Verb::Point)
             .state(json!(null))
-            .time_start_utc(timestamp(at(t)))
+            .time_start_utc(at(t))
             .insert(db);
     }
 }
@@ -1268,8 +1270,8 @@ fn bare_stats_runs_through_cli_dispatch() {
 
 // ─── When the window's record starts and ends (da-aynet) ────────────────────
 
-fn instant(t: Option<chrono::DateTime<chrono::FixedOffset>>) -> Option<DateTime<Utc>> {
-    t.map(|t| t.with_timezone(&Utc))
+fn instant(t: Option<chrono::DateTime<chrono::FixedOffset>>) -> Option<Timestamp> {
+    t.map(|t| timestamp(t.to_utc()))
 }
 
 #[test]
@@ -1325,7 +1327,7 @@ fn stats_window_bounds_keep_the_zone_they_were_logged_in() {
     entry_builder("coffee")
         .verb(Verb::Point)
         .time_start(datum_core::time::DatumTime::from_stored(
-            at("2026-06-15T09:00:00Z"),
+            "2026-06-15T09:00:00Z".parse().unwrap(),
             -300,
             Some("America/Chicago"),
         ))
@@ -1378,7 +1380,7 @@ fn an_occur_field_shows_how_often_and_no_time() {
     // First entry to now: the rates are the count over that span.
     let first = at("2026-01-01T08:00:00Z");
     assert!(
-        (span - (utc_now() - first).num_seconds()).abs() < 60,
+        (span - (now_timestamp() - first).as_secs()).abs() < 60,
         "{span}"
     );
     let per_day = 3.0 * 86_400.0 / span as f64;
@@ -1543,7 +1545,7 @@ fn rates_keep_their_figures_and_a_span_is_at_least_a_day() {
     entry_builder("sneeze")
         .verb(Verb::Point)
         .state(json!(null))
-        .time_start_utc(timestamp(at("2026-06-15T11:59:00Z")))
+        .time_start_utc(at("2026-06-15T11:59:00Z"))
         .insert(&db);
     let f = compute_stats(&selector("sneeze"), &db)
         .unwrap()
@@ -1817,12 +1819,11 @@ fn show_all_is_the_text_then_the_json_line() {
 /// in-progress periods, and each one the periods line reads up to now.
 #[test]
 fn a_window_up_to_now_counts_an_entry_at_exactly_now() {
-    use chrono::Duration;
     const NOW: &str = "2026-06-15T12:00:00Z";
     let _g = freeze_time(NOW);
     let db = fresh_db();
-    let ms = Duration::milliseconds(1);
-    let ns = Duration::nanoseconds(1);
+    let ms = SignedDuration::from_millis(1);
+    let ns = SignedDuration::from_nanos(1);
     // `at` keeps nanoseconds; a slug, milliseconds — so the entry a
     // nanosecond after now is another field's.
     for (field, t) in [
@@ -1834,7 +1835,7 @@ fn a_window_up_to_now_counts_an_entry_at_exactly_now() {
         entry_builder(field)
             .verb(Verb::Point)
             .state(json!(null))
-            .time_start_utc(timestamp(t))
+            .time_start_utc(t)
             .insert(&db);
     }
 

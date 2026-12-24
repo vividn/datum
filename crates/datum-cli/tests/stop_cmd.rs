@@ -18,12 +18,12 @@
 //! Each Rust test maps 1-to-1 to a TS case; doc headers identify the source.
 
 use crate::common;
-use datum_core::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::entry::Verb;
 use datum_core::test_util::fresh_db;
 use datum_core::{assert_count, assert_entry_matches};
+use jiff::SignedDuration;
 use serde_json::json;
 
 /// TS #1: "creates an occur document with state: false".
@@ -83,9 +83,9 @@ fn stop_last_state_captures_prior_switch_state() {
     );
 
     // After the stop, the active state is false.
-    let ts = stop.at.as_ref().unwrap().utc();
+    let ts = stop.at.as_ref().unwrap().timestamp();
     let after = db
-        .get_active_state("activity", timestamp(ts + chrono::Duration::seconds(1)))
+        .get_active_state("activity", ts + SignedDuration::from_secs(1))
         .unwrap();
     assert_eq!(after, json!(false));
 }
@@ -125,13 +125,13 @@ fn stop_dur_produces_closed_block_ending_at_occur() {
         .at
         .as_ref()
         .expect("stop anchors at at the entry's time")
-        .utc();
+        .timestamp();
     let ts = stop
         .computed_start_time()
         .expect("stop derives the start from the duration")
-        .utc();
+        .timestamp();
     assert_eq!(
-        (te - ts).num_seconds(),
+        (te - ts).as_secs(),
         5 * 60,
         "stop dance 5m spans the 5 minutes BEFORE the entry's time: \
          end=occur, start=occur-dur",
@@ -140,15 +140,15 @@ fn stop_dur_produces_closed_block_ending_at_occur() {
 
     // Inside the hole the field is off; at its end the `start` resumes.
     let inside = db
-        .get_active_state("dance", timestamp(te - chrono::Duration::seconds(1)))
+        .get_active_state("dance", te - SignedDuration::from_secs(1))
         .unwrap();
     assert_eq!(inside, json!(false));
-    let at_end = db.get_active_state("dance", timestamp(te)).unwrap();
+    let at_end = db.get_active_state("dance", te).unwrap();
     assert_eq!(at_end, json!(true));
     // Strictly before the stop block started, the anchoring `start` still
     // governs → state=true.
     let before_hole = db
-        .get_active_state("dance", timestamp(ts - chrono::Duration::seconds(1)))
+        .get_active_state("dance", ts - SignedDuration::from_secs(1))
         .unwrap();
     assert_eq!(before_hole, json!(true));
 }

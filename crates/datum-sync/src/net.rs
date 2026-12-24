@@ -24,11 +24,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use chrono::{DateTime, SecondsFormat};
 use datum_core::db::peers::Peer;
 use datum_core::db::{chain, Db, PendingJoin};
 use datum_core::error::{DatumError, Refusal as CoreRefusal};
-use datum_parse::time::system_now;
+use datum_parse::time::{system_timestamp, TimestampExt};
 use datum_sync_wire::{
     accept, answered, dial, failure, gave_way, join_kept, may_redeem, redeem, refused_applying,
     retries, serve, unix_now, About, Applied, Ask, Asked, Diffed, Digest, Endpoint, EndpointAddr,
@@ -39,7 +38,7 @@ use iroh::{SecretKey, Watcher};
 use tokio::time::Instant;
 
 fn now() -> String {
-    system_now().to_rfc3339_opts(SecondsFormat::Secs, true)
+    system_timestamp().to_rfc3339_secs()
 }
 
 fn short(id: &str) -> &str {
@@ -1085,7 +1084,9 @@ fn joins_as(t: &Ticket, here: &Db) -> String {
 
 /// Until when a ticket's invite holds, on the reader's clock.
 fn until(expires: Option<u64>) -> Option<String> {
-    let at = DateTime::from_timestamp(expires? as i64, 0)?.to_rfc3339();
+    let at = jiff::Timestamp::from_second(expires? as i64)
+        .ok()?
+        .to_rfc3339();
     Some(datum_core::time::on_readers_clock(&at, "%H:%M"))
 }
 

@@ -38,7 +38,7 @@ What an entry stores, and how its time and its zone are read. Its rules hold as 
 - the zone lookup, the timeline and the builder take jiff's `Timestamp`, which ends at 9999-12-30T22:00Z: a typed time on a
   day past 9999-12-29 is refused (`TimeBuilder::in_range`), and so is a stored one shifted there (`DatumTime::shifted`). `DatumTime::utc()` stays chrono's and says a stored row exactly;
   `timestamp()` is the same instant as jiff's, or its edge (da_0ng6xz40)
-- datum-core's and datum-commands' instants are jiff's `Timestamp`, but their text is never jiff's: a column, a hash and a
+- every crate's instants but datum-parse's are jiff's `Timestamp`, but their text is never jiff's: a column, a hash and a
   signed op are spelled by `time/rfc3339.rs` (`+00:00`, a fraction of 3, 6 or 9 digits; `Z` in JSON, through `serde_utc`),
   and jiff's own serde is off so none slips by. Move one taken from a row with `TimestampExt::plus`, which stops at the
   calendar's edge where `+` panics. An entry's own `at` is written from `DatumTime::utc()`, so a row past the edge keeps its

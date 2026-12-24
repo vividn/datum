@@ -8,6 +8,8 @@ use datum_core::entry::{Entry, Verb};
 use datum_core::migrations::said_version;
 use datum_core::test_util::freeze_system_time;
 
+use jiff::SignedDuration;
+
 use super::super::channel::Names;
 use super::super::{LocalStore, VaultStore};
 use super::*;
@@ -1031,8 +1033,8 @@ fn a_key_in_the_folder_dated_past_the_clock_pauses_nothing() {
         // One of `a`'s records, as `m`'s, later than any `a` holds.
         let (_, line) = a.vault_key_lines().unwrap().remove(0);
         let mut op: Value = serde_json::from_str(&line).unwrap();
-        let now = system_now() + chrono::Duration::seconds(1);
-        let at = now.format("%Y-%m-%dT%H:%M:%S%.3fZ/0000").to_string();
+        let now = system_timestamp() + SignedDuration::from_secs(1);
+        let at = now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ/0000").to_string();
         let hlc = if hlc.is_empty() { at } else { hlc.to_string() };
         (op["endpoint"], op["seq"], op["hlc"]) = (m.clone().into(), 1.into(), hlc.into());
         op.as_object_mut().unwrap().remove("sig");
@@ -1655,7 +1657,7 @@ fn an_expiry_revoke_waits_for_a_pull_and_cuts_nothing_pushed_before_it() {
     // same; only the clock gets room. The cap keeps a runner that never fits
     // the setup in a window red, not waiting forever.
     let mut window = 1;
-    while !expiry_revoke_after_push(chrono::Duration::seconds(window)) {
+    while !expiry_revoke_after_push(SignedDuration::from_secs(window)) {
         window *= 2;
         assert!(window <= 32, "the setup never ran inside its window");
     }
@@ -1663,7 +1665,7 @@ fn an_expiry_revoke_waits_for_a_pull_and_cuts_nothing_pushed_before_it() {
 
 /// The scenario above with the standing expiring `window` from its start,
 /// false, having asserted nothing, where the push of «coffee» ended past it.
-fn expiry_revoke_after_push(window: chrono::Duration) -> bool {
+fn expiry_revoke_after_push(window: SignedDuration) -> bool {
     let (_dir, store) = store();
     let v = vault(&store);
     let [a, b] = members();
@@ -1673,7 +1675,7 @@ fn expiry_revoke_after_push(window: chrono::Duration) -> bool {
     for m in [&a, &b] {
         channel::exchange(m, &store, NAMES).unwrap();
     }
-    let expires = system_now() + window;
+    let expires = system_timestamp() + window;
     let standing = json!({
         "type": "standing", "chain": "c1", "device": device(21), "caps": coffee(),
         "label": "agent", "expires": expires.to_rfc3339(),
@@ -1687,7 +1689,7 @@ fn expiry_revoke_after_push(window: chrono::Duration) -> bool {
     on(d21, || v.pull(&x)).unwrap();
     log(&x, "coffee");
     on(d21, || v.push(&x)).unwrap();
-    let Ok(left) = (expires - system_now()).to_std() else {
+    let Ok(left) = std::time::Duration::try_from(expires.duration_since(system_timestamp())) else {
         return false;
     };
     std::thread::sleep(left);
@@ -1771,7 +1773,7 @@ fn a_copy_says_its_vault_grant_works_only_when_that_changes() {
 #[test]
 fn a_bundles_name_says_when_it_was_written() {
     let _at = freeze_system_time("2001-02-03T04:05:06.789Z");
-    assert_eq!(ulid_ms(&ulid()), system_now().timestamp_millis());
+    assert_eq!(ulid_ms(&ulid()), system_timestamp().timestamp_millis());
     assert_eq!(ulid_ms("01ARYZ6S41TSV4RRFFQ69G5FAV"), 1_469_918_176_385);
     assert_eq!(ulid_ms("not a ulid"), 0);
 }

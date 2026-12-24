@@ -5,15 +5,14 @@
 //! so argument parsing is exercised alongside the query logic.
 
 use crate::common;
-use datum_parse::time::chrono_compat::timestamp;
 
-use chrono::Duration;
 use common::run_cli;
 use datum_cli::args::CountArgs;
 use datum_commands::commands::count::{compute_count, CountResult};
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, fresh_db};
-use datum_parse::time::{now_timestamp, utc_now};
+use datum_parse::time::{now_timestamp, parse_rfc3339, TimestampExt};
+use jiff::SignedDuration;
 use serde_json::json;
 
 #[test]
@@ -172,15 +171,15 @@ fn count_group_by_rejects_unknown_key() {
 #[test]
 fn count_since_bounds_the_window() {
     let db = fresh_db();
-    let old = utc_now() - Duration::days(30);
-    let recent = utc_now() - Duration::minutes(5);
+    let old = now_timestamp() - SignedDuration::from_hours(720);
+    let recent = now_timestamp() - SignedDuration::from_mins(5);
     entry_builder("coffee")
         .state(json!(1))
-        .time_start_utc(timestamp(old))
+        .time_start_utc(old)
         .insert(&db);
     entry_builder("coffee")
         .state(json!(2))
-        .time_start_utc(timestamp(recent))
+        .time_start_utc(recent)
         .insert(&db);
 
     let result = compute_count(
@@ -197,10 +196,10 @@ fn count_since_bounds_the_window() {
 #[test]
 fn count_since_accepts_rfc3339_datetime() {
     let db = fresh_db();
-    let cutoff = utc_now() - Duration::days(1);
+    let cutoff = now_timestamp() - SignedDuration::from_hours(24);
     entry_builder("coffee")
         .state(json!(1))
-        .time_start_utc(timestamp(utc_now() - Duration::days(2)))
+        .time_start_utc(now_timestamp() - SignedDuration::from_hours(48))
         .insert(&db);
     entry_builder("coffee")
         .state(json!(2))
@@ -223,11 +222,11 @@ fn count_since_accepts_rfc3339_datetime() {
 #[test]
 fn count_group_by_field_carries_each_latest_at() {
     let db = fresh_db();
-    let [older, newer] = [3, 1].map(|d| utc_now() - Duration::days(d));
+    let [older, newer] = [3, 1].map(|d| now_timestamp() - SignedDuration::from_hours(24 * d));
     for at in [newer, older] {
         entry_builder("coffee")
             .state(json!(1))
-            .time_start_utc(timestamp(at))
+            .time_start_utc(at)
             .insert(&db);
     }
     run_cli(&["record", "book", "dune"], &db).unwrap();
@@ -239,13 +238,9 @@ fn count_group_by_field_carries_each_latest_at() {
         panic!("expected Grouped");
     };
     let row = |f: &str| rows.iter().find(|r| r.0 == f).unwrap().clone();
-    let at = |t: Option<String>| {
-        chrono::DateTime::parse_from_rfc3339(&t.unwrap())
-            .unwrap()
-            .timestamp()
-    };
-    assert_eq!(at(row("coffee").2), newer.timestamp());
-    assert_eq!(at(row("coffee").3), older.timestamp());
+    let at = |t: Option<String>| parse_rfc3339(&t.unwrap()).unwrap().as_second();
+    assert_eq!(at(row("coffee").2), newer.as_second());
+    assert_eq!(at(row("coffee").3), older.as_second());
     assert_eq!((row("book").2, row("book").3), (None, None));
 }
 

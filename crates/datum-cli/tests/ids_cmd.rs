@@ -6,31 +6,30 @@
 //! time-ordered slice of ids.
 
 use crate::common;
-use datum_parse::time::chrono_compat::timestamp;
 
-use chrono::Duration;
 use common::run_cli;
 use datum_cli::args::IdsArgs;
 use datum_commands::commands::ids::compute_ids;
 use datum_core::test_util::{entry_builder, fresh_db};
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
+use jiff::SignedDuration;
 use serde_json::json;
 
 #[test]
 fn ids_default_is_newest_first() {
     let db = fresh_db();
-    let now = utc_now();
+    let now = now_timestamp();
     let old = entry_builder("coffee")
         .state(json!("old"))
-        .time_start_utc(timestamp(now - Duration::hours(2)))
+        .time_start_utc(now - SignedDuration::from_hours(2))
         .insert(&db);
     let mid = entry_builder("coffee")
         .state(json!("mid"))
-        .time_start_utc(timestamp(now - Duration::hours(1)))
+        .time_start_utc(now - SignedDuration::from_hours(1))
         .insert(&db);
     let new = entry_builder("coffee")
         .state(json!("new"))
-        .time_start_utc(timestamp(now))
+        .time_start_utc(now)
         .insert(&db);
 
     let ids = compute_ids(&IdsArgs::default(), &db).unwrap();
@@ -40,14 +39,14 @@ fn ids_default_is_newest_first() {
 #[test]
 fn ids_oldest_first_flips_order() {
     let db = fresh_db();
-    let now = utc_now();
+    let now = now_timestamp();
     let a = entry_builder("coffee")
         .state(json!(1))
-        .time_start_utc(timestamp(now - Duration::hours(2)))
+        .time_start_utc(now - SignedDuration::from_hours(2))
         .insert(&db);
     let b = entry_builder("coffee")
         .state(json!(2))
-        .time_start_utc(timestamp(now - Duration::hours(1)))
+        .time_start_utc(now - SignedDuration::from_hours(1))
         .insert(&db);
 
     let ids = compute_ids(
@@ -64,11 +63,11 @@ fn ids_oldest_first_flips_order() {
 #[test]
 fn ids_limit_caps_the_output() {
     let db = fresh_db();
-    let now = utc_now();
+    let now = now_timestamp();
     for i in 0..5 {
         entry_builder("coffee")
             .state(json!(i))
-            .time_start_utc(timestamp(now - Duration::minutes(i * 10)))
+            .time_start_utc(now - SignedDuration::from_mins(i * 10))
             .insert(&db);
     }
     let ids = compute_ids(
@@ -121,14 +120,14 @@ fn ids_slug_prints_slugs_instead_of_hids() {
 #[test]
 fn ids_since_bounds_the_window() {
     let db = fresh_db();
-    let now = utc_now();
+    let now = now_timestamp();
     entry_builder("coffee")
         .state(json!("old"))
-        .time_start_utc(timestamp(now - Duration::days(30)))
+        .time_start_utc(now - SignedDuration::from_hours(720))
         .insert(&db);
     let recent = entry_builder("coffee")
         .state(json!("recent"))
-        .time_start_utc(timestamp(now - Duration::minutes(5)))
+        .time_start_utc(now - SignedDuration::from_mins(5))
         .insert(&db);
 
     let ids = compute_ids(
@@ -145,18 +144,18 @@ fn ids_since_bounds_the_window() {
 #[test]
 fn ids_oldest_first_with_slug_and_limit_combine() {
     let db = fresh_db();
-    let now = utc_now();
+    let now = now_timestamp();
     let a = entry_builder("coffee")
         .state(json!(1))
-        .time_start_utc(timestamp(now - Duration::hours(3)))
+        .time_start_utc(now - SignedDuration::from_hours(3))
         .insert(&db);
     let _b = entry_builder("coffee")
         .state(json!(2))
-        .time_start_utc(timestamp(now - Duration::hours(2)))
+        .time_start_utc(now - SignedDuration::from_hours(2))
         .insert(&db);
     let _c = entry_builder("coffee")
         .state(json!(3))
-        .time_start_utc(timestamp(now - Duration::hours(1)))
+        .time_start_utc(now - SignedDuration::from_hours(1))
         .insert(&db);
 
     let ids = compute_ids(

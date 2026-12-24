@@ -1,18 +1,18 @@
 //! `datum dayview` CLI tests (datum-parity multi-day visualization).
 
 use crate::common;
+use jiff::{SignedDuration, Timestamp};
 
-use chrono::Utc;
 use common::run_cli;
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, freeze_time, fresh_db};
 use datum_core::time::{DatumTime, Zone};
-use datum_parse::time::chrono_compat::{civil, read_as_utc, timestamp, utc};
-use datum_parse::time::{add_days, utc_now};
+use datum_parse::time::{add_days, now_timestamp, parse_rfc3339};
+use jiff::tz::Offset;
 
 /// UTC's date `days_back` days ago.
 fn utc_date(days_back: i64) -> jiff::civil::Date {
-    add_days(civil(&DatumTime::now().utc()).date(), -days_back)
+    add_days(Offset::UTC.to_datetime(now_timestamp()).date(), -days_back)
 }
 
 /// Noon UTC `days_back` days ago. `time_start_utc` stamps a fixture `UTC`,
@@ -20,8 +20,10 @@ fn utc_date(days_back: i64) -> jiff::civil::Date {
 /// kept by (da-1v9gp): noon on the host's date is off UTC's today wherever
 /// the two dates differ, as for two hours after a Berlin summer midnight
 /// (da-indmg).
-fn noon_utc(days_back: i64) -> chrono::DateTime<Utc> {
-    read_as_utc(utc_date(days_back).at(12, 0, 0, 0))
+fn noon_utc(days_back: i64) -> Timestamp {
+    Offset::UTC
+        .to_timestamp(utc_date(days_back).at(12, 0, 0, 0))
+        .unwrap()
 }
 
 #[test]
@@ -31,8 +33,8 @@ fn dayview_writes_svg_to_output() {
     let noon = noon_utc(0);
     entry_builder("workout")
         .verb(Verb::Switch)
-        .time_start_utc(timestamp(noon))
-        .time_end_utc(timestamp(noon + chrono::Duration::hours(1)))
+        .time_start_utc(noon)
+        .time_end_utc(noon + SignedDuration::from_hours(1))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -79,12 +81,12 @@ fn dayview_json_dumps_layout() {
     entry_builder("coffee")
         .verb(Verb::Point)
         .state(serde_json::json!(1))
-        .time_start_utc(timestamp(noon))
+        .time_start_utc(noon)
         .insert(&db);
     entry_builder("workout")
         .verb(Verb::Switch)
-        .time_start_utc(timestamp(noon + chrono::Duration::hours(1)))
-        .time_end_utc(timestamp(noon + chrono::Duration::hours(2)))
+        .time_start_utc(noon + SignedDuration::from_hours(1))
+        .time_end_utc(noon + SignedDuration::from_hours(2))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".json").unwrap();
@@ -123,11 +125,11 @@ fn dayview_n_days_stacks_multiple_rows() {
     let noon = noon_utc(0);
     // Three entries, three different days.
     for day_offset in 0..3 {
-        let t = noon - chrono::Duration::days(day_offset);
+        let t = noon - SignedDuration::from_hours(24 * day_offset);
         entry_builder("workout")
             .verb(Verb::Switch)
-            .time_start_utc(timestamp(t))
-            .time_end_utc(timestamp(t + chrono::Duration::hours(1)))
+            .time_start_utc(t)
+            .time_end_utc(t + SignedDuration::from_hours(1))
             .insert(&db);
     }
 
@@ -176,8 +178,8 @@ fn dayview_horizontal_orientation_round_trips_to_layout() {
     let noon = noon_utc(0);
     entry_builder("workout")
         .verb(Verb::Switch)
-        .time_start_utc(timestamp(noon))
-        .time_end_utc(timestamp(noon + chrono::Duration::hours(1)))
+        .time_start_utc(noon)
+        .time_end_utc(noon + SignedDuration::from_hours(1))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".json").unwrap();
@@ -264,8 +266,8 @@ fn dayview_html_output_wraps_svg() {
     let noon = noon_utc(0);
     entry_builder("workout")
         .verb(Verb::Switch)
-        .time_start_utc(timestamp(noon))
-        .time_end_utc(timestamp(noon + chrono::Duration::hours(1)))
+        .time_start_utc(noon)
+        .time_end_utc(noon + SignedDuration::from_hours(1))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".html").unwrap();
@@ -496,7 +498,7 @@ fn dayview_label_width_zero_drops_the_date_labels() {
     let db = fresh_db();
     entry_builder("workout")
         .verb(Verb::Switch)
-        .time_start_utc(timestamp(noon_utc(0)))
+        .time_start_utc(noon_utc(0))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -538,7 +540,7 @@ fn dayview_label_width_sets_the_date_column() {
     let db = fresh_db();
     entry_builder("workout")
         .verb(Verb::Switch)
-        .time_start_utc(timestamp(noon_utc(0)))
+        .time_start_utc(noon_utc(0))
         .insert(&db);
 
     let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -574,7 +576,7 @@ fn dayview_json_carries_the_label_geometry() {
     let db = fresh_db();
     entry_builder("workout")
         .verb(Verb::Switch)
-        .time_start_utc(timestamp(noon_utc(0)))
+        .time_start_utc(noon_utc(0))
         .insert(&db);
 
     let svg_file = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -699,10 +701,7 @@ fn a_false_dur_block_is_a_hole_cut_out_of_the_enclosing_block() {
     let instant = |rect: &str, key: &str| {
         let at = rect.find(&format!(r#"data-{key}=""#)).unwrap() + key.len() + 7;
         let iso = &rect[at..at + rect[at..].find('"').unwrap()];
-        chrono::DateTime::parse_from_rfc3339(iso)
-            .unwrap()
-            .timestamp()
-            / 60
+        parse_rfc3339(iso).unwrap().as_second() / 60
     };
     let spans: Vec<(i64, i64)> = svg
         .match_indices(r#"<rect class="block""#)
@@ -733,16 +732,16 @@ fn a_false_dur_block_is_a_hole_cut_out_of_the_enclosing_block() {
 }
 
 /// Local 10:00, `days` days before yesterday, as UTC.
-fn ten_am_days_before_yesterday(days: i64) -> chrono::DateTime<Utc> {
+fn ten_am_days_before_yesterday(days: i64) -> Timestamp {
     let date = add_days(DatumTime::now().civil().date(), -1 - days);
-    utc(Zone::host().resolve(date.at(10, 0, 0, 0)).for_boundary())
+    Zone::host().resolve(date.at(10, 0, 0, 0)).for_boundary()
 }
 
 fn switch_at(db: &datum_core::db::Db, field: &str, state: serde_json::Value, days: i64) {
     entry_builder(field)
         .verb(Verb::Switch)
         .state(state)
-        .time_start_utc(timestamp(ten_am_days_before_yesterday(days)))
+        .time_start_utc(ten_am_days_before_yesterday(days))
         .insert(db);
 }
 
@@ -1240,7 +1239,7 @@ fn digests_are_each_days_own_picture() {
         entry_builder("coffee")
             .verb(Verb::Point)
             .state(serde_json::json!(1))
-            .time_start_utc(timestamp(noon_utc(back)))
+            .time_start_utc(noon_utc(back))
             .insert(&db);
     }
     let band = [
@@ -1272,7 +1271,7 @@ fn digests_are_each_days_own_picture() {
     // title names where it ends, so a coffee on day 1 redraws day 2 too.
     entry_builder("walk")
         .verb(Verb::Point)
-        .time_start_utc(timestamp(noon_utc(1) + chrono::Duration::hours(2)))
+        .time_start_utc(noon_utc(1) + SignedDuration::from_hours(2))
         .insert(&db);
     let after = digests();
     assert_ne!(after[0], before[0], "the day written into kept its digest");
@@ -1293,12 +1292,12 @@ fn pictures_are_each_days_own_picture() {
     for at in [1, 3, 20]
         .map(noon_utc)
         .into_iter()
-        .chain([noon_utc(20) + chrono::Duration::hours(1)])
+        .chain([noon_utc(20) + SignedDuration::from_hours(1)])
     {
         entry_builder("coffee")
             .verb(Verb::Point)
             .state(serde_json::json!(1))
-            .time_start_utc(timestamp(at))
+            .time_start_utc(at)
             .insert(&db);
     }
     let band = ["--width", "300", "--day-height", "40", "--margin", "0"];
@@ -1528,7 +1527,7 @@ fn dayview_data_layer_is_the_bands_alone() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("calm"))
-        .time_start_utc(timestamp(utc_now() - chrono::Duration::minutes(10)))
+        .time_start_utc(now_timestamp() - SignedDuration::from_mins(10))
         .insert(&db);
     let picture = |extra: &[&str]| {
         let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -1562,13 +1561,8 @@ fn dayview_data_layer_is_the_bands_alone() {
         "a data layer draws a running state on to the day's end"
     );
     // And says when it was drawn, today alone (da-8xy6u).
-    let drawn =
-        chrono::DateTime::parse_from_rfc3339(&attr(&layer, r#"class="day-data""#, "data-drawn"))
-            .unwrap();
-    assert!(
-        (utc_now() - drawn.with_timezone(&Utc)).num_seconds().abs() < 60,
-        "{drawn}"
-    );
+    let drawn = parse_rfc3339(&attr(&layer, r#"class="day-data""#, "data-drawn")).unwrap();
+    assert!((now_timestamp() - drawn).as_secs().abs() < 60, "{drawn}");
     // The word, not a date from the host's clock: the day is cut in the zone
     // the entry holds, UTC here, and the host's yesterday can be its today.
     assert!(!picture(&["--data-layer", "--end-date", "yesterday"]).contains("data-drawn"));

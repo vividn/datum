@@ -23,7 +23,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signa
 futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
 qrcode = { version = "0.14", default-features = false, optional = true }
 anyhow = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 libc = { workspace = true }
 serde_json = { workspace = true }
 # The Dropbox store's PKCE (src/vault/dropbox.rs): the verifier, its S256

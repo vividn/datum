@@ -44,8 +44,8 @@ fn update_field_refields_and_reslugs_in_place() {
             occur
                 .as_ref()
                 .unwrap()
-                .utc()
-                .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+                .timestamp()
+                .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
         ),
         "slug re-derived under the new field, time body preserved",
     );

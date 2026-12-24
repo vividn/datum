@@ -3,9 +3,7 @@
 //! (da-6fvys), never `true` (da-5ifp).
 
 use crate::common;
-use datum_parse::time::chrono_compat::timestamp;
 
-use chrono::Utc;
 use common::run_cli;
 use datum_commands::commands::fields::compute_fields;
 use datum_core::action::Action;
@@ -14,7 +12,11 @@ use datum_core::db::{Db, NowFilter};
 use datum_core::shape::TRACKED_STATE_VALUE;
 use datum_core::test_util::{advance_time, fresh_db, set_time};
 use datum_core::time::DatumTime;
-use datum_parse::time::{now_timestamp, utc_now};
+use datum_parse::time::{
+    chrono_compat::{duration, utc},
+    now_timestamp,
+};
+use jiff::SignedDuration;
 use serde_json::{json, Value as JsonValue};
 
 /// The state of the newest entry on `field`, TRACK documents included —
@@ -23,7 +25,7 @@ fn latest_state(db: &Db, field: &str) -> JsonValue {
     let entries = db.entries_for_field(field, None).unwrap();
     let newest = entries
         .iter()
-        .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
+        .max_by_key(|e| e.at.as_ref().map(|t| t.timestamp()))
         .unwrap();
     newest.state.clone().unwrap_or(JsonValue::Null)
 }
@@ -116,13 +118,14 @@ fn track_reads_the_state_on_the_clock_it_writes_with() {
 
     let db = fresh_db();
     let clock = std::sync::Arc::new(MockClock::new(
-        DatumTime::from_utc_and_tz(utc_now() + chrono::Duration::days(1), "UTC").unwrap(),
+        DatumTime::from_utc_and_tz(utc(now_timestamp() + SignedDuration::from_hours(24)), "UTC")
+            .unwrap(),
     ));
     install(clock.clone());
     run_cli(&["track", "nap", "--verb", "occur"], &db).unwrap();
-    clock.advance(chrono::Duration::minutes(1));
+    clock.advance(duration(SignedDuration::from_mins(1)));
     run_cli(&["ignore", "nap"], &db).unwrap();
-    clock.advance(chrono::Duration::minutes(1));
+    clock.advance(duration(SignedDuration::from_mins(1)));
     let tracked = run_cli(&["track", "nap"], &db);
     uninstall();
     tracked.unwrap();
@@ -413,38 +416,35 @@ fn a_bad_name_is_tracked_and_ignored_but_not_changed() {
 /// `setup` takes none either.
 #[test]
 fn track_and_ignore_take_the_time_flags_of_a_log() {
-    use chrono::Duration;
-    use datum_parse::time::chrono_compat::civil;
-
     let db = fresh_db();
     let _clock = set_time("2026-01-15T12:00:00Z");
-    let now = DatumTime::now().utc();
+    let now = DatumTime::now();
     let row = |state: &str| {
         let rows = db.entries_for_field("coffee", None).unwrap();
         let row = rows.iter().find(|e| e.state == Some(json!(state)));
-        row.and_then(|e| e.at.clone()).unwrap().local_time()
+        row.and_then(|e| e.at.clone()).unwrap()
     };
 
     run_cli(&["ignore", "coffee", "-y"], &db).unwrap();
     run_cli(&["track", "coffee", "--verb", "occur", "-t", "09:00"], &db).unwrap();
     let tracked = row(TRACKED_STATE_VALUE);
-    let today = civil(&now.with_timezone(tracked.offset())).date();
-    assert_eq!(civil(&tracked), today.at(9, 0, 0, 0));
+    let today = now.civil().date();
+    assert_eq!(tracked.civil(), today.at(9, 0, 0, 0));
 
     let ignored = row(IGNORED_STATE_VALUE);
-    assert_eq!(ignored, now - Duration::days(1));
+    assert_eq!(
+        ignored.timestamp(),
+        now.timestamp() - SignedDuration::from_hours(24)
+    );
 
     // Between the two the field is ignored, and from 09:00 on tracked.
-    let state_at = |t: chrono::DateTime<chrono::FixedOffset>| {
-        db.state_at("coffee", timestamp(t.with_timezone(&Utc)))
-            .unwrap()
-    };
+    let state_at = |t| db.state_at("coffee", t).unwrap();
     assert_eq!(
-        state_at(ignored + Duration::hours(1)),
+        state_at(ignored.timestamp() + SignedDuration::from_hours(1)),
         Some(json!(IGNORED_STATE_VALUE))
     );
     assert_eq!(
-        state_at(tracked + Duration::minutes(1)),
+        state_at(tracked.timestamp() + SignedDuration::from_mins(1)),
         Some(json!(TRACKED_STATE_VALUE))
     );
     assert_eq!(db.entries_for_field("coffee", None).unwrap().len(), 2);
@@ -452,7 +452,7 @@ fn track_and_ignore_take_the_time_flags_of_a_log() {
     // With no flag, now, as before.
     run_cli(&["ignore", "tea"], &db).unwrap();
     let tea = db.entries_for_field("tea", None).unwrap();
-    assert_eq!(tea[0].at.as_ref().unwrap().utc(), now);
+    assert_eq!(tea[0].at.as_ref().unwrap().timestamp(), now.timestamp());
 
     let err = run_cli(&["setup", "coffee", "-t", "09:00"], &db).unwrap_err();
     assert!(err.to_string().contains("-t"), "{err}");

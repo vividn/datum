@@ -1,11 +1,13 @@
 //! The `timezone` field (da-yw6o2): reserved by name in every database, its
 //! states IANA zones or `IGNORED`, its own entry in the zone it names.
 
+use datum_parse::time::{parse_rfc3339, TimestampExt};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use datum_core::db::Db;
 use datum_core::entry::Entry;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{json, Value};
 
 struct Env(tempfile::TempDir);
@@ -133,7 +135,7 @@ fn its_own_entry_is_at_the_clock_of_the_zone_it_names() {
     env.ok(&["timezone", "Asia/Tokyo", "-d", "2026-06-01", "-t", "14:00"]);
     let entry = env.only();
     let at = entry.at.as_ref().unwrap();
-    assert_eq!(at.utc().to_rfc3339(), "2026-06-01T05:00:00+00:00");
+    assert_eq!(at.timestamp().to_rfc3339(), "2026-06-01T05:00:00+00:00");
     assert_eq!(at.timezone(), Some("Asia/Tokyo"));
     assert_eq!(at.offset_minutes(), 9 * 60);
 }
@@ -159,7 +161,7 @@ fn an_offset_on_t_keeps_its_instant_in_the_zone_named() {
     env.ok(&["timezone", "Asia/Tokyo", "-t", "2026-06-01T12:00+02:00"]);
     let entry = env.only();
     let at = entry.at.as_ref().unwrap();
-    assert_eq!(at.utc().to_rfc3339(), "2026-06-01T10:00:00+00:00");
+    assert_eq!(at.timestamp().to_rfc3339(), "2026-06-01T10:00:00+00:00");
     assert_eq!(at.timezone(), Some("Asia/Tokyo"));
     assert_eq!(at.offset_minutes(), 9 * 60);
 }
@@ -173,7 +175,7 @@ mod moved {
     /// The entry at 10:00+02:00 on 2026-06-03, in Tokyo as 17:00.
     fn assert_in_tokyo(entry: &Entry) {
         let at = entry.at.as_ref().unwrap();
-        assert_eq!(at.utc().to_rfc3339(), "2026-06-03T08:00:00+00:00");
+        assert_eq!(at.timestamp().to_rfc3339(), "2026-06-03T08:00:00+00:00");
         assert_eq!(at.timezone(), Some("Asia/Tokyo"));
         assert_eq!(at.offset_minutes(), 9 * 60);
     }
@@ -351,8 +353,8 @@ fn an_update_of_its_state_moves_the_entry_to_that_zone() {
     let after = env.only();
     assert_eq!(zone_of(&after), Some("Europe/Paris"));
     assert_eq!(
-        after.at.as_ref().unwrap().utc(),
-        before.at.as_ref().unwrap().utc()
+        after.at.as_ref().unwrap().timestamp(),
+        before.at.as_ref().unwrap().timestamp()
     );
 }
 
@@ -643,7 +645,7 @@ fn a_field_named_by_key_is_at_the_clock_of_the_zone_it_names() {
         "2026-06-01T14:00",
     ]);
     let at = env.only().at.unwrap();
-    assert_eq!(at.utc().to_rfc3339(), "2026-06-01T05:00:00+00:00");
+    assert_eq!(at.timestamp().to_rfc3339(), "2026-06-01T05:00:00+00:00");
     assert_eq!(at.timezone(), Some("Asia/Tokyo"));
     let err = env.refused(&["switch", "field=timezone", "Asia/Seoul", "-z", "Asia/Tokyo"]);
     assert!(err.contains("disagrees"), "{err}");
@@ -670,12 +672,12 @@ fn retime_refuses_a_z_that_disagrees() {
     }
     let after = env.only().at.unwrap();
     assert_eq!(
-        (after.utc(), &after.timezone()),
-        (before.utc(), &before.timezone())
+        (after.timestamp(), &after.timezone()),
+        (before.timestamp(), &before.timezone())
     );
     env.ok(&["retime", "_LAST", "11:00", "-z", "Asia/Tokyo"]);
     let at = env.only().at.unwrap();
-    assert_eq!(at.utc().to_rfc3339(), "2026-06-01T02:00:00+00:00");
+    assert_eq!(at.timestamp().to_rfc3339(), "2026-06-01T02:00:00+00:00");
 
     env.ok(&["timezone", "IGNORED", "-t", "2026-06-02T10:00"]);
     env.ok(&["retime", "_LAST", "-z", "Europe/Berlin"]);
@@ -796,8 +798,8 @@ mod follow {
     }
 
     fn assert_instant(got: &(String, String), utc: &str, zone: &str) {
-        let at: chrono::DateTime<chrono::Utc> = got.0.parse().unwrap();
-        let want: chrono::DateTime<chrono::Utc> = utc.parse().unwrap();
+        let at: Timestamp = got.0.parse().unwrap();
+        let want: Timestamp = utc.parse().unwrap();
         assert_eq!((at, got.1.as_str()), (want, zone));
     }
 
@@ -861,8 +863,8 @@ mod follow {
         let (hid, _) = sql(&env, "SELECT hid, '' FROM entries WHERE field = 'coffee'").remove(0);
         let at = db.get_entry(&hid).unwrap().at.unwrap();
         assert_eq!(at.timezone(), Some(LISBON));
-        let clock = at.utc() + chrono::TimeDelta::minutes(at.offset_minutes().into());
-        assert_eq!(clock.format("%H:%M").to_string(), "08:00", "{at:?}");
+        let clock = at.timestamp() + SignedDuration::from_mins(at.offset_minutes().into());
+        assert_eq!(clock.strftime("%H:%M").to_string(), "08:00", "{at:?}");
     }
 
     #[test]
@@ -1042,7 +1044,7 @@ mod follow {
             .find_map(|e| (e.state == Some(json!(TOKYO))).then(|| e.at.clone().unwrap()));
         let at = at.unwrap();
         assert_eq!(at.timezone(), Some(TOKYO));
-        assert_eq!(at.utc().to_rfc3339(), "2026-03-10T23:00:00+00:00");
+        assert_eq!(at.timestamp().to_rfc3339(), "2026-03-10T23:00:00+00:00");
     }
 
     /// `-T` beside no key has no instant, so a device elsewhere is not asked.
@@ -1454,7 +1456,7 @@ mod read {
         assert_eq!(at.timezone(), Some("Europe/Berlin"));
         let now: Value =
             serde_json::from_str(&ok(&env, &["nowview", "-yyyt", "3", "--json"])).unwrap();
-        assert_eq!(now["at_ms"], json!(at.utc().timestamp_millis()));
+        assert_eq!(now["at_ms"], json!(at.timestamp().timestamp_millis()));
 
         // `--center` alone is read so too: as `-z` naming that day's zone.
         let day = at.civil().date();
@@ -1489,14 +1491,14 @@ mod read {
         let three = body(&env, "3:00");
         let (count, earliest) = stats(&env, &["body", "-yyyt", "3"]);
         assert_eq!(count, json!(1), "only the 03:00 Berlin entry");
-        let earliest = chrono::DateTime::parse_from_rfc3339(earliest.as_str().unwrap()).unwrap();
+        let earliest = parse_rfc3339(earliest.as_str().unwrap()).unwrap();
         let three = at(&env, &three);
-        assert_eq!(earliest.to_utc(), three.utc());
+        assert_eq!(earliest, three.timestamp());
         // `-z` still wins: 03:00 in Bangkok on that day holds both. The day
         // is named, since `-yyy -z Bangkok` counts back from Bangkok's today,
         // a day ahead of Berlin's from 17:00 to 23:00 UTC (da-ocpkn).
-        let day = (three.utc() + chrono::Duration::minutes(three.offset_minutes().into()))
-            .format("%Y-%m-%d 03:00")
+        let day = (three.timestamp() + SignedDuration::from_mins(three.offset_minutes().into()))
+            .strftime("%Y-%m-%d 03:00")
             .to_string();
         assert_eq!(stats(&env, &["body", "-t", &day]).0, json!(1));
         assert_eq!(

@@ -2,6 +2,8 @@
 //! a ~50 MB import used to run in silence. Stdout stays the command's own —
 //! backup and restore pipe JSONL through it.
 
+use datum_parse::time::TimestampExt;
+use jiff::{SignedDuration, Timestamp};
 use std::io::Write;
 use std::process::{Output, Stdio};
 
@@ -30,10 +32,10 @@ fn datum(db: &std::path::Path, args: &[&str], stdin: &[u8]) -> Output {
 #[test]
 fn v2import_and_restore_report_progress_on_stderr_only() {
     let dir = tempfile::tempdir().unwrap();
-    let base: chrono::DateTime<chrono::Utc> = "2025-01-01T00:00:00Z".parse().unwrap();
+    let base: Timestamp = "2025-01-01T00:00:00Z".parse().unwrap();
     let docs: Vec<_> = (0..N)
         .map(|i| {
-            let utc = (base + chrono::Duration::minutes(i as i64)).to_rfc3339();
+            let utc = (base + SignedDuration::from_mins(i as i64)).to_rfc3339();
             serde_json::json!({
                 "_id": format!("coffee:{utc}"),
                 "data": {"field": "coffee", "occurTime": {"utc": utc, "o": 0}},

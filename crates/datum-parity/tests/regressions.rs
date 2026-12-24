@@ -11,9 +11,9 @@
 //! daydumb's renderer drifts from the algorithm here, this whole
 //! module fails fast.
 
-use datum_core::time::chrono_compat::timestamp;
 use datum_parity::colors::{contrast_text_color, field_color, md5_color, state_color};
 use datum_parity::specs;
+use jiff::Timestamp;
 
 /// **da-438y** — `kit_color::resolve_color` returned an HSL-from-12-md5-bytes
 /// hex for the missing-color case, which kit-install then stored on
@@ -183,7 +183,7 @@ fn da_zwct_a_duration_block_precedes_its_at() {
     )
     .expect("the captured dayview duration-block golden");
 
-    let attr = |name: &str| -> chrono::DateTime<chrono::Utc> {
+    let attr = |name: &str| -> Timestamp {
         let needle = format!("{name}=\"");
         let at = svg.find(&needle).unwrap_or_else(|| {
             panic!("golden must carry {name} — recapture it with PARITY_REGEN=1")
@@ -198,31 +198,30 @@ fn da_zwct_a_duration_block_precedes_its_at() {
     // What datum was told: the block's own time is 12:30 local (11:30Z
     // on this fixture's day), and it lasted 30 minutes. What datum drew:
     assert_eq!(
-        (block_end - block_start).num_minutes(),
+        (block_end - block_start).as_mins(),
         30,
         "the golden's block is the 30 minutes the fixture asked for"
     );
     assert_eq!(
         block_end,
-        "2024-01-15T11:30:00Z"
-            .parse::<chrono::DateTime<chrono::Utc>>()
-            .unwrap(),
+        "2024-01-15T11:30:00Z".parse::<Timestamp>().unwrap(),
         "datum ENDS the block at the entry's own time"
     );
 
     // The same row in daydumb's model, and the same two instants out.
-    let occur = DatumTime::from_utc_and_tz(block_end, "UTC").expect("UTC is a known zone");
+    let occur = DatumTime::from_utc_and_tz(datum_core::time::chrono_compat::utc(block_end), "UTC")
+        .expect("UTC is a known zone");
     let mut e = Entry::new("work", Verb::Block, None, None, Some(occur), None, "d1");
     e.dur = Some(Dur::of_secs(1800));
 
     assert_eq!(
-        e.at.as_ref().unwrap().utc(),
+        e.at.as_ref().unwrap().timestamp(),
         block_end,
         "daydumb stores the block's END in at"
     );
     assert_eq!(
         e.computed_start_utc().unwrap(),
-        timestamp(block_start),
+        block_start,
         "and derives its start by walking the duration BACK — the reading \
          `durationBlocks.ts` has always had"
     );

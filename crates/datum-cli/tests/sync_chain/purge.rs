@@ -1,7 +1,8 @@
 //! `sync chain purge --data | --all` (da-qzrj9): the chain-wide hard purge,
 //! carried out by each copy as it comes to hold the order.
 
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, parse_rfc3339};
+use jiff::SignedDuration;
 
 use super::*;
 
@@ -598,9 +599,9 @@ fn a_revert_preview_names_its_span_on_the_readers_clock() {
     assert!(b.send(&a).0);
     let p = json(&a.ok(&["sync", "chain", "expel", "b", "--unjoin", "--json"]));
     let kathmandu = |at: &serde_json::Value| {
-        let at = chrono::DateTime::parse_from_rfc3339(at.as_str().unwrap()).unwrap();
-        let east = chrono::FixedOffset::east_opt(5 * 3600 + 45 * 60).unwrap();
-        at.with_timezone(&east).format("%H:%M").to_string()
+        let at = parse_rfc3339(at.as_str().unwrap()).unwrap();
+        let east = jiff::tz::Offset::from_seconds(5 * 3600 + 45 * 60).unwrap();
+        east.to_datetime(at).strftime("%H:%M").to_string()
     };
     let out = a
         .cmd(&["sync", "chain", "expel", "b", "--unjoin"])
@@ -631,10 +632,10 @@ fn a_purge_backup_is_never_written_through_a_link_planted_at_its_name() {
     let elsewhere = tempfile::tempdir().unwrap();
     let existing = elsewhere.path().join("existing");
     std::fs::write(&existing, "not a backup").unwrap();
-    let now = utc_now();
+    let now = now_timestamp();
     let mut planted = Vec::new();
     for s in 0..60 {
-        let stamp = (now + chrono::Duration::seconds(s)).format("%Y%m%dT%H%M%SZ");
+        let stamp = (now + SignedDuration::from_secs(s)).strftime("%Y%m%dT%H%M%SZ");
         let link = a.tmp.path().join(format!("data.db.purge-{stamp}.jsonl.gz"));
         let to = match s % 2 {
             0 => elsewhere.path().join(format!("dangling-{s}")),

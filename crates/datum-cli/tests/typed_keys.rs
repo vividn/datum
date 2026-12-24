@@ -9,7 +9,7 @@ use crate::common;
 use common::run_cli;
 use datum_core::db::Db;
 use datum_core::test_util::{fresh_db, logged_entries};
-use datum_parse::time::DatumTime;
+use datum_parse::time::{DatumTime, TimestampExt};
 use serde_json::{json, Value};
 
 /// `run` with one key of each spec type.
@@ -37,7 +37,7 @@ fn log(db: &Db, field: &str, kv: &str) -> Result<Value, String> {
             let entries = logged_entries(db, field);
             let latest = entries
                 .iter()
-                .max_by_key(|e| e.at.as_ref().map(|t| t.utc()));
+                .max_by_key(|e| e.at.as_ref().map(|t| t.timestamp()));
             let data = latest.unwrap().data.clone().unwrap();
             Ok(data[kv.split_once('=').unwrap().0].clone())
         }
@@ -118,7 +118,7 @@ fn a_suffix_typed_key_parses_or_refuses() {
     let instant = |kv| DatumTime::from_v2_json(&log(&db, "task", kv).unwrap()).expect(kv);
     let wake = instant("wake_time=07:15").civil();
     assert_eq!(wake.strftime("%F %T").to_string(), "2026-10-07 07:15:00");
-    let next = instant("next_time=2026-05-03T00:00:00Z").utc();
+    let next = instant("next_time=2026-05-03T00:00:00Z").timestamp();
     assert_eq!(next.to_rfc3339(), "2026-05-03T00:00:00+00:00");
 }
 
@@ -143,7 +143,9 @@ fn a_datetime_is_the_time_keys_instant_as_a_wall_clock() {
         let (a, t) = (format!("seen={v}"), format!("wake_time={v}"));
         run_cli(&["occur", "run", &a, &t, "-t", &at], &db).unwrap();
         let entries = logged_entries(&db, "run");
-        let latest = entries.iter().max_by_key(|e| e.at.clone().unwrap().utc());
+        let latest = entries
+            .iter()
+            .max_by_key(|e| e.at.clone().unwrap().timestamp());
         let data = latest.unwrap().data.clone().unwrap();
         let wake = DatumTime::from_v2_json(&data["wake_time"]).expect(v);
         let wall = wake.civil();
@@ -432,7 +434,7 @@ fn a_spec_types_no_key_called_at() {
     let [e] = &logged_entries(&db, "run")[..] else {
         panic!("one entry");
     };
-    let t = e.at.as_ref().unwrap().utc().to_rfc3339();
+    let t = e.at.as_ref().unwrap().timestamp().to_rfc3339();
     assert_eq!(t, "2026-10-07T09:00:00+00:00");
     assert_eq!(e.data, None);
 }

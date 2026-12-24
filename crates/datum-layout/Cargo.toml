@@ -9,7 +9,7 @@ default = []
 wasm = []
 
 [dependencies]
-chrono = { workspace = true }
+jiff = { workspace = true }
 serde = { workspace = true }
 unicode-width = { workspace = true }
 # Scopes the ids inside a field's SVG icon to it (da-ui2st).

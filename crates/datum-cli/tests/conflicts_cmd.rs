@@ -11,10 +11,12 @@
 //! — integrity findings resolve by fixing the data — and
 //! `auto_resolve_is_not_a_conflicts_subcommand` keeps it removed.
 
+use datum_parse::time::parse_rfc3339;
 use std::path::PathBuf;
 
 use datum_core::db::Db;
 use datum_core::integrity::{IntegrityKind, ListFilter};
+use jiff::SignedDuration;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -261,8 +263,8 @@ fn a_sides_time_is_on_the_readers_clock_to_the_second() {
     let mut seen = 0;
     for side in sides {
         let instant = side["hlc"].as_str().unwrap().split('/').next().unwrap();
-        let t = chrono::DateTime::parse_from_rfc3339(instant).unwrap();
-        let clock = (t + chrono::Duration::hours(2)).format("%H:%M:%S");
+        let t = parse_rfc3339(instant).unwrap();
+        let clock = (t + SignedDuration::from_hours(2)).strftime("%H:%M:%S");
         let shown = list.contains(&format!("{clock}  ")) || list.contains(&format!(", {clock}\n"));
         assert!(shown, "{instant} is not {clock} at +02:\n{list}");
         assert!(

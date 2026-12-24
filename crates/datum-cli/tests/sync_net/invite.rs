@@ -1,6 +1,7 @@
 //! An invite and its redeeming: who joins, what they are told, and who is refused.
 
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, parse_rfc3339};
+use jiff::{SignedDuration, Timestamp};
 
 use super::*;
 
@@ -49,18 +50,18 @@ fn an_invite_names_its_expiry_on_the_readers_clock() {
     let a = Copy::new();
     // The clock alone: a date before it, on another day, is the helper's
     // rule, and a midnight between the reads would make it either.
-    let kathmandu = |at: chrono::DateTime<chrono::Utc>| {
-        let east = chrono::FixedOffset::east_opt(5 * 3600 + 45 * 60).unwrap();
-        format!("{}.", at.with_timezone(&east).format("%H:%M"))
+    let kathmandu = |at: Timestamp| {
+        let east = jiff::tz::Offset::from_seconds(5 * 3600 + 45 * 60).unwrap();
+        format!("{}.", east.to_datetime(at).strftime("%H:%M"))
     };
-    let ten = chrono::Duration::minutes(10);
-    let before = kathmandu(utc_now() + ten);
+    let ten = SignedDuration::from_mins(10);
+    let before = kathmandu(now_timestamp() + ten);
     let mut inviting = Serving::of(
         a.cmd(&["sync", "chain", "invite", "--expires", "10m"])
             .env("TZ", "Asia/Kathmandu"),
     );
     let line = inviting.lines_until("One-time invite");
-    let after = kathmandu(utc_now() + ten);
+    let after = kathmandu(now_timestamp() + ten);
     assert!(
         (line.contains(&before) || line.contains(&after)) && !line.contains('Z'),
         "{before} or {after} in {line}"
@@ -168,11 +169,11 @@ fn a_member_that_never_answers_is_offline_and_one_that_refuses_is_an_error() {
     assert!(error.contains("could not reach"), "{row}");
     assert!(row["error_at"].is_string(), "{row}");
     // On the reader's clock, as the notices are (da-jb4ln).
-    let seen = chrono::DateTime::parse_from_rfc3339(row["last_seen"].as_str().unwrap()).unwrap();
-    let seen = seen.with_timezone(&chrono::FixedOffset::east_opt(2 * 3600).unwrap());
+    let seen = parse_rfc3339(row["last_seen"].as_str().unwrap()).unwrap();
+    let seen = jiff::tz::offset(2).to_datetime(seen);
     let said = line(&b);
     assert!(
-        said.contains(" offline ") && said.contains(&seen.format("%H:%M").to_string()),
+        said.contains(" offline ") && said.contains(&seen.strftime("%H:%M").to_string()),
         "{said}"
     );
     assert!(!said.contains("could not reach"), "{said}");
@@ -230,14 +231,11 @@ fn sync_names_its_members_first_and_each_as_it_ends() {
         "{up} said only {gap:?} before {down}: {text:?}"
     );
     let seen = entry_of(&a, "status", &c);
-    use datum_parse::time::chrono_compat::civil;
-    let east = chrono::FixedOffset::east_opt(5 * 3600 + 45 * 60).unwrap();
-    let seen = chrono::DateTime::parse_from_rfc3339(seen["last_seen"].as_str().unwrap())
-        .unwrap()
-        .with_timezone(&east);
-    let today = civil(&utc_now().with_timezone(&east)).date();
+    let east = jiff::tz::Offset::from_seconds(5 * 3600 + 45 * 60).unwrap();
+    let seen = east.to_datetime(parse_rfc3339(seen["last_seen"].as_str().unwrap()).unwrap());
+    let today = east.to_datetime(now_timestamp()).date();
     let seen = seen
-        .format(if civil(&seen).date() == today {
+        .strftime(if seen.date() == today {
             "%H:%M"
         } else {
             "%Y-%m-%d %H:%M"

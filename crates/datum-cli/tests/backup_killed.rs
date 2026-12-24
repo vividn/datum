@@ -2,6 +2,8 @@
 //! the previous backup, never a cut file that a restore reads as the whole
 //! database and deletes what the cut dropped.
 
+use datum_parse::time::TimestampExt;
+use jiff::{SignedDuration, Timestamp};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -52,10 +54,10 @@ fn kill_partway(dir: &Path, extra: &[&str]) {
 fn a_backup_killed_partway_leaves_its_path_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
-    let base: chrono::DateTime<chrono::Utc> = "2025-01-01T00:00:00Z".parse().unwrap();
+    let base: Timestamp = "2025-01-01T00:00:00Z".parse().unwrap();
     let docs: Vec<_> = (0..N)
         .map(|i| {
-            let utc = (base + chrono::Duration::minutes(i as i64)).to_rfc3339();
+            let utc = (base + SignedDuration::from_mins(i as i64)).to_rfc3339();
             serde_json::json!({
                 "_id": format!("coffee:{utc}"),
                 "data": {"field": "coffee", "occurTime": {"utc": utc, "o": 0}},

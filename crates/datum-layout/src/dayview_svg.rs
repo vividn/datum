@@ -1290,9 +1290,9 @@ fn now_chunk_close(id: Option<&str>) -> String {
 
 /// An instant as a mark's data carries it: ISO, UTC, to the millisecond —
 /// the way a slug writes it.
-fn iso(ms: i64) -> String {
-    chrono::DateTime::from_timestamp_millis(ms)
-        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+pub(crate) fn iso(ms: i64) -> String {
+    jiff::Timestamp::from_millisecond(ms)
+        .map(|t| format!("{t:.3}"))
         .unwrap_or_default()
 }
 

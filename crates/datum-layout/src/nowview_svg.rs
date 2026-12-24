@@ -149,9 +149,7 @@ fn instant_line(layout: &DayviewLayout, at: i64) -> String {
         Orientation::Horizontal => (along, edge, along, cross),
         Orientation::Vertical => (edge, along, layout.time_axis_height + cross, along),
     };
-    let iso = chrono::DateTime::from_timestamp_millis(at)
-        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
-        .unwrap_or_default();
+    let iso = crate::dayview_svg::iso(at);
     [("rgba(0, 0, 0, 0.6)", 3.5), ("#ffffff", 1.5)]
         .iter()
         .map(|(stroke, width)| {

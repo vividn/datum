@@ -4,6 +4,7 @@
 //! the way the tail does — checked here against the tail's own `--json`
 //! rows for the same database, not against a second copy of the rules.
 
+use datum_parse::time::{parse_millis, rfc3339::millis_text};
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -93,9 +94,7 @@ fn marks(svg: &str) -> Vec<Mark> {
 }
 
 fn instant(iso: &str) -> i64 {
-    chrono::DateTime::parse_from_rfc3339(iso)
-        .expect("ISO instant")
-        .timestamp_millis()
+    parse_millis(iso).expect("ISO instant")
 }
 
 /// Each mark is its row as the tail reads it: same field, the tail's
@@ -230,10 +229,7 @@ fn html_output_carries_the_titles() {
         .find(|r| r["time"].as_str().is_some_and(|t| t.contains("T14:05")))
         .expect("the 14:05 row");
     let hid = row["hid"].as_str().unwrap();
-    let created =
-        chrono::DateTime::from_timestamp_millis(instant(row["create_time"].as_str().unwrap()))
-            .unwrap()
-            .format("%Y-%m-%dT%H:%M:%S%.3fZ");
+    let created = millis_text(instant(row["create_time"].as_str().unwrap()));
     assert!(
         html.contains(&format!(
             r#"data-field="coffee" data-state="∅" data-id="{hid}" data-at="2026-01-15T20:05:00.000Z" data-created="{created}"><title>coffee</title></circle>"#

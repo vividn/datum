@@ -4,7 +4,8 @@
 //! Runs the real binary so both surfaces are read off stdout, as a person
 //! reads them.
 
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, TimestampExt};
+use jiff::SignedDuration;
 
 struct Env {
     tmp: tempfile::TempDir,
@@ -197,7 +198,7 @@ fn glyph_by_maps_a_data_key_and_an_unmapped_value_draws_the_field_glyph() {
 #[test]
 fn a_double_width_glyph_draws_the_dot_in_the_band_so_no_column_moves() {
     let env = Env::new();
-    let at = (utc_now() - chrono::Duration::minutes(30)).to_rfc3339();
+    let at = (now_timestamp() - SignedDuration::from_mins(30)).to_rfc3339();
     env.run(&["occur", "coffee", "size=large", "-t", &at]);
     env.run(&["occur", "tea", "size=large", "-t", &at]);
     env.run(&[

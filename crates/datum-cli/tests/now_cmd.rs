@@ -11,11 +11,9 @@
 //! from P0 (da-5mf8) to confirm `cmd_now` is wired up.
 
 use crate::common;
-use datum_parse::time::chrono_compat::timestamp;
 
 use std::collections::HashMap;
 
-use chrono::Duration;
 use common::run_cli;
 use datum_cli::output::{render_snapshot, strip_ansi};
 use datum_core::db::{
@@ -24,7 +22,8 @@ use datum_core::db::{
 use datum_core::entry::{Entry, Verb};
 use datum_core::test_util::{entry_builder, fresh_db};
 use datum_core::time::{DatumTime, Zone};
-use datum_parse::time::{now_timestamp, system_now, utc_now};
+use datum_parse::time::{now_timestamp, system_now};
+use jiff::SignedDuration;
 use serde_json::{json, Value as JsonValue};
 
 // ─── da-adoi: test-side snapshot builder ─────────────────────────────────────
@@ -51,10 +50,10 @@ fn build_snapshot(
         if tf.ignored {
             if show_ignored {
                 let entry = latest.get(&tf.field);
-                let since = entry.and_then(|e| e.at.as_ref()).map(|t| t.utc());
+                let since = entry.and_then(|e| e.at.as_ref()).map(|t| t.timestamp());
                 snap.ignored.push(NowFieldIgnored {
                     field: tf.field.clone(),
-                    since: since.map(timestamp),
+                    since,
                     color: tf.color.clone(),
                 });
             }
@@ -70,12 +69,12 @@ fn build_snapshot(
             }),
             Some(e) => {
                 let state = e.state.clone().unwrap_or(JsonValue::Null);
-                let since = e.at.as_ref().map(|t| t.utc());
+                let since = e.at.as_ref().map(|t| t.timestamp());
                 if is_truthy(&state) {
                     snap.active.push(NowFieldActive {
                         field: tf.field.clone(),
                         state,
-                        since: since.map(timestamp),
+                        since,
                         verb: e.verb.to_string(),
                         color: tf.color.clone(),
                         entry: e.clone(),
@@ -83,8 +82,8 @@ fn build_snapshot(
                 } else {
                     snap.tracked_false.push(NowFieldTrackedFalse {
                         field: tf.field.clone(),
-                        since: since.map(timestamp),
-                        last_event: since.map(timestamp),
+                        since,
+                        last_event: since,
                         color: tf.color.clone(),
                         entry: Some(e.clone()),
                     });
@@ -325,12 +324,12 @@ fn now_resumes_the_state_a_block_interrupted() {
     run_cli(&["switch", "work", "datum", "-t", "-180"], &db).expect("switch dispatch");
     run_cli(&["end", "work", "12m", "-t", "-60"], &db).expect("end dispatch");
 
-    let now = utc_now();
+    let now = now_timestamp();
     let snapshot = |mins: i64| {
         db.current_now(&datum_core::db::NowFilter {
             include_tracked_false: true,
             include_ignored: true,
-            snapshot_time: Some(timestamp(now + Duration::minutes(mins))),
+            snapshot_time: Some(now + SignedDuration::from_mins(mins)),
             fields: Vec::new(),
         })
         .expect("current_now")
@@ -374,7 +373,7 @@ fn now_resumes_the_state_a_block_interrupted() {
     let block = db.entries_for_field("work", Some(1)).expect("rows")[0].clone();
     // da-zwct: the block's trailing edge IS its stored instant; the
     // twelve minutes it lasted lie before it, so no arithmetic here.
-    let resumed_at = block.at.expect("block occur").utc();
+    let resumed_at = block.at.expect("block occur").timestamp();
     let row = snapshot(0)
         .active
         .into_iter()
@@ -382,7 +381,7 @@ fn now_resumes_the_state_a_block_interrupted() {
         .expect("work is active");
     assert_eq!(
         row.since,
-        Some(timestamp(resumed_at)),
+        Some(resumed_at),
         "`since` is the resume boundary, not the block's leading edge"
     );
     assert_eq!(
@@ -472,8 +471,12 @@ fn now_dispatches_end_to_end_via_run_cli() {
 #[test]
 fn render_old_stopped_field_uses_iso_date_prefix() {
     let now = DatumTime::now();
-    let stale_utc = now.utc() - Duration::days(60);
-    let stale = DatumTime::from_stored(stale_utc, now.offset_minutes(), now.timezone());
+    let stale_utc = now.timestamp() - SignedDuration::from_hours(1440);
+    let stale = DatumTime::from_stored(
+        datum_parse::time::chrono_compat::utc(stale_utc),
+        now.offset_minutes(),
+        now.timezone(),
+    );
     let tf = [tracked("nightlight")];
     let mut latest = HashMap::new();
     latest.insert(
@@ -490,10 +493,8 @@ fn render_old_stopped_field_uses_iso_date_prefix() {
 
     // The renderer reads the stale instant at its own offset in now's
     // zone, which may be across a DST change from now's (da-wd6r5).
-    let render_offset = Zone::of(&now)
-        .unwrap()
-        .offset_at(datum_parse::time::chrono_compat::timestamp(stale_utc));
-    let expected = stale_utc
+    let render_offset = Zone::of(&now).unwrap().offset_at(stale_utc);
+    let expected = datum_parse::time::chrono_compat::utc(stale_utc)
         .with_timezone(&render_offset)
         .format("%Y-%m-%d")
         .to_string();
@@ -705,11 +706,11 @@ fn empty_snapshot() -> NowSnapshot {
 
 fn active_row(field: &str, state: &str) -> NowFieldActive {
     let e = switch_entry(field, state);
-    let since = e.at.as_ref().map(|t| t.utc());
+    let since = e.at.as_ref().map(|t| t.timestamp());
     NowFieldActive {
         field: field.to_string(),
         state: json!(state),
-        since: since.map(timestamp),
+        since,
         verb: "switch".to_string(),
         color: None,
         entry: e,
@@ -747,11 +748,11 @@ fn snapshot_render_default_shows_only_active() {
 fn snapshot_render_tracked_false_uses_dim_block() {
     let mut snap = empty_snapshot();
     snap.active.push(active_row("mood", "happy"));
-    let last_event = utc_now() - chrono::Duration::minutes(15);
+    let last_event = now_timestamp() - SignedDuration::from_mins(15);
     snap.tracked_false.push(NowFieldTrackedFalse {
         field: "screens".to_string(),
-        since: Some(timestamp(last_event)),
-        last_event: Some(timestamp(last_event)),
+        since: Some(last_event),
+        last_event: Some(last_event),
         color: None,
         entry: None,
     });
@@ -861,19 +862,19 @@ fn now_time_travel_returns_past_state_not_present() {
     // Two switches on `mood`: "happy" 90 minutes ago, "sad" 30 minutes
     // ago. A snapshot at "1 hour ago" should resolve to "happy" — the
     // "sad" entry is in the future relative to that anchor.
-    let now = utc_now();
-    let ninety_min_ago = now - Duration::minutes(90);
-    let thirty_min_ago = now - Duration::minutes(30);
+    let now = now_timestamp();
+    let ninety_min_ago = now - SignedDuration::from_mins(90);
+    let thirty_min_ago = now - SignedDuration::from_mins(30);
 
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(json!("happy"))
-        .time_start_utc(timestamp(ninety_min_ago))
+        .time_start_utc(ninety_min_ago)
         .insert(&db);
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(json!("sad"))
-        .time_start_utc(timestamp(thirty_min_ago))
+        .time_start_utc(thirty_min_ago)
         .insert(&db);
 
     // Live snapshot: latest is "sad".
@@ -888,7 +889,7 @@ fn now_time_travel_returns_past_state_not_present() {
     // Snapshot pinned to 1 hour ago: should resolve to "happy".
     let past = db
         .current_now(&NowFilter {
-            snapshot_time: Some(timestamp(now - Duration::hours(1))),
+            snapshot_time: Some(now - SignedDuration::from_hours(1)),
             fields: Vec::new(),
             ..NowFilter::default()
         })
@@ -900,7 +901,7 @@ fn now_time_travel_returns_past_state_not_present() {
         .expect("mood active in past snapshot");
     assert_eq!(past_mood.state, json!("happy"));
     // The snapshot's `now` field is the anchor, not wall-clock now.
-    assert_eq!(past.now, timestamp(now - Duration::hours(1)));
+    assert_eq!(past.now, now - SignedDuration::from_hours(1));
 }
 
 /// `datum now -a` is the new (da-tx8j) shorthand for "include
@@ -951,27 +952,27 @@ fn now_time_travel_combines_with_tracked_false_layer() {
     use datum_core::entry::Verb;
     let db = fresh_db();
 
-    let now = utc_now();
-    let two_h_ago = now - Duration::hours(2);
-    let thirty_min_ago = now - Duration::minutes(30);
+    let now = now_timestamp();
+    let two_h_ago = now - SignedDuration::from_hours(2);
+    let thirty_min_ago = now - SignedDuration::from_mins(30);
 
     // `coffee` was switched-off 2h ago, then on 30m ago. At "1h ago",
     // coffee was OFF (false).
     entry_builder("coffee")
         .verb(Verb::Switch)
         .state(json!(false))
-        .time_start_utc(timestamp(two_h_ago))
+        .time_start_utc(two_h_ago)
         .insert(&db);
     entry_builder("coffee")
         .verb(Verb::Switch)
         .state(json!(true))
-        .time_start_utc(timestamp(thirty_min_ago))
+        .time_start_utc(thirty_min_ago)
         .insert(&db);
 
     let snap = db
         .current_now(&NowFilter {
             include_tracked_false: true,
-            snapshot_time: Some(timestamp(now - Duration::hours(1))),
+            snapshot_time: Some(now - SignedDuration::from_hours(1)),
             fields: Vec::new(),
             ..NowFilter::default()
         })
@@ -1003,17 +1004,17 @@ fn now_time_travel_classifies_ignored_at_anchor_not_wall_clock() {
     use datum_core::entry::Verb;
     let db = fresh_db();
 
-    let now = utc_now();
+    let now = now_timestamp();
     // `mood` active 3h ago, switched IGNORED 1h ago.
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(json!("happy"))
-        .time_start_utc(timestamp(now - Duration::hours(3)))
+        .time_start_utc(now - SignedDuration::from_hours(3))
         .insert(&db);
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(json!("IGNORED"))
-        .time_start_utc(timestamp(now - Duration::hours(1)))
+        .time_start_utc(now - SignedDuration::from_hours(1))
         .insert(&db);
 
     // Live: mood is ignored — absent from active, present in the
@@ -1039,7 +1040,7 @@ fn now_time_travel_classifies_ignored_at_anchor_not_wall_clock() {
     let past = db
         .current_now(&NowFilter {
             include_ignored: true,
-            snapshot_time: Some(timestamp(now - Duration::hours(2))),
+            snapshot_time: Some(now - SignedDuration::from_hours(2)),
             fields: Vec::new(),
             ..NowFilter::default()
         })
@@ -1065,12 +1066,12 @@ fn now_time_travel_excludes_fields_born_after_anchor() {
     use datum_core::entry::Verb;
     let db = fresh_db();
 
-    let now = utc_now();
+    let now = now_timestamp();
     // `coffee`'s first-ever entry is 30 minutes ago.
     entry_builder("coffee")
         .verb(Verb::Switch)
         .state(json!(true))
-        .time_start_utc(timestamp(now - Duration::minutes(30)))
+        .time_start_utc(now - SignedDuration::from_mins(30))
         .insert(&db);
 
     // Snapshot anchored 2h ago: coffee hadn't been seen yet — unseen
@@ -1079,7 +1080,7 @@ fn now_time_travel_excludes_fields_born_after_anchor() {
     let past = db
         .current_now(&NowFilter {
             include_tracked_false: true,
-            snapshot_time: Some(timestamp(now - Duration::hours(2))),
+            snapshot_time: Some(now - SignedDuration::from_hours(2)),
             fields: Vec::new(),
             ..NowFilter::default()
         })

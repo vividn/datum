@@ -2,23 +2,21 @@
 //! reader's clock, as `sync status` does (da-awd9c); `--json` keeps the
 //! stored instants.
 
-use datum_parse::time::{chrono_compat::civil, utc_now};
+use datum_parse::time::{now_timestamp, parse_rfc3339};
 
 use super::*;
 
 /// `at` as a reader at +02 reads it: the time alone today.
 fn at_plus_two(at: &str) -> String {
-    let zone = chrono::FixedOffset::east_opt(2 * 3600).unwrap();
-    let t = chrono::DateTime::parse_from_rfc3339(at)
-        .unwrap()
-        .with_timezone(&zone);
-    let today = civil(&utc_now().with_timezone(&zone)).date();
-    let format = if civil(&t).date() == today {
+    let zone = jiff::tz::offset(2);
+    let t = zone.to_datetime(parse_rfc3339(at).unwrap());
+    let today = zone.to_datetime(now_timestamp()).date();
+    let format = if t.date() == today {
         "%H:%M"
     } else {
         "%Y-%m-%d %H:%M"
     };
-    t.format(format).to_string()
+    t.strftime(format).to_string()
 }
 
 #[test]

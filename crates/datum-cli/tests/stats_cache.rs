@@ -8,18 +8,17 @@
 //! stats` names a cached day that does not agree.
 
 use crate::common;
-use datum_core::time::chrono_compat::timestamp;
 
 use std::io::Write;
 use std::process::Stdio;
 
-use chrono::{DateTime, Duration, Utc};
 use common::run_cli;
 use datum_cli::args::{StatsArgs, StatsPeriod};
 use datum_commands::commands::stats::{check_sample, compute_all_fields, compute_stats};
 use datum_core::db::{Db, ListParams};
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, freeze_time};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
 const NOW: &str = "2026-06-15T12:00:00Z";
@@ -44,11 +43,11 @@ impl Lcg {
 /// bool and the string, whose label is one and whose class is not.
 fn seed(db: &Db) {
     let mut rng = Lcg(7);
-    let end: DateTime<Utc> = NOW.parse().unwrap();
-    let start = end - Duration::days(400);
-    let mut step = |t: &mut DateTime<Utc>, hours: u64| {
-        *t += Duration::minutes(60 + rng.next(hours * 60) as i64)
-            + Duration::nanoseconds(rng.next(1_000_000_000) as i64);
+    let end: Timestamp = NOW.parse().unwrap();
+    let start = end - SignedDuration::from_hours(9600);
+    let mut step = |t: &mut Timestamp, hours: u64| {
+        *t += SignedDuration::from_mins(60 + rng.next(hours * 60) as i64)
+            + SignedDuration::from_nanos(rng.next(1_000_000_000) as i64);
         (*t < end, rng.next(1000))
     };
     let mut t = start;
@@ -62,8 +61,8 @@ fn seed(db: &Db) {
             entry_builder("activity")
                 .verb(Verb::Block)
                 .state(json!("run"))
-                .time_start_utc(timestamp(t - Duration::minutes(40)))
-                .time_end_utc(timestamp(t))
+                .time_start_utc(t - SignedDuration::from_mins(40))
+                .time_end_utc(t)
                 .insert(db);
         } else {
             let state = match states[r as usize % 4] {
@@ -71,14 +70,12 @@ fn seed(db: &Db) {
                 s => json!(s),
             };
             let builder = entry_builder("activity").verb(Verb::Switch).state(state);
-            builder.time_start_utc(timestamp(t)).insert(db);
+            builder.time_start_utc(t).insert(db);
         }
     }
     let mut t = start;
     while step(&mut t, 30).0 {
-        entry_builder("coffee")
-            .time_start_utc(timestamp(t))
-            .insert(db);
+        entry_builder("coffee").time_start_utc(t).insert(db);
     }
     let mut t = start;
     loop {
@@ -89,13 +86,13 @@ fn seed(db: &Db) {
         let state =
             [json!("happy"), json!("sad"), json!(false), json!("false")][r as usize % 4].clone();
         let builder = entry_builder("mood").verb(Verb::Switch).state(state);
-        builder.time_start_utc(timestamp(t)).insert(db);
+        builder.time_start_utc(t).insert(db);
     }
     // One in the future, which no closed day holds.
     entry_builder("activity")
         .verb(Verb::Switch)
         .state(json!("coding"))
-        .time_start_utc(timestamp(end + Duration::days(2)))
+        .time_start_utc(end + SignedDuration::from_hours(48))
         .insert(db);
 }
 
@@ -190,12 +187,12 @@ fn assert_same_over(db: &Db, after: &str, every: bool) {
 }
 
 fn hid_near(db: &Db, field: &str, at: &str) -> String {
-    let at: DateTime<Utc> = at.parse().unwrap();
+    let at: Timestamp = at.parse().unwrap();
     let rows = db
         .list_entries(&ListParams {
             fields: vec![field.into()],
-            start_utc: Some(timestamp(at)),
-            end_utc: Some(timestamp(at + Duration::days(3))),
+            start_utc: Some(at),
+            end_utc: Some(at + SignedDuration::from_hours(72)),
             ..Default::default()
         })
         .unwrap();

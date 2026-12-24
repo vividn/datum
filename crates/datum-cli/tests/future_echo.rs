@@ -6,21 +6,21 @@
 use std::path::Path;
 use std::process::Output;
 
-use chrono::{DateTime, Duration, FixedOffset, Timelike};
-use datum_parse::time::{chrono_compat::civil, utc_now};
+use datum_parse::time::{now_timestamp, parse_rfc3339};
+use jiff::{civil, tz::Offset, ToSpan};
 
 const HINT: &str = "note: `retime -y` to move to yesterday";
 
 /// A POSIX `TZ` whose clock reads about `h:m` now, and its offset.
-fn clock_reading(h: i64, m: i64) -> (String, FixedOffset) {
-    let now = utc_now();
-    let minutes = i64::from(now.hour() * 60 + now.minute());
+fn clock_reading(h: i64, m: i64) -> (String, Offset) {
+    let now = Offset::UTC.to_datetime(now_timestamp());
+    let minutes = i64::from(now.hour()) * 60 + i64::from(now.minute());
     let east = (h * 60 + m - minutes).rem_euclid(1440);
     let east = if east > 720 { east - 1440 } else { east };
     // POSIX's sign is west of UTC.
     let sign = if east < 0 { '+' } else { '-' };
     let tz = format!("XXX{sign}{:02}:{:02}", east.abs() / 60, east.abs() % 60);
-    (tz, FixedOffset::east_opt(east as i32 * 60).unwrap())
+    (tz, Offset::from_seconds(east as i32 * 60).unwrap())
 }
 
 fn datum(db: &Path, tz: &str, args: &[&str]) -> Output {
@@ -43,14 +43,12 @@ fn datum(db: &Path, tz: &str, args: &[&str]) -> Output {
     out
 }
 
-fn at(db: &Path, offset: FixedOffset) -> DateTime<FixedOffset> {
+fn at(db: &Path, offset: Offset) -> civil::DateTime {
     let at: String = rusqlite::Connection::open(db)
         .unwrap()
         .query_row("SELECT at FROM entries WHERE field = 'x'", [], |r| r.get(0))
         .unwrap();
-    DateTime::parse_from_rfc3339(&at)
-        .unwrap()
-        .with_timezone(&offset)
+    offset.to_datetime(parse_rfc3339(&at).unwrap())
 }
 
 /// The action word of `moment x <time>`'s echo, as text and as JSON.
@@ -88,26 +86,32 @@ fn log_at(
     h: i64,
     m: i64,
     clock: &str,
-) -> (String, DateTime<FixedOffset>, tempfile::TempDir, String) {
+) -> (String, civil::DateTime, Offset, tempfile::TempDir, String) {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let (tz, offset) = clock_reading(h, m);
     let out = datum(&db, &tz, &["moment", "x", "-t", clock]);
     let stored = at(&db, offset);
-    (String::from_utf8(out.stderr).unwrap(), stored, dir, tz)
+    (
+        String::from_utf8(out.stderr).unwrap(),
+        stored,
+        offset,
+        dir,
+        tz,
+    )
 }
 
 #[test]
 fn an_evening_logged_in_the_morning_is_hinted_and_retime_y_moves_it_to_yesterday() {
-    let (stderr, stored, dir, tz) = log_at(9, 0, "23:30");
+    let (stderr, stored, offset, dir, tz) = log_at(9, 0, "23:30");
     assert_eq!(stderr.trim(), HINT);
-    let today = civil(&utc_now().with_timezone(stored.offset())).date();
-    assert_eq!(civil(&stored), today.at(23, 30, 0, 0));
+    let today = offset.to_datetime(now_timestamp()).date();
+    assert_eq!(stored, today.at(23, 30, 0, 0));
 
     let db = dir.path().join("t.db");
     datum(&db, &tz, &["retime", "-y"]);
-    let moved = at(&db, *stored.offset());
-    assert_eq!(moved, stored - Duration::days(1));
+    let moved = at(&db, offset);
+    assert_eq!(moved, stored - 1.day());
 }
 
 #[test]

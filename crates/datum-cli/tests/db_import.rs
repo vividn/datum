@@ -13,13 +13,13 @@
 //! reality. We re-derive from the data triple instead.
 
 use crate::common;
-use datum_core::time::chrono_compat::timestamp;
 use datum_core::time::TimestampExt;
 
 use common::run_cli;
 use datum_core::derive_verb;
 use datum_core::entry::Verb;
 use datum_core::test_util::fresh_db;
+use jiff::Timestamp;
 use std::io::Write;
 
 /// Re-derive the verb from the three columns that legitimately encode it.
@@ -501,16 +501,14 @@ fn import_preserves_create_and_modify_times_and_marker() {
     run_cli(&["db", "v2import", f.path().to_str().unwrap()], &db).unwrap();
 
     let e = &datum_core::test_util::logged_all(&db)[0];
-    let expect_create: chrono::DateTime<chrono::Utc> = create_iso.parse().unwrap();
-    let expect_modify: chrono::DateTime<chrono::Utc> = modify_iso.parse().unwrap();
+    let expect_create: Timestamp = create_iso.parse().unwrap();
+    let expect_modify: Timestamp = modify_iso.parse().unwrap();
     assert_eq!(
-        e.create_time,
-        timestamp(expect_create),
+        e.create_time, expect_create,
         "create_time from meta.createTime"
     );
     assert_eq!(
-        e.modify_time,
-        timestamp(expect_modify),
+        e.modify_time, expect_modify,
         "modify_time from meta.modifyTime"
     );
     assert_ne!(
@@ -553,11 +551,10 @@ fn import_falls_back_to_create_time_when_modify_time_missing() {
     run_cli(&["db", "v2import", f.path().to_str().unwrap()], &db).unwrap();
 
     let e = &datum_core::test_util::logged_all(&db)[0];
-    let expect_create: chrono::DateTime<chrono::Utc> = create_iso.parse().unwrap();
-    assert_eq!(e.create_time, timestamp(expect_create));
+    let expect_create: Timestamp = create_iso.parse().unwrap();
+    assert_eq!(e.create_time, expect_create);
     assert_eq!(
-        e.modify_time,
-        timestamp(expect_create),
+        e.modify_time, expect_create,
         "modify_time falls back to create_time, never to a fresh now()",
     );
 }
@@ -1488,7 +1485,7 @@ fn a_plain_string_at_is_the_instant_v2_wrote() {
     let at = |hid: &str| row(hid).at.clone().expect("an occur time");
 
     let t = at("offset-beside");
-    assert_eq!(t.utc().to_rfc3339(), "2025-01-01T07:00:00+00:00");
+    assert_eq!(t.timestamp().to_rfc3339(), "2025-01-01T07:00:00+00:00");
     assert_eq!(t.offset_minutes(), 330);
     assert!(
         row("offset-beside").data.is_none(),
@@ -1498,7 +1495,7 @@ fn a_plain_string_at_is_the_instant_v2_wrote() {
     assert_eq!(at("offset-in-meta").offset_minutes(), -300);
 
     let t = at("no-offset");
-    assert_eq!(t.utc().to_rfc3339(), "2025-01-02T07:00:00+00:00");
+    assert_eq!(t.timestamp().to_rfc3339(), "2025-01-02T07:00:00+00:00");
     assert_eq!(t.offset_minutes(), 0);
 
     assert_eq!(row("a-date").at_uncertainty(), Some("P1D"));
@@ -1568,7 +1565,7 @@ fn plain_string_create_and_modify_times_are_what_v2_wrote() {
 
     let d = row("a-date").at.clone().expect("an occur time");
     assert_eq!(d.offset_minutes(), -300);
-    assert_eq!(d.utc().to_rfc3339(), "2021-03-05T05:00:00+00:00");
+    assert_eq!(d.timestamp().to_rfc3339(), "2021-03-05T05:00:00+00:00");
     assert_eq!(row("a-date").at_uncertainty(), Some("P1D"));
 }
 
@@ -2243,7 +2240,7 @@ fn a_doc_with_its_fields_at_the_top_level_imports() {
     assert_eq!(with_meta.state, Some(serde_json::json!("on")));
     assert_eq!(with_meta.dur.as_ref().unwrap().to_storage_string(), "PT30M");
     let occur = with_meta.at.as_ref().unwrap();
-    assert_eq!(occur.utc().to_rfc3339(), "2025-01-08T07:00:00+00:00");
+    assert_eq!(occur.timestamp().to_rfc3339(), "2025-01-08T07:00:00+00:00");
     assert_eq!(occur.timezone(), Some("Europe/Berlin"));
     assert_eq!(
         with_meta.create_time.to_rfc3339(),
@@ -2338,7 +2335,7 @@ fn a_negative_dur_imports_as_a_false_block_returning_to_the_state() {
         assert_eq!(hole.following_state.as_ref(), Some(&state));
         assert_eq!(hole.dur.unwrap().to_storage_string(), "PT10M");
         assert_eq!(
-            hole.at.unwrap().utc().to_rfc3339(),
+            hole.at.unwrap().timestamp().to_rfc3339(),
             "2025-01-08T08:00:00+00:00"
         );
 

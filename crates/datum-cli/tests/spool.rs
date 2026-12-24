@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, parse_rfc3339, TimestampExt};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::Connection;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -167,20 +167,20 @@ impl Env {
     }
 }
 
-fn at(s: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+fn at(s: &str) -> Timestamp {
+    parse_rfc3339(s).unwrap()
 }
 
 #[test]
 fn logs_under_a_held_lock_are_queued_and_land_at_the_time_they_ran() {
     let env = Env::new();
     assert!(env.run(&["occur", "coffee"]).status.success());
-    let before = utc_now();
+    let before = now_timestamp();
     let holder = env.hold();
     env.queued(&["occur", "tea"]);
     env.queued(&["start", "work"]);
     env.queued(&["end", "work"]);
-    let ran = utc_now();
+    let ran = now_timestamp();
     assert_eq!(env.rows().len(), 1, "nothing lands while the lock is held");
     let spooled = std::fs::read(env.spool()).unwrap();
     std::thread::sleep(Duration::from_millis(50));
@@ -236,7 +236,7 @@ fn an_undo_a_retime_and_an_update_under_a_held_lock_land_as_computed() {
     let rows = env.rows();
     let (_, _, time, deleted, data) = &rows[0];
     assert!(!deleted);
-    assert_eq!(at(time), was + chrono::Duration::minutes(30));
+    assert_eq!(at(time), was + SignedDuration::from_mins(30));
     assert_eq!(data.as_deref(), Some(r#"{"size":"small"}"#));
     assert!(rows[1].3, "the undone tea is deleted");
     env.check_sync_clean(1);
@@ -491,7 +491,7 @@ fn a_question_about_last_lands_on_the_entry_the_person_saw() {
         .unwrap()
         .execute(
             "UPDATE last_docs SET time = ?1",
-            [(utc_now() - chrono::Duration::hours(1)).to_rfc3339()],
+            [(now_timestamp() - SignedDuration::from_hours(1)).to_rfc3339()],
         )
         .unwrap();
 

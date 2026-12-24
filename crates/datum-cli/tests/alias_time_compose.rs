@@ -2,9 +2,9 @@
 //! with alias-bound ones. The side's argv carries both `-t` tokens, and
 //! the entry must come out with their sum — not whichever came last.
 
+use jiff::Timestamp;
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 
 fn run(db: &PathBuf, args: &[&str]) {
@@ -31,8 +31,8 @@ fn last_offset_minutes(db: &PathBuf) -> i64 {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    let t = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
-    ((t(&occur) - t(&create)).num_seconds() as f64 / 60.0).round() as i64
+    let t = |s: &str| s.parse::<Timestamp>().unwrap();
+    ((t(&occur) - t(&create)).as_secs() as f64 / 60.0).round() as i64
 }
 
 #[test]
@@ -71,10 +71,7 @@ fn absolute_time_keeps_the_relative_offset_either_way_round() {
                 |r| r.get(0),
             )
             .unwrap();
-        let local = occur
-            .parse::<DateTime<Utc>>()
-            .unwrap()
-            .with_timezone(&chrono::Local);
-        assert_eq!(local.format("%H:%M").to_string(), "10:05", "{call:?}");
+        let local = datum_parse::time::Zone::host().local_naive(occur.parse().unwrap());
+        assert_eq!(local.strftime("%H:%M").to_string(), "10:05", "{call:?}");
     }
 }

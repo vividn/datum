@@ -1,7 +1,8 @@
 //! A writer (da-o5o6m): it writes entries as a member does, and serves as a
 //! reader does, its own ops alone. Only a member relays.
 
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, parse_rfc3339, TimestampExt};
+use jiff::SignedDuration;
 
 use super::*;
 
@@ -304,10 +305,10 @@ fn forged_create(on: &Copy, hid: &str, by: &Copy, to: &Copy, minutes: i64, data:
     let sql = format!("SELECT body FROM ops WHERE hid = '{hid}' AND kind = 'create'");
     let mut op = json(&on.query(&sql));
     let hlc = op["hlc"].as_str().unwrap();
-    let at = chrono::DateTime::parse_from_rfc3339(&hlc[..24]).unwrap();
+    let at = parse_rfc3339(&hlc[..24]).unwrap();
     op["deps"] = serde_json::json!({});
     op["effect"]["create"]["data"] = serde_json::json!({ "x": data });
-    let at = at.with_timezone(&chrono::Utc) + chrono::Duration::minutes(minutes);
+    let at = at + SignedDuration::from_mins(minutes);
     signed_at(by, to, op, at)
 }
 
@@ -317,16 +318,11 @@ fn forged_edit(on: &Copy, hid: &str, by: &Copy, to: &Copy, data: i64) -> String 
     let sql = format!("SELECT body FROM ops WHERE hid = '{hid}' AND kind = 'create'");
     let mut op = json(&on.query(&sql));
     let hlc = op["hlc"].as_str().unwrap();
-    let at = chrono::DateTime::parse_from_rfc3339(&hlc[..24]).unwrap();
+    let at = parse_rfc3339(&hlc[..24]).unwrap();
     op["kind"] = "update".into();
     op["deps"] = serde_json::json!({});
     op["effect"] = serde_json::json!({ "set": { "data.x": data } });
-    signed_at(
-        by,
-        to,
-        op,
-        at.with_timezone(&chrono::Utc) + chrono::Duration::minutes(2),
-    )
+    signed_at(by, to, op, at + SignedDuration::from_mins(2))
 }
 
 /// `x` of entry `hid` on `copy`, `-` where it has no row.
@@ -636,8 +632,8 @@ fn coffee_with(
     );
     let mut op = json(&w.query(&sql));
     assert_eq!(op["effect"]["create"]["field"], "coffee");
-    let at = chrono::DateTime::parse_from_rfc3339(of).unwrap();
-    let at = at.with_timezone(&chrono::Utc) + chrono::Duration::minutes(minutes);
+    let at = parse_rfc3339(of).unwrap();
+    let at = at + SignedDuration::from_mins(minutes);
     op["slug"] = slug.into();
     op["effect"]["create"]["slug"] = slug.into();
     op["effect"]["create"]["create_time"] = at.to_rfc3339().into();
@@ -886,8 +882,8 @@ fn a_writers_takeover_from_before_the_refusal_is_listed() {
         let mut op = json(&op);
         op["author"] = "owner@home".into();
         let hlc = op["hlc"].as_str().unwrap().split('/').next().unwrap();
-        let at = chrono::DateTime::parse_from_rfc3339(hlc).unwrap();
-        let op = signed_at(&w, &a, op, at.with_timezone(&chrono::Utc));
+        let at = parse_rfc3339(hlc).unwrap();
+        let op = signed_at(&w, &a, op, at);
         applied_before_the_refusal(&a, &op);
         let row = |sql: &str| a.query(&format!("{sql} FROM entries WHERE hid = '{hid}'"));
         // Earlier, the writer's hid keeps the identity and shows the alias,
@@ -1127,7 +1123,7 @@ fn own_edit(
         "slug": slug, "hid": hid, "kind": "update", "field": "coffee", "raw": null,
         "alias_chain": null, "effect": { "set": { "data.x": data } }, "deps": { w.id(): of },
     });
-    signed_at(w, to, op, utc_now() + chrono::Duration::minutes(4))
+    signed_at(w, to, op, now_timestamp() + SignedDuration::from_mins(4))
 }
 
 /// The `x` the entry holding row `hid` shows on `copy`.
@@ -1390,8 +1386,8 @@ fn a_writers_edit_after_the_members_row_moves_away_is_refused_in_either_order() 
         create["deps"] = json(&w.query(&signed))["deps"].clone();
         assert_ne!(create["deps"], serde_json::json!({}), "it saw a's chain");
         let hlc = create["hlc"].as_str().unwrap().to_owned();
-        let made = chrono::DateTime::parse_from_rfc3339(&hlc[..24]).unwrap();
-        let create = signed_at(&w, &a, create, made.with_timezone(&chrono::Utc));
+        let made = parse_rfc3339(&hlc[..24]).unwrap();
+        let create = signed_at(&w, &a, create, made);
         let seq = json(&create)["seq"].clone();
         a.ok_in(&["sync", "pipe", "apply"], &create);
         let edit = own_edit(&w, &a, &mine, &slug, &seq, 9);
@@ -1457,8 +1453,8 @@ fn a_writers_create_naming_another_slug_than_it_gives_is_refused() {
         "it gives S"
     );
     let made = create["hlc"].as_str().unwrap().to_owned();
-    let made = chrono::DateTime::parse_from_rfc3339(&made[..24]).unwrap();
-    let create = signed_at(&w, &a, create, made.with_timezone(&chrono::Utc));
+    let made = parse_rfc3339(&made[..24]).unwrap();
+    let create = signed_at(&w, &a, create, made);
     let named = |c: &Copy, op: &str, at: &str| {
         let out = c.run(&["sync", "pipe", "apply"], op);
         let text = String::from_utf8_lossy(&out.stderr);
@@ -2057,9 +2053,7 @@ fn a_shared_state_word_changes_the_first_set_up_and_a_member_alone_gives_it_away
 /// member's field set up first, whichever of the two the writer backdates.
 #[test]
 fn a_writers_backdated_spec_takes_no_members_word() {
-    let then = chrono::DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let then = parse_rfc3339("2020-01-01T00:00:00Z").unwrap();
     for backdate_hlc in [false, true] {
         let (a, _b) = chained();
         a.ok(&[
@@ -2081,7 +2075,7 @@ fn a_writers_backdated_spec_takes_no_members_word() {
         let mut create = json(&w.query(&sql));
         create["deps"] = serde_json::json!({});
         create["effect"]["create"]["create_time"] = "2020-01-01T00:00:00.000Z".into();
-        let at = if backdate_hlc { then } else { utc_now() };
+        let at = if backdate_hlc { then } else { now_timestamp() };
         let out = a.run(&["sync", "pipe", "apply"], &signed_at(&w, &a, create, at));
         assert!(
             out.status.success(),
@@ -2126,9 +2120,7 @@ fn a_spec_a_member_set_up_too_ranks_by_the_members_create() {
     let mut create = json(&w.query(&sql));
     create["deps"] = serde_json::json!({});
     create["effect"]["create"]["create_time"] = "2020-01-01T00:00:00.000Z".into();
-    let then = chrono::DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let then = parse_rfc3339("2020-01-01T00:00:00Z").unwrap();
     let out = a.run(&["sync", "pipe", "apply"], &signed_at(&w, &a, create, then));
     assert!(
         out.status.success(),

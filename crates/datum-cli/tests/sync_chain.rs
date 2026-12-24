@@ -7,7 +7,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Output, Stdio};
 
 use data_encoding::BASE64URL_NOPAD;
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
+use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -324,17 +325,12 @@ fn forged(copy: &Copy, to: &Copy, record: serde_json::Value) -> String {
 
 /// `op` signed by `copy` as its next op `to` would take, made now.
 fn signed_as(copy: &Copy, to: &Copy, op: serde_json::Value) -> String {
-    signed_at(copy, to, op, utc_now())
+    signed_at(copy, to, op, now_timestamp())
 }
 
 /// `op` signed by `copy` as its next op `to` would take, its clock saying
 /// `at`: a copy running other code sets its own.
-fn signed_at(
-    copy: &Copy,
-    to: &Copy,
-    mut op: serde_json::Value,
-    at: chrono::DateTime<chrono::Utc>,
-) -> String {
+fn signed_at(copy: &Copy, to: &Copy, mut op: serde_json::Value, at: Timestamp) -> String {
     let id = copy.id();
     let seq: i64 = to
         .query(&format!(
@@ -342,7 +338,7 @@ fn signed_at(
         ))
         .parse()
         .unwrap();
-    let hlc = at.format("%Y-%m-%dT%H:%M:%S%.3fZ/0000").to_string();
+    let hlc = at.strftime("%Y-%m-%dT%H:%M:%S%.3fZ/0000").to_string();
     op["endpoint"] = id.into();
     op["seq"] = (seq + 1).into();
     op["hlc"] = hlc.into();

@@ -11,16 +11,15 @@
 //! ordinal — is deterministic.
 
 use crate::common;
-use datum_core::time::chrono_compat::timestamp;
 
-use chrono::{DateTime, Utc};
 use common::run_cli;
 use datum_core::db::Db;
 use datum_core::entry::Entry;
 use datum_core::test_util::{entry_builder, fresh_db};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
-fn utc(s: &str) -> DateTime<Utc> {
+fn utc(s: &str) -> Timestamp {
     s.parse().unwrap()
 }
 
@@ -31,7 +30,7 @@ fn seed_newest_first(db: &Db, field: &str, n: u32) -> Vec<Entry> {
     let mut entries: Vec<Entry> = (0..n)
         .map(|i| {
             entry_builder(field)
-                .time_start_utc(timestamp(utc(&format!("2026-05-01T12:{i:02}:00Z"))))
+                .time_start_utc(utc(&format!("2026-05-01T12:{i:02}:00Z")))
                 .state(json!(i))
                 .insert(db)
         })
@@ -128,27 +127,27 @@ fn range_retime_shifts_every_row_in_the_run() {
 
     // hid survives a retime; the slug is re-derived from the new time.
     for ordinal in [2usize, 3] {
-        let before = rows[ordinal - 1].at.as_ref().unwrap().utc();
+        let before = rows[ordinal - 1].at.as_ref().unwrap().timestamp();
         let after = db
             .get_entry(rows[ordinal - 1].hid.as_str())
             .unwrap()
             .at
             .unwrap()
-            .utc();
+            .timestamp();
         assert_eq!(
             after - before,
-            chrono::Duration::hours(1),
+            SignedDuration::from_hours(1),
             "_{ordinal} must have shifted by an hour",
         );
     }
     for ordinal in [1usize, 4] {
-        let before = rows[ordinal - 1].at.as_ref().unwrap().utc();
+        let before = rows[ordinal - 1].at.as_ref().unwrap().timestamp();
         let after = db
             .get_entry(rows[ordinal - 1].hid.as_str())
             .unwrap()
             .at
             .unwrap()
-            .utc();
+            .timestamp();
         assert_eq!(after, before, "_{ordinal} must not have moved");
     }
 }

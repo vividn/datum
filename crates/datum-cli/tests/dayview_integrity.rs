@@ -2,6 +2,7 @@
 //! the day the flagged entry happened, not the day the warning was filed,
 //! repeated states included, a resolved warning not.
 
+use datum_parse::time::{parse_rfc3339, TimestampExt};
 use std::path::Path;
 
 use datum_core::db::Db;
@@ -62,9 +63,7 @@ fn marks(db: &Path) -> Vec<Day> {
 }
 
 fn ms(iso: &str) -> i64 {
-    chrono::DateTime::parse_from_rfc3339(iso)
-        .unwrap()
-        .timestamp_millis()
+    parse_rfc3339(iso).unwrap().timestamp_millis()
 }
 
 fn db_in(dir: &TempDir) -> std::path::PathBuf {

@@ -1,6 +1,7 @@
 //! `sync status` as a person reads it.
 
 use super::*;
+use datum_parse::time::parse_rfc3339;
 
 /// A member's row in `sync status` is on the reader's clock, as the notices
 /// above it are; `--json` keeps the instant as stored (da-jb4ln).
@@ -93,11 +94,10 @@ fn a_departure_is_named_on_the_readers_clock() {
         .and_then(|m| m["left"].as_str())
         .unwrap_or_else(|| panic!("{list}"))
         .to_string();
-    let east = chrono::FixedOffset::east_opt(5 * 3600 + 45 * 60).unwrap();
-    let clock = chrono::DateTime::parse_from_rfc3339(&left)
-        .unwrap()
-        .with_timezone(&east)
-        .format("%H:%M:")
+    let east = jiff::tz::Offset::from_seconds(5 * 3600 + 45 * 60).unwrap();
+    let clock = east
+        .to_datetime(parse_rfc3339(&left).unwrap())
+        .strftime("%H:%M:")
         .to_string();
     let out = b
         .cmd(&["sync", "status"])

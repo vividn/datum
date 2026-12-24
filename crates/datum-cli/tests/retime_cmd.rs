@@ -9,20 +9,19 @@
 //! to every resolved entry.
 
 use crate::common;
-use datum_parse::time::chrono_compat::timestamp;
 
-use chrono::{DateTime, Utc};
 use common::run_cli;
 use datum_core::test_util::{entry_builder, fresh_db};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
-fn utc(s: &str) -> DateTime<Utc> {
-    s.parse().unwrap()
+fn utc(s: &str) -> Timestamp {
+    datum_parse::time::parse_utc(s).unwrap()
 }
 
 /// A point at `at` (RFC 3339) carrying the zone `tz`, and its hid.
 fn point_in(db: &datum_core::db::Db, field: &str, at: &str, tz: &str) -> String {
-    let t = datum_core::time::DatumTime::from_utc_and_tz(utc(at), tz).unwrap();
+    let t = datum_core::time::DatumTime::from_utc_and_tz(at.parse().unwrap(), tz).unwrap();
     let e = entry_builder(field).time_start(t).state(json!(1));
     e.insert(db).hid.to_string()
 }
@@ -59,12 +58,12 @@ fn retime_positional_and_t_are_read_from_the_entrys_own_time() {
         (&["yesterday 10am"], "2026-10-04T08:00:00Z"),
     ] {
         let after = retimed(argv);
-        assert_eq!(after.utc(), utc(want), "{argv:?}");
+        assert_eq!(after.timestamp(), utc(want), "{argv:?}");
         assert_eq!(after.timezone(), Some("Europe/Berlin"));
     }
     // A day word alone is that day, whole, as `occur -t yesterday` logs it.
     let after = retimed(&["yesterday"]);
-    assert_eq!(after.utc(), utc("2026-10-03T22:00:00Z"));
+    assert_eq!(after.timestamp(), utc("2026-10-03T22:00:00Z"));
     assert_eq!(after.uncertainty.as_deref(), Some("P1D"));
 }
 
@@ -78,7 +77,10 @@ fn retime_positional_and_t_are_read_from_the_entrys_own_time() {
 #[test]
 fn retime_flags_read_from_now_and_r_or_a_positional_from_the_entry() {
     use datum_parse::time::clock::{install, uninstall, MockClock};
-    let now = datum_core::time::DatumTime::from_utc_and_tz(utc("2026-11-10T18:00:00Z"), "UTC");
+    let now = datum_core::time::DatumTime::from_utc_and_tz(
+        "2026-11-10T18:00:00Z".parse().unwrap(),
+        "UTC",
+    );
     let prev = install(std::sync::Arc::new(MockClock::new(now.unwrap())));
     let retimed = |argv: &[&str]| {
         let db = fresh_db();
@@ -111,9 +113,9 @@ fn retime_flags_read_from_now_and_r_or_a_positional_from_the_entry() {
         install(p);
     }
     for ((argv, want), after) in cases.iter().zip(got) {
-        assert_eq!(after.utc(), utc(want), "{argv:?}");
+        assert_eq!(after.timestamp(), utc(want), "{argv:?}");
     }
-    assert_eq!(whole.utc(), utc("2026-11-09T00:00:00Z"));
+    assert_eq!(whole.timestamp(), utc("2026-11-09T00:00:00Z"));
     assert_eq!(whole.uncertainty.as_deref(), Some("P1D"));
 }
 
@@ -136,7 +138,7 @@ fn update_at_reads_its_value_as_retime_does() {
             .filter(|w| !w.is_empty())
             .collect();
         let ran = run_cli(&argv, &db).map_err(|e| e.to_string());
-        let at = time_of(&db, &hid).utc();
+        let at = time_of(&db, &hid).timestamp();
         assert!(
             ran.is_ok() || at == utc(start),
             "{verb} {arg}: refused, yet moved"
@@ -191,14 +193,26 @@ fn retime_batch_reads_each_entry_from_its_own_time() {
 
     run_cli(&["retime", &format!("{berlin},{tokyo}"), "1040"], &db).unwrap();
 
-    assert_eq!(time_of(&db, &berlin).utc(), utc("2026-10-05T08:40:00Z"));
-    assert_eq!(time_of(&db, &tokyo).utc(), utc("2026-10-01T01:40:00Z"));
+    assert_eq!(
+        time_of(&db, &berlin).timestamp(),
+        utc("2026-10-05T08:40:00Z")
+    );
+    assert_eq!(
+        time_of(&db, &tokyo).timestamp(),
+        utc("2026-10-01T01:40:00Z")
+    );
     assert_eq!(time_of(&db, &tokyo).timezone(), Some("Asia/Tokyo"));
 
     // The bulk filter is the same path: every row from its own time.
     run_cli(&["retime", "--field", "tea", "-r", "-t", "+5"], &db).unwrap();
-    assert_eq!(time_of(&db, &tokyo).utc(), utc("2026-10-01T01:45:00Z"));
-    assert_eq!(time_of(&db, &berlin).utc(), utc("2026-10-05T08:40:00Z"));
+    assert_eq!(
+        time_of(&db, &tokyo).timestamp(),
+        utc("2026-10-01T01:45:00Z")
+    );
+    assert_eq!(
+        time_of(&db, &berlin).timestamp(),
+        utc("2026-10-05T08:40:00Z")
+    );
 }
 
 /// A relative time states no clock time, so the entry's uncertainty rides
@@ -206,15 +220,17 @@ fn retime_batch_reads_each_entry_from_its_own_time() {
 #[test]
 fn retime_relative_time_keeps_the_uncertainty_a_clock_time_replaces() {
     let db = fresh_db();
-    let mut t =
-        datum_core::time::DatumTime::from_utc_and_tz(utc("2026-10-05T07:15:00Z"), "Europe/Berlin")
-            .unwrap();
+    let mut t = datum_core::time::DatumTime::from_utc_and_tz(
+        "2026-10-05T07:15:00Z".parse().unwrap(),
+        "Europe/Berlin",
+    )
+    .unwrap();
     t.uncertainty = Some("PT150S".into());
     let hid = entry_builder("coffee").time_start(t).insert(&db).hid;
 
     run_cli(&["retime", &hid, "+5"], &db).unwrap();
     let after = time_of(&db, &hid);
-    assert_eq!(after.utc(), utc("2026-10-05T07:20:00Z"));
+    assert_eq!(after.timestamp(), utc("2026-10-05T07:20:00Z"));
     assert_eq!(after.uncertainty.as_deref(), Some("PT150S"));
 
     run_cli(&["retime", &hid, "1040"], &db).unwrap();
@@ -242,8 +258,8 @@ fn retime_relative_day_is_a_calendar_day_beside_a_dst_change() {
             let hid = point_in(&db, "coffee", from, "Europe/Berlin");
             run_cli(&[&["retime", &hid][..], argv].concat(), &db).unwrap();
             let after = time_of(&db, &hid);
-            let want = utc(want) + chrono::Duration::minutes(plus);
-            assert_eq!(after.utc(), want, "{from} {argv:?}");
+            let want = utc(want) + SignedDuration::from_mins(plus);
+            assert_eq!(after.timestamp(), want, "{from} {argv:?}");
             // The clock is kept: the day is not stripped to a whole one.
             assert_eq!(after.uncertainty, None, "{from} {argv:?}");
         }
@@ -251,7 +267,7 @@ fn retime_relative_day_is_a_calendar_day_beside_a_dst_change() {
         let db = fresh_db();
         let hid = point_in(&db, "coffee", night, "Europe/Berlin");
         run_cli(&["retime", "--field", "coffee", "-r", "-y"], &db).unwrap();
-        assert_eq!(time_of(&db, &hid).utc(), utc(eve));
+        assert_eq!(time_of(&db, &hid).timestamp(), utc(eve));
     }
 }
 
@@ -264,7 +280,7 @@ fn retime_relative_refuses_absolute_forms_and_alone_moves_nothing() {
     let hid = point_in(&db, "coffee", at, "Europe/Berlin");
 
     run_cli(&["retime", &hid, "-r"], &db).unwrap();
-    assert_eq!(time_of(&db, &hid).utc(), utc(at));
+    assert_eq!(time_of(&db, &hid).timestamp(), utc(at));
 
     // A relative day word is a shift like any other, and no shift states
     // how well the time is known.
@@ -275,7 +291,7 @@ fn retime_relative_refuses_absolute_forms_and_alone_moves_nothing() {
         run_cli(&["retime", &known, "-r", "-t", word], &db).unwrap();
     }
     run_cli(&["retime", &known, "-r", "-q", "-t", "+5"], &db).unwrap();
-    assert_eq!(time_of(&db, &known).utc(), utc(at));
+    assert_eq!(time_of(&db, &known).timestamp(), utc(at));
     assert_eq!(time_of(&db, &known).uncertainty.as_deref(), Some("PT150S"));
 
     for (argv, says) in [
@@ -289,7 +305,7 @@ fn retime_relative_refuses_absolute_forms_and_alone_moves_nothing() {
             .unwrap_err()
             .to_string();
         assert!(msg.contains(says), "{argv:?}: {msg}");
-        assert_eq!(time_of(&db, &hid).utc(), utc(at), "{argv:?} moved it");
+        assert_eq!(time_of(&db, &hid).timestamp(), utc(at), "{argv:?} moved it");
     }
 }
 
@@ -306,7 +322,7 @@ fn retime_unsigned_number_is_a_clock_time_not_minutes() {
         .unwrap_err()
         .to_string();
     assert!(msg.contains("use '+30' or '-30'"), "{msg}");
-    assert_eq!(time_of(&db, &hid).utc(), utc(at), "nothing moved");
+    assert_eq!(time_of(&db, &hid).timestamp(), utc(at), "nothing moved");
 }
 
 /// vividn's repro: `retime '_,__'` must shift BOTH the most-recent and
@@ -316,11 +332,11 @@ fn retime_comma_underscore_shifts_all() {
     let db = fresh_db();
     // `__` (older) and `_` (most recent) by at.
     let older = entry_builder("coffee")
-        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
+        .time_start_utc(utc("2024-01-01T08:00:00Z"))
         .state(json!(1))
         .insert(&db);
     let newer = entry_builder("mood")
-        .time_start_utc(timestamp(utc("2024-01-01T09:00:00Z")))
+        .time_start_utc(utc("2024-01-01T09:00:00Z"))
         .state(json!("ok"))
         .insert(&db);
 
@@ -330,8 +346,14 @@ fn retime_comma_underscore_shifts_all() {
     // changes), so read each row back by hid.
     let after_newer = db.get_entry(newer.hid.as_str()).unwrap();
     let after_older = db.get_entry(older.hid.as_str()).unwrap();
-    assert_eq!(after_newer.at.unwrap().utc(), utc("2024-01-01T10:00:00Z"));
-    assert_eq!(after_older.at.unwrap().utc(), utc("2024-01-01T09:00:00Z"));
+    assert_eq!(
+        after_newer.at.unwrap().timestamp(),
+        utc("2024-01-01T10:00:00Z")
+    );
+    assert_eq!(
+        after_older.at.unwrap().timestamp(),
+        utc("2024-01-01T09:00:00Z")
+    );
 }
 
 /// The same unification reaches explicit hid-prefix tokens: a
@@ -340,11 +362,11 @@ fn retime_comma_underscore_shifts_all() {
 fn retime_comma_hid_prefixes_shift_both() {
     let db = fresh_db();
     let a = entry_builder("coffee")
-        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
+        .time_start_utc(utc("2024-01-01T08:00:00Z"))
         .state(json!(1))
         .insert(&db);
     let b = entry_builder("mood")
-        .time_start_utc(timestamp(utc("2024-01-01T09:00:00Z")))
+        .time_start_utc(utc("2024-01-01T09:00:00Z"))
         .state(json!("ok"))
         .insert(&db);
 
@@ -353,8 +375,8 @@ fn retime_comma_hid_prefixes_shift_both() {
 
     let after_a = db.get_entry(a.hid.as_str()).unwrap();
     let after_b = db.get_entry(b.hid.as_str()).unwrap();
-    assert_eq!(after_a.at.unwrap().utc(), utc("2024-01-01T08:30:00Z"));
-    assert_eq!(after_b.at.unwrap().utc(), utc("2024-01-01T09:30:00Z"));
+    assert_eq!(after_a.at.unwrap().timestamp(), utc("2024-01-01T08:30:00Z"));
+    assert_eq!(after_b.at.unwrap().timestamp(), utc("2024-01-01T09:30:00Z"));
 }
 
 /// A single, unambiguous quick-id still resolves and shifts exactly one
@@ -363,14 +385,14 @@ fn retime_comma_hid_prefixes_shift_both() {
 fn retime_single_quickid_unchanged() {
     let db = fresh_db();
     let only = entry_builder("coffee")
-        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
+        .time_start_utc(utc("2024-01-01T08:00:00Z"))
         .state(json!(1))
         .insert(&db);
 
     run_cli(&["retime", only.hid.as_str(), "--offset", "1h"], &db).expect("single retime");
 
     let after = db.get_entry(only.hid.as_str()).unwrap();
-    assert_eq!(after.at.unwrap().utc(), utc("2024-01-01T09:00:00Z"));
+    assert_eq!(after.at.unwrap().timestamp(), utc("2024-01-01T09:00:00Z"));
 }
 
 /// da_he4rvtji: a shift to a day no typed time may have is refused, naming
@@ -394,8 +416,8 @@ fn retime_past_the_calendar_is_refused_by_name() {
         let argv = [&["retime", &list][..], shift].concat();
         let msg = format!("{:#}", run_cli(&argv, &db).unwrap_err());
         assert!(names.iter().all(|n| msg.contains(n)), "{msg}");
-        assert_eq!(time_of(&db, &far).utc(), utc("-9000-01-01T08:00:00Z"));
-        assert_eq!(time_of(&db, &near).utc(), utc("2026-09-12T08:00:00Z"));
+        assert_eq!(time_of(&db, &far).timestamp(), utc("-9000-01-01T08:00:00Z"));
+        assert_eq!(time_of(&db, &near).timestamp(), utc("2026-09-12T08:00:00Z"));
     }
 }
 
@@ -405,7 +427,7 @@ fn retime_past_the_calendar_is_refused_by_name() {
 fn retime_comma_with_missing_token_errors() {
     let db = fresh_db();
     let a = entry_builder("coffee")
-        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
+        .time_start_utc(utc("2024-01-01T08:00:00Z"))
         .state(json!(1))
         .insert(&db);
 
@@ -426,7 +448,7 @@ fn retime_comma_with_missing_token_errors() {
 fn retime_bulk_filter_matching_nothing_errors() {
     let db = fresh_db();
     entry_builder("coffee")
-        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
+        .time_start_utc(utc("2024-01-01T08:00:00Z"))
         .state(json!(1))
         .insert(&db);
 
@@ -449,7 +471,7 @@ fn retime_lone_unsigned_number_not_found_hints_signed_shift() {
     // A fixed hid: a random one begins with `30` one run in 1296, and then
     // `retime 30` finds it by prefix (da-jd7vp).
     let mut e = entry_builder("coffee")
-        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
+        .time_start_utc(utc("2024-01-01T08:00:00Z"))
         .state(json!(1))
         .build();
     e.hid = datum_core::ids::Hid("a00000000000".into());
@@ -494,7 +516,7 @@ fn retime_lone_unsigned_number_not_found_hints_signed_shift() {
 fn retime_no_timestamp_makes_a_start_a_note() {
     let db = fresh_db();
     let start = entry_builder("work")
-        .time_start_utc(timestamp(utc("2024-01-01T08:00:00Z")))
+        .time_start_utc(utc("2024-01-01T08:00:00Z"))
         .state(json!(true))
         .insert(&db);
 
@@ -588,7 +610,7 @@ fn retime_a_day_back_keeps_the_entrys_clock_and_d_makes_it_all_day() {
         (&["-d", "2026-10-01"], "2026-10-01T12:20:00Z"),
     ] {
         let after = retimed(argv);
-        assert_eq!(after.utc(), utc(want), "{argv:?}");
+        assert_eq!(after.timestamp(), utc(want), "{argv:?}");
         assert_eq!(after.uncertainty, None, "{argv:?}");
         assert_eq!(after.timezone(), Some("Europe/Berlin"));
     }
@@ -599,24 +621,26 @@ fn retime_a_day_back_keeps_the_entrys_clock_and_d_makes_it_all_day() {
         &["-Dd", "2026-10-25", "-z", "Europe/Berlin"],
     ] {
         let after = retimed(argv);
-        assert_eq!(after.utc(), utc("2026-10-24T22:00:00Z"), "{argv:?}");
+        assert_eq!(after.timestamp(), utc("2026-10-24T22:00:00Z"), "{argv:?}");
         assert_eq!(after.uncertainty.as_deref(), Some("P1D"), "{argv:?}");
     }
 
     // A period keeps its length, ending at its own clock a day back.
     let db = fresh_db();
-    let tz = |at: &str| datum_core::time::DatumTime::from_utc_and_tz(utc(at), "Europe/Berlin");
+    let tz = |at: &str| {
+        datum_core::time::DatumTime::from_utc_and_tz(at.parse().unwrap(), "Europe/Berlin")
+    };
     let walk = entry_builder("walk")
         .time_start(tz("2026-10-26T13:00:00Z").unwrap())
         .time_end(tz("2026-10-26T13:30:00Z").unwrap())
         .state(json!(true))
         .insert(&db);
     let (hid, dur) = (walk.hid.to_string(), walk.dur.clone());
-    let before = walk.at.unwrap().utc();
+    let before = walk.at.unwrap().timestamp();
     run_cli(&["retime", &hid, "-r", "-y"], &db).unwrap();
     let after = db.get_entry(&hid).unwrap();
     let at = after.at.unwrap();
-    assert_eq!(at.utc(), before - chrono::Duration::days(1));
+    assert_eq!(at.timestamp(), before - SignedDuration::from_hours(24));
     assert_eq!((after.dur, at.uncertainty), (dur, None));
 
     // An entry that is a whole day stays a whole day, the day before.
@@ -637,7 +661,7 @@ fn retime_a_day_back_keeps_the_entrys_clock_and_d_makes_it_all_day() {
     .unwrap();
     run_cli(&["retime", &hid, "-r", "-y"], &db).unwrap();
     let after = time_of(&db, &hid);
-    assert_eq!(after.utc(), utc("2026-10-24T22:00:00Z"));
+    assert_eq!(after.timestamp(), utc("2026-10-24T22:00:00Z"));
     assert_eq!(after.uncertainty.as_deref(), Some("P1D"));
 }
 

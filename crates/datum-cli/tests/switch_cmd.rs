@@ -34,14 +34,14 @@
 //! command-dispatch layer.
 
 use crate::common;
-use datum_parse::time::chrono_compat::timestamp;
 
 use common::run_cli;
 use datum_core::action::Action;
 use datum_core::entry::Verb;
 use datum_core::test_util::{fresh_db, spec_builder};
 use datum_core::{assert_count, assert_entry_matches};
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
+use jiff::SignedDuration;
 use serde_json::json;
 
 /// TS #1: "creates an occur document with a custom state".
@@ -58,13 +58,17 @@ fn switch_creates_entry_with_state() {
     assert_count!(db, "field", 1);
     let entry = &datum_core::test_util::logged_entries(&db, "field")[0];
     assert_entry_matches!(entry, field: "field", verb: "switch", state: "newState");
-    let ts = entry.at.as_ref().expect("switch anchors time_start").utc();
+    let ts = entry
+        .at
+        .as_ref()
+        .expect("switch anchors time_start")
+        .timestamp();
     assert!(
         entry.dur.is_none(),
         "bare switch (no duration, no --moment) does not derive time_end",
     );
     assert_eq!(
-        db.get_active_state("field", timestamp(ts)).unwrap(),
+        db.get_active_state("field", ts).unwrap(),
         json!("newState"),
         "state at time_start is the switched-to value",
     );
@@ -91,18 +95,17 @@ fn switch_prior_state_queryable_via_compilation() {
         .iter()
         .find(|e| e.state.as_ref() == Some(&json!("inside")))
         .expect("inside entry present");
-    let inside_ts = inside.at.as_ref().unwrap().utc();
-    let just_before_inside = inside_ts - chrono::Duration::seconds(1);
+    let inside_ts = inside.at.as_ref().unwrap().timestamp();
+    let just_before_inside = inside_ts - SignedDuration::from_secs(1);
 
     assert_eq!(
-        db.get_active_state("environment", timestamp(just_before_inside))
+        db.get_active_state("environment", just_before_inside)
             .unwrap(),
         json!("outside"),
         "prior switch value governs strictly before the new switch",
     );
     assert_eq!(
-        db.get_active_state("environment", timestamp(inside_ts))
-            .unwrap(),
+        db.get_active_state("environment", inside_ts).unwrap(),
         json!("inside"),
         "new switch value takes over at its time_start",
     );
@@ -210,9 +213,9 @@ fn switch_state_null_is_ignored() {
     let vacuum = &datum_core::test_util::logged_entries(&db, "vacuum")[0];
     assert_entry_matches!(vacuum, verb: "switch", state: "IGNORED");
 
-    let vacuum_ts = vacuum.at.as_ref().unwrap().utc();
+    let vacuum_ts = vacuum.at.as_ref().unwrap().timestamp();
     assert_eq!(
-        db.get_active_state("vacuum", timestamp(vacuum_ts)).unwrap(),
+        db.get_active_state("vacuum", vacuum_ts).unwrap(),
         json!("IGNORED")
     );
 }
@@ -237,9 +240,9 @@ fn switch_without_state_promotes_to_true() {
         Some(json!(true)),
         "null→true promotion fires for switch verbs without explicit state",
     );
-    let ts = entry.at.as_ref().unwrap().utc();
+    let ts = entry.at.as_ref().unwrap().timestamp();
     assert_eq!(
-        db.get_active_state("eat", timestamp(ts)).unwrap(),
+        db.get_active_state("eat", ts).unwrap(),
         json!(true),
         "promoted state is observable at its time",
     );
@@ -265,24 +268,21 @@ fn switch_dur_creates_block_ending_at_occur() {
     assert_entry_matches!(entry, field: "project", verb: "block", state: "household");
     assert_eq!(entry.duration_seconds(), Some(10 * 60));
 
-    let te = entry.at.as_ref().unwrap().utc();
-    let ts = entry.computed_start_time().unwrap().utc();
-    assert_eq!((te - ts).num_seconds(), 10 * 60);
+    let te = entry.at.as_ref().unwrap().timestamp();
+    let ts = entry.computed_start_time().unwrap().timestamp();
+    assert_eq!((te - ts).as_secs(), 10 * 60);
 
     // Midway through the block, state is "household".
-    let mid = ts + chrono::Duration::minutes(5);
+    let mid = ts + SignedDuration::from_mins(5);
     assert_eq!(
-        db.get_active_state("project", timestamp(mid)).unwrap(),
+        db.get_active_state("project", mid).unwrap(),
         json!("household")
     );
     // At time_end the block hands the field back (da-611d, da-u5l1o):
     // nothing preceded it, so the field holds no state. Switching TO a
     // state past the block takes a BlockSwitch (state + dur +
     // following_state).
-    assert_eq!(
-        db.get_active_state("project", timestamp(te)).unwrap(),
-        json!(null)
-    );
+    assert_eq!(db.get_active_state("project", te).unwrap(), json!(null));
 }
 
 /// TS #9: "records a hole of time in the state when given a negative duration".
@@ -953,7 +953,7 @@ fn any_keys_spec_silently_accepts_undeclared_extra_data_key_at_insert() {
 #[test]
 fn switch_chain_with_end_keyword_lands_block_switch_at_now() {
     let db = fresh_db();
-    let before = utc_now();
+    let before = now_timestamp();
 
     run_cli(
         &[
@@ -971,7 +971,7 @@ fn switch_chain_with_end_keyword_lands_block_switch_at_now() {
     .expect("blockswitch chain dispatch");
 
     let entries = datum_core::test_util::logged_entries(&db, "activity");
-    let after = utc_now();
+    let after = now_timestamp();
 
     // The whole bug: the back-date used to make this 14m in the past.
     assert_eq!(entries.len(), 1, "chain lands exactly one entry");
@@ -989,7 +989,7 @@ fn switch_chain_with_end_keyword_lands_block_switch_at_now() {
         "follow-on state set"
     );
     assert_eq!(e.duration_seconds(), Some(14 * 60), "dur=14m");
-    let occur = e.at.as_ref().expect("at set").utc();
+    let occur = e.at.as_ref().expect("at set").timestamp();
     assert!(
         occur >= before && occur <= after,
         "at is now (not back-dated): occur={occur}, window=[{before}, {after}]"
@@ -1062,14 +1062,11 @@ fn switch_off_is_false_and_the_literal_is_quoted_or_str_marked() {
         let entries = datum_core::test_util::logged_entries(&db, "light");
         let off = entries
             .iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.timestamp()))
             .unwrap();
         assert_eq!(off.state, Some(json!(false)), "{words:?}");
-        let now = utc_now();
-        assert_eq!(
-            db.get_active_state("light", timestamp(now)).unwrap(),
-            json!(false)
-        );
+        let now = now_timestamp();
+        assert_eq!(db.get_active_state("light", now).unwrap(), json!(false));
     }
     for literal in [r#""off""#, "str://off"] {
         let db = fresh_db();
@@ -1092,7 +1089,7 @@ fn switch_on_is_true_and_the_literal_is_quoted_str_marked_or_string_state() {
         let entries = datum_core::test_util::logged_entries(&db, "work");
         let on = entries
             .iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.timestamp()))
             .unwrap();
         assert_eq!(on.state, Some(json!(true)), "{words:?}");
         assert_eq!(on.verb, Verb::Switch, "{words:?}");
@@ -1162,7 +1159,7 @@ fn switch_off_and_on_after_an_alias_for_switch_f_store_false_and_true() {
         let entries = datum_core::test_util::logged_entries(&db, "project");
         let last = entries
             .iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.timestamp()))
             .unwrap();
         assert_eq!(last.state, Some(want), "{words:?}");
     }

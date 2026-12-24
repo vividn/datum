@@ -2,7 +2,7 @@
 //! restore <code>` in a fresh home rebuilds a copy at its level, each one a
 //! session of its own (docs/sync-vault.md §4.2).
 
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, parse_rfc3339};
 
 use super::*;
 
@@ -301,12 +301,12 @@ fn a_code_expires_in_30_days_unless_never_is_asked() {
         expires.is_some(),
         "a code made with no --expires expires: {said}"
     );
-    let expires = chrono::DateTime::parse_from_rfc3339(expires.unwrap()).unwrap();
-    let days = (expires.to_utc() - utc_now()).num_hours() as f64 / 24.0;
+    let expires = parse_rfc3339(expires.unwrap()).unwrap();
+    let days = (expires - now_timestamp()).as_hours() as f64 / 24.0;
     assert!((29.9..=30.0).contains(&days), "{days}");
-    let on = expires
-        .with_timezone(&chrono::Local)
-        .format("%Y-%m-%d")
+    let on = datum_parse::time::Zone::host()
+        .local_naive(expires)
+        .strftime("%Y-%m-%d")
         .to_string();
     assert!(
         said.contains("Anyone with this code is this agent until it expires or you remove it")

@@ -4,8 +4,8 @@
 
 use std::process::Output;
 
-use chrono::{DateTime, FixedOffset, Utc};
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
+use jiff::Timestamp;
 
 fn run(dir: &tempfile::TempDir, tz: Option<&str>, args: &[&str]) -> Output {
     let mut cmd = crate::common::datum();
@@ -58,12 +58,12 @@ fn logged(tz: Option<&str>) -> (String, i64, Vec<String>) {
 /// bead saw. The minute may turn between the log and the check.
 fn tail_shows(tz: &str, offset: i64) {
     let dir = tempfile::tempdir().unwrap();
-    let before = utc_now();
+    let before = now_timestamp();
     run(&dir, Some(tz), &["moment", "x"]);
     let tail = stdout(&run(&dir, Some(tz), &["tail", "x"]));
-    let zone = FixedOffset::east_opt(offset as i32 * 60).unwrap();
-    let clock = |t: DateTime<Utc>| t.with_timezone(&zone).format("%H:%M").to_string();
-    let after = utc_now();
+    let zone = jiff::tz::Offset::from_seconds(offset as i32 * 60).unwrap();
+    let clock = |t: Timestamp| zone.to_datetime(t).strftime("%H:%M").to_string();
+    let after = now_timestamp();
     assert!(
         tail.contains(&clock(before)) || tail.contains(&clock(after)),
         "TZ={tz}: {tail}"

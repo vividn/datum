@@ -7,8 +7,8 @@ use crate::common;
 
 use common::run_cli;
 use datum_core::test_util::fresh_db;
-use datum_parse::time::utc_now;
-use datum_parse::time::DatumTime;
+use datum_parse::time::{now_timestamp, DatumTime};
+use jiff::SignedDuration;
 use serde_json::{json, Value};
 
 /// The `*_time` values of one entry logged at 2024-01-15 09:00 in Berlin.
@@ -301,22 +301,22 @@ fn single_comment_is_still_an_array() {
 #[test]
 fn durations_and_time_flags_keep_their_units() {
     let db = fresh_db();
-    let before = utc_now();
+    let before = now_timestamp();
     run_cli(&["occur", "ahead", "-t", "+30s"], &db).expect("occur ahead -t +30s");
     run_cli(&["occur", "back", "-q"], &db).expect("occur back -q");
     run_cli(&["start", "half", "dur=30m"], &db).expect("start half dur=30m");
-    let after = utc_now();
+    let after = now_timestamp();
 
     let at = |field: &str| {
         datum_core::test_util::logged_entries(&db, field)[0]
             .at
             .as_ref()
             .unwrap()
-            .utc()
+            .timestamp()
     };
-    let ahead = at("ahead") - chrono::Duration::seconds(30);
+    let ahead = at("ahead") - SignedDuration::from_secs(30);
     assert!(before <= ahead && ahead <= after, "-t +30s: {ahead}");
-    let back = at("back") + chrono::Duration::minutes(5);
+    let back = at("back") + SignedDuration::from_mins(5);
     assert!(before <= back && back <= after, "-q: {back}");
 
     let half = &datum_core::test_util::logged_entries(&db, "half")[0];

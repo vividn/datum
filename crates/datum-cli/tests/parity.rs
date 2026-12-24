@@ -21,10 +21,11 @@
 //! `tests/parity/regen.sh` helper regenerates them from a local datum
 //! install (or md5 / daydumb itself) on demand.
 
+use jiff::tz::Offset;
+use jiff::Timestamp;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
 use datum_core::db::Db;
 use datum_core::entry::Verb;
 use datum_core::test_util::entry_builder;
@@ -310,15 +311,12 @@ fn iso_datetime_goldens_route_through_correct_branch() {
 
         match kind {
             "instant" => {
-                let inst: DateTime<Utc> = arg
-                    .iso_instant
-                    .unwrap_or_else(|| {
-                        panic!("iso_datetimes line {lineno}: expected iso_instant for {input:?}")
-                    })
-                    .with_timezone(&Utc);
+                let inst = arg.iso_instant.unwrap_or_else(|| {
+                    panic!("iso_datetimes line {lineno}: expected iso_instant for {input:?}")
+                });
                 // Format with fractional-seconds-suppress-trailing-zeros to match the
-                // golden's compact form. chrono's `%+` includes microseconds.
-                let got = format_instant_compact(inst);
+                // golden's compact form. jiff's `Display` includes microseconds.
+                let got = format_instant_compact(timestamp(inst.to_utc()));
                 assert_eq!(
                     got, want,
                     "iso_datetimes[instant] line {lineno} input={input:?}"
@@ -352,13 +350,13 @@ fn iso_datetime_goldens_route_through_correct_branch() {
 /// Render a UTC instant with millisecond precision when sub-second exists,
 /// matching how the goldens are written. Sub-millisecond precision is not
 /// representable in the fixture (and isn't needed for the cases we pin).
-fn format_instant_compact(dt: DateTime<Utc>) -> String {
-    let nanos = dt.timestamp_subsec_nanos();
+fn format_instant_compact(dt: Timestamp) -> String {
+    let nanos = dt.subsec_nanosecond();
     if nanos == 0 {
-        dt.format("%Y-%m-%dT%H:%M:%S+00:00").to_string()
+        dt.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string()
     } else {
         let ms = nanos / 1_000_000;
-        format!("{}.{ms:03}+00:00", dt.format("%Y-%m-%dT%H:%M:%S"))
+        format!("{}.{ms:03}+00:00", dt.strftime("%Y-%m-%dT%H:%M:%S"))
     }
 }
 
@@ -419,37 +417,37 @@ fn populate_dayview_fixture_db(dir: &Path) -> PathBuf {
     // Anchor: 2026-01-15 (a Thursday, ISO date) — far enough in the past
     // that `now_time_pos` is null when CI runs, keeping the golden stable.
     let day = civil::date(2026, 1, 15);
-    let at = |h, m| read_as_utc(day.at(h, m, 0, 0));
+    let at = |h, m| Offset::UTC.to_timestamp(day.at(h, m, 0, 0)).unwrap();
 
     // coffee occurrence at 08:00 UTC — point-in-time entry.
     entry_builder("coffee")
         .verb(Verb::Point)
         .state(serde_json::json!(1))
-        .time_start_utc(timestamp(at(8, 0)))
+        .time_start_utc(at(8, 0))
         .insert(&db);
 
     // workout block 09:00 → 10:00 UTC, switch verb with implicit-true state.
     entry_builder("workout")
         .verb(Verb::Switch)
         .state(serde_json::json!(true))
-        .time_start_utc(timestamp(at(9, 0)))
-        .time_end_utc(timestamp(at(10, 0)))
+        .time_start_utc(at(9, 0))
+        .time_end_utc(at(10, 0))
         .insert(&db);
 
     // project state "meeting" 10:00 → 12:00 UTC — exercises md5(state).
     entry_builder("project")
         .verb(Verb::Switch)
         .state(serde_json::json!("meeting"))
-        .time_start_utc(timestamp(at(10, 0)))
-        .time_end_utc(timestamp(at(12, 0)))
+        .time_start_utc(at(10, 0))
+        .time_end_utc(at(12, 0))
         .insert(&db);
 
     // project state "emails" 14:00 → 16:00 UTC — second block, different state.
     entry_builder("project")
         .verb(Verb::Switch)
         .state(serde_json::json!("emails"))
-        .time_start_utc(timestamp(at(14, 0)))
-        .time_end_utc(timestamp(at(16, 0)))
+        .time_start_utc(at(14, 0))
+        .time_end_utc(at(16, 0))
         .insert(&db);
 
     drop(db); // flush WAL / close cleanly before subprocess opens the file

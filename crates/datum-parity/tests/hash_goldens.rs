@@ -18,8 +18,7 @@
 
 use datum_core::dur::Dur;
 use datum_core::entry::{Entry, Verb};
-use datum_core::time::chrono_compat::timestamp;
-use datum_core::time::utc_now;
+use datum_core::time::now_timestamp;
 use datum_core::time::DatumTime;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -94,9 +93,7 @@ fn fixture_preimage_hashes_to_expected_digest() {
 fn core_reproduces_fixture_hashes() {
     for f in goldens() {
         let occur = f.occur.as_ref().map(|t| {
-            let utc = chrono::DateTime::parse_from_rfc3339(t)
-                .expect("fixture occur parses")
-                .with_timezone(&chrono::Utc);
+            let utc = t.parse().expect("fixture occur parses");
             DatumTime::from_utc_and_tz(utc, "UTC").expect("UTC is a zone")
         });
         let dur = f
@@ -116,7 +113,7 @@ fn core_reproduces_fixture_hashes() {
         );
         entry.following_state = json(&f.following_state);
         // Only deleted-ness is hashed, so any instant serves here.
-        entry.deleted_at = f.deleted.then(utc_now).map(timestamp);
+        entry.deleted_at = f.deleted.then(now_timestamp);
 
         assert_eq!(
             entry.expected_content_hash(),

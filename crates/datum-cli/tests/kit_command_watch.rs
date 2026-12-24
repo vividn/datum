@@ -8,7 +8,8 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use datum_parse::time::utc_now;
+use datum_parse::time::{now_timestamp, TimestampExt};
+use jiff::SignedDuration;
 use tempfile::TempDir;
 
 const CHORES: &str = include_str!("../../../kits/chores.toml");
@@ -126,7 +127,7 @@ fn a_write_redraws_and_a_wake_that_changed_nothing_prints_nothing() {
 #[test]
 fn a_chore_falling_due_redraws_with_no_write() {
     let env = Env::new();
-    let due = utc_now() + chrono::Duration::seconds(5);
+    let due = now_timestamp() + SignedDuration::from_secs(5);
     let due = format!("next_time={}", due.to_rfc3339());
     env.ok(&["occur", "mop", "-T", &due]);
     let watch = env.watch(&["chorelist", "-w"], "100");

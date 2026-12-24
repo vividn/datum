@@ -2,7 +2,8 @@
 //! its chain comes back at this datum's version by rebuild and replay, never
 //! by a down migration.
 
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
+use jiff::SignedDuration;
 
 use super::*;
 
@@ -237,10 +238,10 @@ fn a_link_planted_at_the_reentered_backup_name_is_never_written_through() {
     super::purge::migrate_under(&b);
     let schema = b.query("SELECT value FROM _meta WHERE key = 'schema_version'");
     let elsewhere = tempfile::tempdir().unwrap();
-    let now = utc_now();
+    let now = now_timestamp();
     let mut links = Vec::new();
     for s in 0..60 {
-        let stamp = (now + chrono::Duration::seconds(s)).format("%Y%m%dT%H%M%SZ");
+        let stamp = (now + SignedDuration::from_secs(s)).strftime("%Y%m%dT%H%M%SZ");
         let name = format!("{}.reentered-from-v{schema}-{stamp}.bak", b.db().display());
         std::os::unix::fs::symlink(elsewhere.path().join(format!("copy-{s}.db")), &name).unwrap();
         links.push(name);

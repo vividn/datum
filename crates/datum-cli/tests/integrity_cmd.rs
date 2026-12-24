@@ -7,7 +7,6 @@
 //! CLI (`datum conflicts`) is covered in `conflicts_cmd.rs`.
 
 use crate::common;
-use datum_parse::time::chrono_compat::timestamp;
 
 use std::collections::HashMap;
 
@@ -198,9 +197,9 @@ fn auto_resolver_closes_older_open_after_delay() {
     // The contract being tested is that the older block ends "at the
     // newer's start moment" — verified by bounding the gap rather than
     // exact equality. da-zwct: the end IS the stored at.
-    let older_end = older.at.as_ref().unwrap().utc();
-    let newer_start = newer.at.as_ref().unwrap().utc();
-    let delta_ms = (older_end - newer_start).num_milliseconds().abs();
+    let older_end = older.at.as_ref().unwrap().timestamp();
+    let newer_start = newer.at.as_ref().unwrap().timestamp();
+    let delta_ms = (older_end - newer_start).as_millis().abs();
     assert!(
         delta_ms < 1000,
         "older's computed end ({older_end}) must be within 1s of newer's start ({newer_start}); got {delta_ms}ms"
@@ -278,7 +277,7 @@ fn now_view_shows_overlap_warning() {
     // NowSnapshot directly — bypassing the (retired in da-adoi)
     // `render_now_view(tracked, latest_map, …)` legacy signature.
     let entry = db.latest_entry_for_now("workout", None).unwrap().unwrap();
-    let since = entry.at.as_ref().map(|t| t.utc());
+    let since = entry.at.as_ref().map(|t| t.timestamp());
     let state = entry.state.clone().unwrap_or(JsonValue::Null);
     let snap = NowSnapshot {
         schema: NOW_SCHEMA_ID,
@@ -286,7 +285,7 @@ fn now_view_shows_overlap_warning() {
         active: vec![NowFieldActive {
             field: "workout".to_string(),
             state,
-            since: since.map(timestamp),
+            since,
             verb: entry.verb.to_string(),
             color: None,
             entry,
@@ -485,7 +484,7 @@ fn two_overlapping(db: &datum_core::db::Db) -> Vec<String> {
     run_cli(&["start", "f", "60m", "-y", "-t", "11:30"], db).unwrap();
     assert_eq!(stored_kinds(db), [IntegrityKind::Overlap]);
     let mut es = datum_core::test_util::logged_entries(db, "f");
-    es.sort_by_key(|e| e.at.as_ref().unwrap().utc());
+    es.sort_by_key(|e| e.at.as_ref().unwrap().timestamp());
     es.iter().map(|e| e.hid.to_string()).collect()
 }
 
