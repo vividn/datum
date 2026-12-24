@@ -69,6 +69,9 @@ hops or more is staging's. A changed file with no reader at either is named in t
 count of the tests reaching it, for a reviewer to ask for them (da_g6wye27f). `select` prints each file's hops. A `Web-Tests: all` commit trailer, or the
 `web-tests/all` label, selects by the map instead, below: adding the label runs the PR's current head again, with no
 push, once the run in progress ends, and any other label runs nothing (da_0lu14yf9).
+A trailer naming test files (`Web-Tests: daystrip, nowpoint`, or `web/tests/daystrip.test.mjs`) adds them to the
+selection, every commit's adding up. A name no test file has fails `mq-check.sh` and CI's gate,
+naming it (da_dynmxg7z).
 The trailer is git's only in the message's last paragraph, beside `Co-Authored-By`: a line above a blank line is body
 text, and the narrow rule runs (#2582).
 By the map, a `web/src/` file selects by its changed lines (the skip rule, da-9msgc, measured in shadow by da-17v3h on the

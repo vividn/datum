@@ -170,6 +170,7 @@ eval "$(just sandbox)"            # then `d …` runs this branch's datum on a s
 - Want CI's wider web selection? Put `Web-Tests: all` in the commit's last paragraph, or label the PR `web-tests/all`.
   Both widen by the test map, which has no edge from `crates/`: for a command's reach into the web tests, run `pnpm test`
   in `web/`. `mq-check.sh --full` runs it only when the diff touches `web/`, sync or a migration.
+  `Web-Tests: daystrip, nowpoint` adds those files.
 - A new or changed dependency waits for vividn; a `git` source in `Cargo.lock` is always red.
 - vividn approves every change under `.forgejo/` or `.github/`.
 - No CI job may hold a key that writes the shared cache.

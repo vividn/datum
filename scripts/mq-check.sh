@@ -219,8 +219,9 @@ web_selection() {
     echo "mq-check: web tests: the permit's list for $integration, as CI (integration)"
   else
     git show origin/testmap:testmap-web.json >"$sel/testmap-web.json" 2>/dev/null || rm -f "$sel/testmap-web.json"
+    # 20 is testmap.mjs's UNKNOWN_TEST: a Web-Tests: trailer names no test file.
     CI="${CI:-1}" node web/scripts/testmap.mjs select "$sel/testmap-web.json" "$pr_base" "$sel/web" ||
-      { echo "the selection failed" >"$sel/web/FULL"; }
+      { [ $? != 20 ] || return 1; echo "the selection failed" >"$sel/web/FULL"; }
     count="$([ -e "$list" ] && wc -l <"$list" || echo 0)"
     if [ -e "$sel/web/FULL" ] || [ "$count" -gt "$MAX_LOCAL_WEB_FILES" ]; then
       [ -e "$sel/web/FULL" ] || echo "$count files, more than MAX_LOCAL_WEB_FILES ($MAX_LOCAL_WEB_FILES)" >"$sel/web/FULL"

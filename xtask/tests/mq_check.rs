@@ -280,6 +280,21 @@ fn a_web_tests_all_trailer_selects_by_the_map() {
     );
 }
 
+/// da_dynmxg7z: a name in a `Web-Tests:` trailer joins the selection, and one that is no test file is red.
+#[test]
+fn a_web_tests_trailer_adds_the_files_it_names_and_a_name_of_none_fails_the_gate() {
+    let repo = Repo::new("named", 0);
+    repo.write("web/src/b.ts", "changed\n");
+    repo.commit("the change\n\nWeb-Tests: tutorial");
+    let plan = repo.can_plan();
+    assert_eq!(listed(&plan), ["tutorial.test.mjs"], "{plan}");
+    repo.write("web/src/b.ts", "changed again\n");
+    repo.commit("again\n\nWeb-Tests: tutorail");
+    let (ok, plan) = repo.plan("daydumb/cans/x", &[]);
+    assert!(!ok, "{plan}");
+    assert!(plan.contains("names no web test file: tutorail"), "{plan}");
+}
+
 /// `reads_the_tree` reaches no function of the change, as a guard reading the
 /// tree as text reaches none but its own (da-o2vna).
 #[test]

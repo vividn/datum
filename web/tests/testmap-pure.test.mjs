@@ -39,7 +39,8 @@ import {
 	readersOf,
 	rulesOver,
 	sourceAt,
-	toMapLines
+	toMapLines,
+	UNKNOWN_TEST
 } from '../scripts/testmap.mjs';
 
 const MAP = {
@@ -503,9 +504,9 @@ test('the skip rule takes the innermost function, the whole file outside any, an
 
 /**
  * `select` run in a throwaway repository whose PR branch makes `edit` to a.ts: its web.tests and stdout, for a map
- * holding `functions` or none. By the map unless `narrow`; `texts` the test files' own, `trailer` a line ending the PR's commit.
+ * holding `functions` or none. By the map unless `narrow`; `texts` the test files' own, `trailers` a line ending each of the PR's commits, `status` select's exit.
  */
-function selected(t, edit, { narrow = false, texts = {}, trailer = '' } = {}) {
+function selected(t, edit, { narrow = false, texts = {}, trailers = [''], status = 0 } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'datum-skip-'));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const work = join(dir, 'work');
@@ -526,15 +527,15 @@ function selected(t, edit, { narrow = false, texts = {}, trailer = '' } = {}) {
 	const commit = git('rev-parse', 'HEAD');
 	git('checkout', '-q', '-b', 'pr');
 	put(`web/${SOURCE}`, edit(TEXT));
-	git('commit', '-qam', `pr${trailer && `\n\n${trailer}`}`);
+	for (const trailer of trailers) git('commit', '--allow-empty', '-qam', `pr${trailer && `\n\n${trailer}`}`);
 	return (functions = FUNCTIONS) => {
 		const mapPath = join(dir, 'map.json');
 		writeFileSync(mapPath, JSON.stringify({ commit, files: FILES, always: [], ...(functions && { functions }) }));
 		const out = join(dir, 'sel');
 		const r = spawnSync(process.execPath, [join(work, 'web/scripts/testmap.mjs'), 'select', mapPath, 'staging', out], { cwd: work, env, encoding: 'utf8' });
-		assert.equal(r.status, 0, r.stderr);
+		assert.equal(r.status, status, r.stderr);
 		const listed = join(out, 'web.tests');
-		return { tests: readFileSync(listed, 'utf8').split('\n').filter(Boolean), stdout: r.stdout, out, unnamed: existsSync(join(out, 'UNNAMED')) ? readFileSync(join(out, 'UNNAMED'), 'utf8') : '' };
+		return { tests: status ? [] : readFileSync(listed, 'utf8').split('\n').filter(Boolean), stdout: r.stdout, stderr: r.stderr, out, unnamed: existsSync(join(out, 'UNNAMED')) ? readFileSync(join(out, 'UNNAMED'), 'utf8') : '' };
 	};
 }
 
@@ -663,8 +664,23 @@ test('select runs the narrow rule unless a Web-Tests: all trailer or DATUM_WEB_T
 		});
 	assert.ok(comment(none.out).includes(`- ${line}\n`), comment(none.out));
 	assert.doesNotMatch(comment(narrow.out), /no web test names/);
-	const asked = selected(t, edit, { narrow: true, texts, trailer: 'Web-Tests: all' })();
+	const asked = selected(t, edit, { narrow: true, texts, trailers: ['Web-Tests: all'] })();
 	assert.deepEqual(asked.tests, BOOTS);
 	assert.match(asked.stdout, /by the map, as asked \(a Web-Tests: all trailer\)/);
 	assert.match(selected(t, edit, { texts })().stdout, /by the map, as asked \(DATUM_WEB_TESTS=all\)/);
+});
+
+test('a Web-Tests: trailer naming test files adds them to the selection, and a name of none is refused (da_dynmxg7z)', (t) => {
+	const texts = { 'tests/deep.test.mjs': "import { deep } from '../src/lib/a.ts';" };
+	const edit = (s) => s.replace('return x;', 'return x + 1;');
+	const asked = (trailers, status) => selected(t, edit, { narrow: true, texts, trailers, status })();
+	const two = asked(['Web-Tests: boot, web/tests/other.test.mjs']);
+	assert.deepEqual(two.tests.sort(), ['tests/boot.test.mjs', 'tests/deep.test.mjs', 'tests/other.test.mjs']);
+	assert.match(two.stdout, /`Web-Tests: boot, web\/tests\/other\.test\.mjs` added: tests\/boot\.test\.mjs tests\/other\.test\.mjs\n/);
+	assert.match(two.stdout, /tests\/boot\.test\.mjs ← a Web-Tests: trailer names it/);
+	// Two commits' add up, beside `all` too; one picked already adds nothing.
+	assert.deepEqual(asked(['Web-Tests: boot', 'Web-Tests: other']).tests.sort(), two.tests);
+	assert.deepEqual(asked(['Web-Tests: all', 'Web-Tests: other']).tests.sort(), [...BOOTS, 'tests/other.test.mjs']);
+	assert.match(asked(['Web-Tests: deep']).stdout, /added: nothing/);
+	assert.match(asked(['Web-Tests: boot, bootz'], UNKNOWN_TEST).stderr, /names no web test file: bootz\. /);
 });

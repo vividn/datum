@@ -59,6 +59,10 @@
 // #2474 changed draft.ts and shell.ts, and the map ran 271 of 317 files. The
 // map's selection stays the escape: a `Web-Tests: all` trailer on a commit of
 // the PR, or DATUM_WEB_TESTS=all (ci.yml sets it for the `web-tests/all` label).
+// Between the two, a trailer naming test files (`Web-Tests: daystrip, nowpoint`,
+// or `web/tests/daystrip.test.mjs`) adds them to the selection (da_dynmxg7z);
+// every commit's trailers add up, and a name no test file has is refused, with
+// the exit code UNKNOWN_TEST.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -69,6 +73,9 @@ import { fileURLToPath } from 'node:url';
 // 10-19, where 10 sent 18 of 94 long PR runs to the whole suite (da-eqjzg,
 // da-reck6). Keep xtask/src/testmap.rs's equal.
 export const MAX_BEHIND = 25;
+
+/** `select`'s exit code for a `Web-Tests:` trailer naming no test file, which mq-check.sh and ci.yml fail on. */
+export const UNKNOWN_TEST = 20;
 
 /** Changed paths no web test reads: the docs, xtask, the repo's own scripts, markdown. */
 const NOT_WEB = /^(docs|xtask|scripts)\/|\.md$/;
@@ -561,6 +568,23 @@ export const ours = (source) => {
 	return p.startsWith('src/') ? p : undefined;
 };
 
+/** `Web-Tests:` trailers' values read: whether one says `all`, the test files each other names, and the names that are none of `tests`. */
+export function askedBy(values, tests) {
+	const unknown = [];
+	let all = false;
+	const named = values.map((value) => {
+		const files = [];
+		for (const name of value.split(',').map((n) => n.trim()).filter(Boolean)) {
+			const file = `tests/${name.replace(/^(web\/)?tests\//, '').replace(/\.test\.mjs$/, '')}.test.mjs`;
+			if (name.toLowerCase() === 'all') all = true;
+			else if (tests.includes(file)) files.push(file);
+			else unknown.push(name);
+		}
+		return { value, files };
+	});
+	return { all, named: named.filter((n) => n.files.length), unknown };
+}
+
 const web = fileURLToPath(new URL('..', import.meta.url));
 export const git = (...args) => execFileSync('git', args, { cwd: web, encoding: 'utf8', maxBuffer: 1 << 28 });
 
@@ -705,10 +729,15 @@ function select(mapPath, base, out) {
 	const { map, behind, changed, tests } = inputs(mapPath, base);
 	if (map) console.log(`web test map of ${map.commit}: ${Object.keys(map.files).length} test files`);
 	const acts = actLines(git('diff', '-U0', '--no-renames', `${base}...HEAD`, '--', 'src'));
-	const trailer = git('log', '--format=%(trailers:key=Web-Tests,valueonly)', `${base}..HEAD`).split('\n').some((v) => v.trim().toLowerCase() === 'all');
+	const values = git('log', '--format=%(trailers:key=Web-Tests,valueonly,unfold)', `${base}..HEAD`).split('\n').filter((v) => v.trim());
+	const { all: trailer, named, unknown } = askedBy(values, tests);
+	if (unknown.length) {
+		console.error(`::error::a Web-Tests: trailer names no web test file: ${unknown.join(', ')}. Amend the commit.`);
+		process.exit(UNKNOWN_TEST);
+	}
 	const all = process.env.DATUM_WEB_TESTS === 'all' || trailer;
 	if (all) console.log(`by the map, as asked (${trailer ? 'a Web-Tests: all trailer' : 'DATUM_WEB_TESTS=all'})`);
-	else console.log("the narrow rule (da-6akb0qt1): what this PR adds or edits and the tests naming a changed file or a module importing it, up to two hops; staging's full run tests the rest (a `Web-Tests: all` trailer or the web-tests/all label selects by the map)");
+	else console.log("the narrow rule (da-6akb0qt1): what this PR adds or edits and the tests naming a changed file or a module importing it, up to two hops; staging's full run tests the rest (a `Web-Tests: all` trailer or the web-tests/all label selects by the map, a `Web-Tests: <file>, <file>` one adds those)");
 	// Only a web change has readers to find: a crate's or a doc's reads no test file.
 	const reading = !all && changed.some((p) => p.startsWith('web/'));
 	const readers = all ? undefined : reading ? readersOf(tests, (t) => readFileSync(join(web, t), 'utf8')) : new Map();
@@ -742,6 +771,11 @@ function select(mapPath, base, out) {
 		return;
 	}
 	for (const n of notes) console.log(n);
+	for (const { value, files } of named) {
+		const added = files.filter((t) => !picked.has(t));
+		for (const t of added) picked.set(t, 'a Web-Tests: trailer names it');
+		console.log(`\`Web-Tests: ${value}\` added: ${added.join(' ') || 'nothing, each was picked already'}`);
+	}
 	if (unnamed?.length) writeFileSync(join(out, 'UNNAMED'), unnamed.map((l) => `${l}\n`).join(''));
 	const whole = WHOLE_PAGE.filter((t) => picked.has(t));
 	if (whole.length) console.log(`whole-page tests (WHOLE_PAGE), run for any web/src change (READS_BUILD for docs/ too): ${whole.join(' ')}`);
