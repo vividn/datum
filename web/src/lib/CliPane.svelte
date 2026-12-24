@@ -61,12 +61,13 @@
 		 */
 		compose = undefined,
 		/**
-		 * A second command kept drawn while `spec` is another (da-y6jzs): run
+		 * Commands kept drawn while `spec` is another (da-y6jzs): each run
 		 * at the same size, again once its answer is `every` ms old or `epoch`
-		 * moves, and shown the moment `spec` becomes it, with no run. The
-		 * nowview's picture on now, while it is panned away.
+		 * moves, and shown the moment `spec` becomes it, with no run, or by
+		 * `show`. The nowview's picture on now, while it is panned away, and
+		 * the one past now (da_1ut3ql37).
 		 */
-		standby = undefined,
+		standby = [],
 		/** The caller's title controls, forwarded as the pane's `heading`. */
 		title: titled,
 		/** The tail table's buttons (da_1xef1n3k), and where a press of one goes. */
@@ -79,7 +80,7 @@
 		scale?: number;
 		writer?: PaneSpec | null;
 		compose?: (stdout: string, argv: string[]) => SVGSVGElement | string;
-		standby?: { spec: PaneSpec; every: number; epoch?: number };
+		standby?: { spec: PaneSpec; every: number; epoch?: number }[];
 		title?: Snippet;
 		tail?: { filter: boolean; follow: boolean; metric: string };
 		onchange?: (moved: unknown) => void;
@@ -147,7 +148,7 @@
 		out = true;
 		const of = spec;
 		const argv = request.argv!;
-		const [ranAt, ranEpoch] = [Date.now(), standby?.epoch];
+		const [ranAt, stood] = [Date.now(), standing.find((s) => s.words === JSON.stringify(argv))];
 		const next = await run(argv, undefined, undefined, guard ? undefined : key, undefined, undefined, !guard);
 		out = false;
 		if (guard && (next.changed?.length || next.code === UNANSWERED)) writer = of;
@@ -156,54 +157,70 @@
 			if (request.argv && !(guard && writer === spec)) return refresh();
 		}
 		if (next.superseded) return;
-		// The standby's answer, or one for a command the standby took over from meanwhile.
+		// A standby's answer, or one for a command a standby took over from meanwhile.
 		const words = JSON.stringify(argv);
-		if (words === keptFor) kept = { words, result: next, at: ranAt, epoch: ranEpoch };
+		if (stood) kept.set(words, { result: next, at: ranAt, epoch: stood.epoch });
 		if (words !== asked) return;
 		result = next;
 		shown = words;
 	}
 
 	/**
-	 * The standby's last answer, from its own run or the pane's, which argv it
-	 * is for, and when and at what epoch it was ASKED: a slow run is the older
-	 * for it, never the fresher.
+	 * Each standby's last answer by its sized argv, as words, from its own run
+	 * or the pane's, and when and at what epoch it was ASKED: a slow run is the
+	 * older for it, never the fresher.
 	 */
-	let kept: { words: string; result: RunResult; at: number; epoch?: number } | null = null;
-	/** The standby's sized argv, as words. */
-	let keptFor = '';
+	const kept = new Map<string, { result: RunResult; at: number; epoch?: number }>();
+	/** The standbys, by their sized argvs, and the timer each waits on. */
+	let standing: { words: string; every: number; epoch?: number }[] = [];
+	const keeping = new Map<string, ReturnType<typeof setTimeout>>();
 	/** The argv the pane last asked for, as words: a run for any other lands nowhere. */
 	let asked = '';
-	let keeping: ReturnType<typeof setTimeout> | undefined;
 
 	/**
-	 * The standby's answer, if it is still good for the command it is for:
+	 * A standby's answer, if it is still good for the command it is for:
 	 * under twice `every`, the slack a run of it under way takes. The
 	 * nowview's `every` is half what its picture draws ahead of now, so an
 	 * answer that old still holds now, and the pane's refill draws it anew.
 	 */
-	const keptGood = (words: string) =>
-		!!standby && words === keptFor && kept?.words === words && kept.epoch === standby.epoch && Date.now() - kept.at < 2 * standby.every;
+	const keptGood = (words: string) => {
+		const [s, k] = [standing.find((s) => s.words === words), kept.get(words)];
+		return s && k && k.epoch === s.epoch && Date.now() - k.at < 2 * s.every ? k.result : undefined;
+	};
 
-	/** Run the standby in the background, unless the pane shows it; again once its answer is `every` ms old. */
-	function keep(): void {
-		clearTimeout(keeping);
-		if (!standby || !keptFor || keptFor === asked) return;
-		const age = kept?.words === keptFor && kept.epoch === standby.epoch ? Date.now() - kept.at : Infinity;
-		keeping = setTimeout(
-			async () => {
-				const [words, epoch, at] = [keptFor, standby?.epoch, Date.now()];
-				const next = await run(JSON.parse(words) as string[], undefined, undefined, `${key}:standby`, undefined, undefined, true);
-				if (next.superseded || words !== keptFor) return;
-				kept = { words, result: next, at, epoch };
-				keep();
-			},
-			// Never past setTimeout's 2^31 ms, which it runs at once: a
-			// nowview of 50 days or more wants its standby every 25 (da-wd6h5).
-			Math.min(2 ** 31 - 1, Math.max(0, standby.every - age))
-		);
+	/** Show the standby `of`'s last answer now, however old, whatever the pane has asked for, until that lands. */
+	export function show(of: PaneSpec): void {
+		const words = JSON.stringify(paneArgv(of.argv, sized));
+		const held = kept.get(words);
+		if (held) [result, shown] = [held.result, words];
 	}
-	onMount(() => () => clearTimeout(keeping));
+
+	/** Run each standby in the background, unless the pane shows it; again once its answer is `every` ms old. */
+	function keep(): void {
+		keeping.forEach(clearTimeout);
+		keeping.clear();
+		for (const [i, { words, every, epoch }] of standing.entries()) {
+			if (words === asked) continue;
+			const k = kept.get(words);
+			const age = k?.epoch === epoch && k ? Date.now() - k.at : Infinity;
+			keeping.set(
+				words,
+				setTimeout(
+					async () => {
+						const at = Date.now();
+						const next = await run(JSON.parse(words) as string[], undefined, undefined, `${key}:${i}:standby`, undefined, undefined, true);
+						if (next.superseded || !standing.some((s) => s.words === words)) return;
+						kept.set(words, { result: next, at, epoch });
+						keep();
+					},
+					// Never past setTimeout's 2^31 ms, which it runs at once: a
+					// nowview of 50 days or more wants its standby every 25 (da-wd6h5).
+					Math.min(2 ** 31 - 1, Math.max(0, every - age))
+				)
+			);
+		}
+	}
+	onMount(() => () => keeping.forEach(clearTimeout));
 
 	// A press is a command the reader asked for, like a line typed: into
 	// the shared history and the bottom bar's receipt (da-0a5o). The
@@ -243,17 +260,22 @@
 	let ticks = $derived(!dependsOnNow(spec.argv) ? 0 : spec.argv[0] === 'nowview' ? $tenSeconds : $minute);
 	let request = $derived({ argv: table ? null : paneArgv(JSON.parse(words) as string[], sized), epoch, ticks });
 	let manual = $derived(guard && writer === spec);
-	let standbyArgv = $derived(standby && !table ? JSON.stringify(paneArgv(standby.spec.argv, sized)) : 'null');
+	/** As words, so a standby handed over again unchanged asks for nothing. */
+	let standbys = $derived(JSON.stringify(table ? [] : standby.flatMap(({ spec, every, epoch }) => {
+		const argv = paneArgv(spec.argv, sized);
+		return argv ? [{ words: JSON.stringify(argv), every, epoch }] : [];
+	})));
 	$effect.pre(() => {
 		const next = request;
 		if (!browser || !next.argv || manual) return;
 		untrack(() => {
 			const words = JSON.stringify(next.argv);
 			// Become the standby: its answer at once, and no run (da-y6jzs).
-			if (words !== asked && keptGood(words)) {
+			const held = words !== asked && keptGood(words);
+			if (held) {
 				asked = shown = words;
 				waiting = false;
-				result = kept!.result;
+				result = held;
 				return keep();
 			}
 			asked = words;
@@ -262,10 +284,10 @@
 		});
 	});
 	$effect.pre(() => {
-		const words = standbyArgv;
-		void [standby?.every, standby?.epoch];
+		const next = standbys;
 		untrack(() => {
-			keptFor = words === 'null' ? '' : words;
+			standing = JSON.parse(next) as typeof standing;
+			for (const words of kept.keys()) if (!standing.some((s) => s.words === words)) kept.delete(words);
 			keep();
 		});
 	});

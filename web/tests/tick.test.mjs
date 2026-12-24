@@ -236,6 +236,8 @@ describe('the minute tick', () => {
 				const { page } = app;
 				const show = await visibility(page);
 				const seen = await app.spyOnRunner();
+				// The nowview's standby waits on a timer, held too: run it, or it is asked of a hidden page, which holds it.
+				await page.clock.runFor(SETTLE);
 				await app.idle();
 
 				await show(true);

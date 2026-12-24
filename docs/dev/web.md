@@ -53,7 +53,10 @@ laid out the same way.
   (`#lib/nowcrop.ts`), so a stretch or a pan asks for the overlay and no
   data. A zoom asks for its window's overlay as it goes, and its rule and
   labels stand in for the stretched ones (`graftAxis`, da-gy4xz), so the
-  release moves no label. A gesture writes the picture once a frame
+  release moves no label. A time led past now is drawn from its first frame:
+  a picture centred on now is kept drawn on standby (`beyond`, `show`), its
+  relative axis slid to count from that time (`recount`), until datum's own
+  lands (da_1ut3ql37). A gesture writes the picture once a frame
   (da_hxrff953): two fingers' moves are one scale (`pinch`), only marks near
   the window are scaled back (`scaleBack`), and labels are all read, then
   written (`hideEach`); `web/scripts/measure-nowview.mjs` says what each

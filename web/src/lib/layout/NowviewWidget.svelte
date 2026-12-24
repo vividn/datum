@@ -403,6 +403,17 @@
 	const laddered = $derived(!!wheel);
 
 	/**
+	 * The picture centred on now, its axes ruled either side of it, kept drawn
+	 * for a time past now to be shown on in its first frame (`lead`,
+	 * da_1ut3ql37): the one on now stops at now, and what is past it was blank
+	 * until datum answered. Counted from now as a time (`-t`), so its relative
+	 * axis reads as that time's will, once slid to it (`recount`). Its strip
+	 * stands at its now, so it is drawn again as the minute turns, which a
+	 * hidden page's does not.
+	 */
+	const beyond = $derived(nowviewSpec(history, 'now', vertical, 'now', false, surround, false, stepOf(history)));
+
+	/**
 	 * The picture on now, kept drawn while the window is anywhere else
 	 * (da-y6jzs, vividn: «this data should always be ready to go»): run again
 	 * as often as the one on now is (`refills`), so «now» shows it at once.
@@ -410,13 +421,17 @@
 	 */
 	const standby = $derived(
 		showHistory && !laddered
-			? {
-					spec: nowviewSpec(history, undefined, vertical, undefined, labels, surround, false, stepOf(history)),
-					every: minutes * 30_000,
-					epoch: labels ? epoch : 0
-				}
-			: undefined
+			? [
+					{
+						spec: nowviewSpec(history, undefined, vertical, undefined, labels, surround, false, stepOf(history)),
+						every: minutes * 30_000,
+						epoch: labels ? epoch : 0
+					},
+					...(labels ? [] : [{ spec: beyond, every: minutes * 30_000, epoch: $minute }])
+				]
+			: []
 	);
+	let pane: ReturnType<typeof CliPane> | undefined;
 
 	// Above `ask`, which the cursor's subscription below calls as the
 	// component is set up, and which reads the picture on screen.
@@ -735,6 +750,13 @@
 	let fit = $state(1);
 	/** What the band is scaled by along time: the gesture's scale, by the resize's. */
 	const stretch = $derived((zoom?.scale ?? 1) * fit);
+	/**
+	 * Whether the window is ahead of now because the selection is (da-nv4g5,
+	 * vividn, 2026-12-01: «It should slide over into the future as you're
+	 * sliding the time adjuster (and then slide back if you cancel or move
+	 * the selected time over»): it goes with that time, and home with it.
+	 */
+	let leading = false;
 	/** The frame a follow of the pills waits on, while it flies (`go`): it asks for no rule. */
 	let flying = 0;
 	/** Whether it flies, as the band says (`data-flying`), for a hand driving it to wait on. */
@@ -839,6 +861,7 @@
 		const marks = svg?.querySelectorAll<SVGElement>(':scope > .plot > :is(.tick, .tick-label, .gridline)') ?? [];
 		const day = svg?.querySelector<SVGElement>('[data-lo]');
 		const ms = day ? (Date.parse(day.dataset.to ?? '') - Date.parse(day.dataset.from ?? '')) / (Number(day.dataset.hi) - Number(day.dataset.lo)) : NaN;
+		if (svg && ms > 0 && leading && counted && !zoom) return void recount(svg, marks, ms);
 		if (!svg || !(ms > 0 && ms < Infinity) || !offNow || pill || zoom || !Number.isFinite(overlayAt.at)) {
 			for (const m of marks) m.style.removeProperty('transform');
 			return undefined;
@@ -853,6 +876,24 @@
 		const ctm = svg.getScreenCTM();
 		const pixel = ms / ((Math.abs((vertical ? ctm?.d : ctm?.a) ?? 0) || 1) * devicePixelRatio);
 		return ms < 1000 ? pixel : Math.min(ms / 4, 1000);
+	}
+
+	/**
+	 * The relative axis of a picture counted from another time than the one
+	 * leading the window past now, slid to count from it, `ms` a unit: each mark
+	 * where datum's next picture rules it, a now strip's width further on once
+	 * past the strip (da_1ut3ql37).
+	 */
+	function recount(svg: SVGSVGElement, marks: Iterable<SVGElement>, ms: number): void {
+		const word = drewWith('-t');
+		const by = word ? (+counted!.at - (word === 'now' ? drewNow() : Date.parse(word))) / ms : 0;
+		const [one, two] = [...svg.querySelectorAll<SVGElement>('[data-lo]')].map((g) => g.dataset);
+		const [end, on] = [Number(one.hi), Number(two?.lo ?? one.hi)];
+		for (const m of marks) {
+			const at = Number(m.getAttribute(vertical ? 'y1' : 'x1') ?? m.getAttribute(vertical ? 'y' : 'x')) + marginOf(svg);
+			const strip = at <= end && at + by > end ? on - end : at >= on && at + by < on ? end - on : 0;
+			m.style.transform = `${vertical ? 'translateY' : 'translateX'}(${by + strip}px)`;
+		}
 	}
 
 	// Leaving now stops the slide, and the window is placed on the picture
@@ -2136,6 +2177,7 @@
 	function restFor(unmoved: NonNullable<ReturnType<typeof timeAxis>>): number {
 		// On now, a picture asked for where a coast is going holds the window at now meanwhile.
 		const target = middle === undefined ? Date.now() - minutes * 30_000 : Date.parse(middle);
+		if (leading && Number.isFinite(target)) return (drewMiddle() - target) / msPerPx(unmoved);
 		if (middle === askedFor || !Number.isFinite(target)) return 0;
 		// From the middle of the window the picture was drawn for, at its
 		// scale: what a slide moves is time. One at a pill does not flow, and
@@ -2144,6 +2186,21 @@
 		if (Number.isFinite(drewAbout)) return (drewAbout - target) / msPerPx(unmoved);
 		const [lo, hi] = ends();
 		return (lo + hi) / 2 - (unmoved.lo + (target - unmoved.from) / msPerPx(unmoved));
+	}
+
+	/** The word after `flag` in the argv of the picture on screen. */
+	const drewWith = (flag: string) => (drewFor.includes(flag) ? drewFor[drewFor.indexOf(flag) + 1] : undefined);
+	/** The now of the picture on screen: where it flows from, or where its strip cuts its axis. */
+	const drewNow = () => readDrawn(svgEl())?.now ?? Date.parse(svgEl()?.querySelector('[data-lo]')?.getAttribute('data-to') ?? '');
+
+	/**
+	 * The middle of the window the picture on screen was drawn for, whichever
+	 * has been asked for since: a time led past now asks at each step, and
+	 * each slides the picture there is (da_1ut3ql37).
+	 */
+	function drewMiddle(): number {
+		const word = drewWith('--center');
+		return word === 'now' ? drewNow() : !word || word.startsWith('-') ? drewNow() - minutes * 30_000 : Date.parse(word);
 	}
 
 	/**
@@ -2319,7 +2376,7 @@
 		// not cache the gesture's own offset, which `commitPan` adds again.
 		const [unmoved, starts] = svg ? unmovedAxis(svg) : [null, []];
 		// One that is the window's after all — «now» back onto the picture on now it was slid off — is not.
-		const moved = unmoved && (svg !== stale || current()) ? restFor(unmoved) : rest;
+		const moved = unmoved && (leading || svg !== stale || current()) ? restFor(unmoved) : rest;
 		axis = unmoved && { ...unmoved, lo: unmoved.lo + moved, hi: unmoved.hi + moved };
 		stretches = starts.map((a) => ({ ...a, lo: a.lo + moved, hi: a.hi + moved }));
 		const groups = svg?.querySelectorAll('[data-lo]') ?? [];
@@ -3023,13 +3080,6 @@
 	let picking = false;
 	/** How long a follow's pan and zoom takes. */
 	const FLY_MS = 250;
-	/**
-	 * Whether the window is ahead of now because the selection is (da-nv4g5,
-	 * vividn, 2026-12-01: «It should slide over into the future as you're
-	 * sliding the time adjuster (and then slide back if you cancel or move
-	 * the selected time over»): it goes with that time, and home with it.
-	 */
-	let leading = false;
 
 	/** Whether the window is where the follow left it: no hand has moved it since. */
 	const asFlown = () => !!flew && flew.history === kept && flew.centre === (centre?.arg ?? null);
@@ -3153,21 +3203,18 @@
 	/**
 	 * A time past now takes the window with it, centred on it as «sel →» puts
 	 * it, at every step of collect's slider: the picture on screen slid there
-	 * at once where it drew that far, and another asked where it did not.
+	 * at once, the one drawn past now from the first (`beyond`), and the
+	 * window's own asked for.
 	 */
 	function lead(at: number): void {
 		abandon();
 		const was = middleOf(middle);
+		if (!leading) pane?.show(beyond);
 		leading = true;
 		aimed = null;
 		centre = { arg: new Date(at).toISOString(), by: 'sel' };
 		trail(was - at);
-		// Slid before another is asked, which leaves the one on screen where it is until it lands.
-		void tick().then(() => {
-			place();
-			const [lo, hi] = windowAbout(middleOf(middle));
-			if (!axis || !holds(lo, hi)) ask();
-		});
+		ask();
 	}
 
 	/** The time is back before now, or gone: the window it led ahead is on now again, unless a hand has moved it since. */
@@ -3176,11 +3223,10 @@
 		if (centre?.by !== 'sel') return;
 		const was = middleOf(middle);
 		centre = null;
-		trail(was - middleOf(undefined));
-		void tick().then(() => {
-			place();
-			ask();
-		});
+		const by = was - middleOf(undefined);
+		trail(by);
+		if (axis) rest += by / msPerPx(axis);
+		ask();
 	}
 
 	/** Follow the entry selected last, from its time and length as datum reads them. */
@@ -3240,7 +3286,7 @@
 		     half of what was drawn ahead is spent. A write re-runs only the
 		     snapshot, the one picture here drawn from data: the overlay has
 		     none, and a write asks for the day's data layer (da-0e06p). -->
-		<CliPane {spec} epoch={(showHistory ? 0 : epoch) + refills} compose={crop} {standby} />
+		<CliPane bind:this={pane} {spec} epoch={(showHistory ? 0 : epoch) + refills} compose={crop} {standby} />
 	</div>
 
 	<!-- The wait's mark: a ring that closes over LONG_MS, and a dashed stem

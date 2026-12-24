@@ -298,6 +298,77 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 			});
 		});
 
+		for (const [how, moves, by] of [['a move', 1, 40], ['a fling', 6, 25]])
+			test(`${how} of the clock’s time past now draws the axes there from its first frame, and they stay as datum’s picture lands`, async () => {
+				// da_1ut3ql37, vividn, 2026-12-24: «prerender the axes and future so that there isn't a time where just
+				// nothing appears before filling in when you scroll into the future».
+				await at(async (app) => {
+					const { page } = app;
+					// datum's answers to the pane held back, so what the frames before one draw is what was drawn ahead.
+					await page.evaluate(() => {
+						window.__answered = 0;
+						const previous = window.datum.setRunner(async (argv, ...rest) => {
+							const result = await previous(argv, ...rest);
+							if (argv[0] !== 'nowview' || String(rest[2]).endsWith(':standby')) return result;
+							await new Promise((r) => setTimeout(r, 400));
+							window.__answered++;
+							return result;
+						});
+					});
+					const { x, y } = await aimed(page);
+					await page.mouse.move(x, y);
+					await page.mouse.down();
+					await page.evaluate(
+						([sel, now]) => {
+							const seen = (window.__future = []);
+							const read = () => {
+								requestAnimationFrame(read);
+								const c = window.datum.cursor.of();
+								if (!c || Date.parse(c.at) <= now) return;
+								const svg = document.querySelector(`${sel} svg.svg:not(.behind svg)`);
+								const [box, view, frame] = [svg.getBoundingClientRect(), svg.viewBox.baseVal, svg.closest('.picture').getBoundingClientRect()];
+								const px = (u) => box.left + ((u - view.x) * box.width) / view.width;
+								const [past, ahead] = [...svg.querySelectorAll('[data-lo]')].map((s) => s.dataset);
+								const middle = (e) => e.getBoundingClientRect().left + e.getBoundingClientRect().width / 2;
+								const ticks = [...svg.querySelectorAll('.plot > .tick')].map(middle);
+								// Where the time past now starts and the time pointed at stands: neither in a picture that stops at now.
+								const from = ahead ? px(Number(ahead.lo)) : px(Number(past.hi));
+								const k = ahead && (Number(ahead.hi) - Number(ahead.lo)) / (Date.parse(ahead.to) - Date.parse(ahead.from));
+								const at = ahead ? px(Number(ahead.lo) + (Date.parse(c.at) - Date.parse(ahead.from)) * k) : NaN;
+								seen.push({
+									at,
+									room: frame.right - from,
+									ticks: ticks.filter((t) => t > from && t < frame.right).length,
+									clocks: [...svg.querySelectorAll('.clock-label')].map(middle).filter((t) => t > from).length,
+									next: Math.min(...ticks.filter((t) => t > at + 1)) - at,
+									answered: window.__answered
+								});
+							};
+							requestAnimationFrame(read);
+						},
+						[NOWVIEW, NOW]
+					);
+					for (let i = 1; i <= moves; i++) await page.mouse.move(x + i * by, y);
+					const frames = await until(
+						() => page.evaluate(() => window.__future),
+						(f) => f.length > 20 && f.at(-1).answered > 0 && f.slice(-6).every((g) => Math.abs(g.at - f.at(-1).at) < 0.5)
+					);
+					await page.mouse.up();
+					assert.deepEqual(app.errors, []);
+					assert.ok(frames.filter((f) => !f.answered).length > 5, 'datum answered before the frames were read');
+					assert.ok(frames.at(-1).room > 60, `the window never showed the future: ${frames.at(-1).room}px of it`);
+					const said = (f) => JSON.stringify(f);
+					for (const [i, f] of frames.entries()) {
+						assert.ok(Number.isFinite(f.at) && f.clocks > 0, `frame ${i} stops at now: ${said(f)}`);
+						if (f.room > 60) assert.ok(f.ticks > 0, `frame ${i} has no tick past now: ${said(f)}`);
+						// The relative axis counts from the time pointed at: its first tick after it stands as far on, whichever picture is on screen.
+						assert.ok(Math.abs(f.next - frames.at(-1).next) <= 1.5, `frame ${i}'s next tick stands ${f.next}px after the time, datum's ${frames.at(-1).next}px`);
+						// And the band only ever goes on after it.
+						if (moves === 1 && i) assert.ok(f.at <= frames[i - 1].at + 0.5, `frame ${i} came back ${f.at - frames[i - 1].at}px`);
+					}
+				});
+			});
+
 		test('a change logged ten minutes ahead is a box at its time with an arrow on, nothing of the state before it past now, and collect’s hint of one the same', async () => {
 			// da-z8c3c, vividn, 2026-12-03: «it should show a small block at the given time with an arrow extending out
 			// of it in the state color. Like the hint», and the time between now and it is empty.

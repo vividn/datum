@@ -99,7 +99,8 @@ bothWays((vertical) => {
 			await page.evaluate((sel) => {
 				window.__runs = [];
 				const previous = window.datum.setRunner(async (argv, ...rest) => {
-					if (argv[0] !== 'nowview') return previous(argv, ...rest);
+					// The pane's own: a standby's answer is drawn by no release (da_1ut3ql37).
+					if (argv[0] !== 'nowview' || String(rest[2]).endsWith(':standby')) return previous(argv, ...rest);
 					const run = { from: performance.now(), to: null };
 					window.__runs.push(run);
 					await new Promise((r) => setTimeout(r, 600));

@@ -62,7 +62,8 @@ describe('a burst of changes', () => {
 						// follows a return is that return's.
 						const nowview = { out: 0, most: 0, back: 0, bursting: true, clicks: 0, stale: 0, lastStale: false };
 						const previous = window.datum.setRunner(async (argv, ...rest) => {
-							const mine = argv[0] === 'nowview';
+							// The pane's own, not a standby's, whose answer it draws by no request.
+							const mine = argv[0] === 'nowview' && !String(rest[2]).endsWith(':standby');
 							const asked = nowview.clicks;
 							if (mine) nowview.most = Math.max(nowview.most, ++nowview.out);
 							const result = await previous(argv, ...rest);
@@ -72,7 +73,7 @@ describe('a burst of changes', () => {
 								nowview.lastStale = nowview.clicks > asked;
 								nowview.stale += nowview.lastStale;
 							}
-							if (!result.superseded) ran.push(argv);
+							if (!result.superseded && (mine || argv[0] !== 'nowview')) ran.push(argv);
 							return result;
 						});
 						window.__ran = ran;
@@ -112,6 +113,8 @@ describe('a burst of changes', () => {
 							const y = ground(x);
 							const init = { bubbles: true, clientX: x, clientY: y };
 							const target = document.elementFromPoint(x, y);
+							// A stale return is painted in its own task or never: from here a paint is this click's, as the picture drawn ahead of a time past now is.
+							nowview.lastStale = false;
 							target.dispatchEvent(new PointerEvent('pointerdown', init));
 							target.dispatchEvent(new PointerEvent('pointerup', init));
 							target.dispatchEvent(new MouseEvent('click', init));
