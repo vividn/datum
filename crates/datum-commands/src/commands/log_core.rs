@@ -578,7 +578,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                     ),
                     None => parse_duration(args.duration.duration.as_deref().unwrap_or(""))?,
                 };
-                let end = base_time.at_utc(base_time.plus(dur))?;
+                let end = base_time.end_after(dur)?;
                 Some((Some(base_time.clone()), Some(end)))
             }
             _ => None,

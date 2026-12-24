@@ -413,3 +413,33 @@ fn a_plus_duration_refuses_end_time_and_no_timestamp() {
     run_cli(&["start", "agreed", "start_time=-60", "dur=+5"], &db).unwrap();
     assert_eq!(occur_utc(&only(&db, "agreed")), "2026-09-10T11:05:00+00:00");
 }
+
+/// da_v41svk4k: an end computed on a day no typed time may have is refused,
+/// naming where it would land, and nothing is stored, no side of a list and
+/// no field; the calendar's last day still is.
+#[test]
+fn an_end_past_the_calendar_is_refused() {
+    let _g = freeze_time("2026-09-10T12:00:00Z");
+    let db = fresh_db();
+    for (line, lands) in [
+        (&["start_time=2026-01-01", "dur=+3000000d"][..], "+10239-"),
+        (&["start_time=2026-01-01", "3000000d"], "+10239-"),
+        (&["start_time=2026-01-01T10:00", "3000000d"], "+10239-"),
+        (&["dur=+3000000d"], "+10240-"),
+        (&["start_time=2026-01-01", "dur=+99999999d"], "shifted by"),
+        (&["start_time=9999-12-29", "1d"], "9999-12-30"),
+    ] {
+        for field in ["far", "far,away"] {
+            let argv = [&["on", field][..], line].concat();
+            let msg = format!("{:#}", run_cli(&argv, &db).expect_err("past the calendar"));
+            assert!(
+                msg.contains(lands) && msg.contains("outside the calendar"),
+                "{argv:?}: {msg}"
+            );
+            assert!(db.list_entries(&Default::default()).unwrap().is_empty());
+        }
+    }
+    run_cli(&["on", "last", "start_time=9999-12-28", "dur=+1d"], &db).unwrap();
+    let last = only(&db, "last").at.unwrap().civil().date();
+    assert_eq!(last.to_string(), "9999-12-29");
+}

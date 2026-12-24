@@ -10,6 +10,7 @@ use crate::entry_id::DATE_ONLY_PRECISION;
 use crate::error::Result;
 use crate::time::builder::{in_calendar, outside_calendar};
 use crate::time::chrono_compat::{self, duration, timestamp, utc};
+use crate::time::date::ymd;
 use crate::time::resolve::{iana, Zone};
 
 /// A time as stored: jiff's [`ZonedDateTime`], an instant in a zone, whose offset is
@@ -195,12 +196,28 @@ impl DatumTime {
                 self.utc()
             )));
         };
+        self.placed(utc)
+    }
+
+    /// The end of a stretch `by` long that starts here, counted as
+    /// [`plus`](Self::plus) counts it. Returns `InvalidTime` past the
+    /// calendar, as [`shifted`](Self::shifted) does.
+    pub fn end_after(&self, by: SignedDuration) -> Result<Self> {
+        match self.days_after(by) {
+            Some(utc) => self.placed(utc),
+            None => self.shifted(by),
+        }
+    }
+
+    fn placed(&self, utc: DateTime<Utc>) -> Result<Self> {
         // `civil` cannot read the last day of chrono's own range.
         if utc.year().abs() <= 9999 {
             let moved = self.at_utc(utc)?;
-            if in_calendar(moved.civil().date()) {
-                return Ok(moved);
-            }
+            let day = moved.civil().date();
+            return match in_calendar(day) {
+                true => Ok(moved),
+                false => Err(outside_calendar(ymd(day))),
+            };
         }
         Err(outside_calendar(utc))
     }
@@ -216,23 +233,27 @@ impl DatumTime {
     /// 25 h across a DST change; any other duration is elapsed time. Past the
     /// calendar it is the calendar's edge.
     pub fn plus(&self, by: SignedDuration) -> DateTime<Utc> {
-        let elapsed = duration(by);
-        let midnight = || {
-            let zone = Zone::of(self).ok()?;
-            let day = chrono_compat::local_naive(&zone, self.utc())
-                .date()
-                .checked_add(by)
-                .ok()?;
-            Some(utc(zone.resolve(day.into()).for_boundary()))
-        };
-        let whole = by.as_secs() % 86_400 == 0 && by.subsec_nanos() == 0;
-        let days = self.is_full_day() && !by.is_zero() && whole;
-        (days.then(midnight).flatten())
-            .or_else(|| self.utc().checked_add_signed(elapsed))
+        self.days_after(by)
+            .or_else(|| self.utc().checked_add_signed(duration(by)))
             .unwrap_or(match by.is_negative() {
                 true => DateTime::<Utc>::MIN_UTC,
                 false => DateTime::<Utc>::MAX_UTC,
             })
+    }
+
+    /// Midnight whole calendar days `by` from a full day, `None` for any other
+    /// start or duration, or past `civil`'s years.
+    fn days_after(&self, by: SignedDuration) -> Option<DateTime<Utc>> {
+        let whole = by.as_secs() % 86_400 == 0 && by.subsec_nanos() == 0;
+        if !self.is_full_day() || by.is_zero() || !whole {
+            return None;
+        }
+        let zone = Zone::of(self).ok()?;
+        let day = chrono_compat::local_naive(&zone, self.utc())
+            .date()
+            .checked_add(by)
+            .ok()?;
+        Some(utc(zone.resolve(day.into()).for_boundary()))
     }
 
     /// The duration from `start` to this time, none where it is before it:
