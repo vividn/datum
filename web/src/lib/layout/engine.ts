@@ -609,8 +609,8 @@ export async function stepButton(entry: Command): Promise<boolean> {
 }
 
 /**
- * THE BAR'S UNDO (da_l19cs81q): the newest command's ↶, pressed from outside its box, in the rough patch, right
- * after that command's answer while it shows there (RoughPatch.svelte). vividn, 2026-12-23, of the input bar's right side, where
+ * THE BAR'S UNDO (da_l19cs81q): the newest command's ↶, pressed from outside its box, in the strip under a phone's input, right
+ * after that command's answer while it shows there (LastStrip.svelte). vividn, 2026-12-23, of the input bar's right side, where
  * it stood until da_wf1dkjjt: «superseded by the new undo button appearing on the rough patch».
  */
 export const REFUSED_UNDO = 'cannot undo: changed elsewhere';

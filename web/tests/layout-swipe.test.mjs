@@ -119,6 +119,8 @@ async function wideRepl(app) {
 // bottommost widget be the dedicated intertab swiping space» (da-k5kwu).
 describe('the swipe strip', () => {
 	const STRIP = '.swipe-strip';
+	/** A wide touch screen, whose output tab stands in the strip; a phone's is in a strip of its own (da_su5inevc). */
+	const TABLET = { ...PHONE, viewport: { width: 744, height: 900 }, resize: true };
 	/** PaneFrame's `STRIP_REACH_PX`. */
 	const STRIP_REACH = 16;
 	const box = (page, selector) => page.locator(selector).boundingBox();
@@ -134,15 +136,14 @@ describe('the swipe strip', () => {
 		return page.getByRole('button', { name: 'show the output' });
 	};
 
-	test('stands between the input bar and the tabs (da_wf1dkjjt), says nothing at rest, and a swipe from it moves the tab', async () => {
+	test('stands between the widgets and the time controls (da_su5inevc), says nothing at rest, and a swipe from it moves the tab', async () => {
 		await withApp(
 			async ({ page }) => {
 				assert.equal(await shown(page), 'main');
-				const [strip, bar, tabs] = await Promise.all([STRIP, '.prompt-bar', '.root-bar'].map((s) => box(page, s)));
-				assert.ok(Math.abs(strip.height - 20.8) <= 0.5, `the strip is ${strip.height}px tall, it was 16`);
+				const [strip, bar] = await Promise.all([STRIP, '.prompt-bar'].map((s) => box(page, s)));
+				assert.ok(strip.height >= 40, `the strip is ${strip.height}px tall`);
 				assert.equal(strip.width, bar.width, 'edge to edge');
-				assert.ok(Math.abs(bar.y + bar.height - strip.y) <= 0.5, `the bar ends at ${bar.y + bar.height}, the strip starts at ${strip.y}`);
-				assert.ok(Math.abs(strip.y + strip.height - tabs.y) <= 0.5, `the strip ends at ${strip.y + strip.height}, the tabs start at ${tabs.y}`);
+				assert.ok(Math.abs(strip.y + strip.height - bar.y) <= 0.5, `the strip ends at ${strip.y + strip.height}, the bar starts at ${bar.y}`);
 				assert.equal((await page.locator(STRIP).textContent()).trim(), '', 'the strip has words at rest');
 				const y = strip.y + strip.height / 2;
 				await swipe(page, 230, y, -220, 0);
@@ -197,9 +198,56 @@ describe('the swipe strip', () => {
 				await swipe(page, tab.x + 8, y, 220, 0);
 				await until(() => shown(page), (name) => name === 'main');
 			},
+			{ ...TABLET, prepare: twoLayouts }
+		);
+	});
+
+	test('on a phone a swipe across the last command, under the input, moves no tab and opens nothing (da_su5inevc)', async () => {
+		await withApp(
+			async ({ page, submit }) => {
+				await submit('occur coffee');
+				const tab = await (await closeBar(page)).boundingBox();
+				await swipe(page, tab.x + tab.width - 8, tab.y + tab.height / 2, -90, 0);
+				await swipe(page, 380, tab.y + tab.height / 2, -200, 0);
+				await rested(page, page.locator('.root > .content'));
+				assert.equal(await shown(page), 'main');
+				assert.equal(await page.locator('.prompt-bar .section.output').count(), 0, 'it opened the output');
+			},
 			{ ...PHONE, prepare: twoLayouts }
 		);
 	});
+
+	// vividn, 2026-12-24: «it might be to easy to accidnetally grab the time control and swipe that instead» (da_su5inevc).
+	for (const width of [360, 390])
+		test(`at ${width}: a swipe is what it started on's, the patch's page or the clock's time, though it ends over the other`, async () => {
+			await withApp(
+				async ({ page }) => {
+					const clock = '.time-row [data-time-bubble]';
+					const strip = await box(page, STRIP);
+					const time = await box(page, clock);
+					const [patch, row] = [strip.y + strip.height / 2, time.y + time.height / 2];
+					const x = width / 2;
+					const clear = await page.evaluate(([x, top, foot]) => {
+						let n = 0;
+						for (let y = Math.ceil(top); y < foot; y++) if (document.elementFromPoint(x, y)?.closest('.swipe-strip')) n++;
+						return n;
+					}, [x, strip.y, time.y]);
+					assert.ok(clear >= 42, `${clear}px of the patch over the clock are its own`);
+					const pills = () => page.evaluate(() => window.datum.bar.pills().map((p) => p.text));
+
+					await swipe(page, x, row, -100, patch - row);
+					await page.locator(`${clock}.set`).waitFor();
+					assert.match((await pills()).join(), /^-t /);
+					assert.equal(await shown(page), 'main', 'a drag of the clock moved the tab');
+
+					const before = await pills();
+					await swipe(page, x, patch, -150, row - patch);
+					await until(() => shown(page), (name) => name === 'tail');
+					assert.deepEqual(await pills(), before, 'a swipe on the patch moved the time');
+				},
+				{ ...PHONE, viewport: { width, height: 740 }, resize: true, prepare: twoLayouts }
+			);
+		});
 
 	// vividn, 2026-12-21: «on firefox pwa … (maybe because it is significantly zoomed out), it is really easy to
 	// accidentally open the ouput bar when swiping between tabs on the rough patch» (da_2q12legr). Zoomed out, a
@@ -222,11 +270,11 @@ describe('the swipe strip', () => {
 				await rested(page, page.locator('.prompt-bar'));
 				assert.equal(await page.getByRole('button', { name: 'show the output' }).count(), 1, 'the swipe opened the output');
 			},
-			{ device: { ...PHONE.device, deviceScaleFactor: 0.5 }, prepare: twoLayouts }
+			{ ...TABLET, device: { ...PHONE.device, deviceScaleFactor: 0.5 }, prepare: twoLayouts }
 		);
 	});
 
-	test('the output tab is the strip’s height, and its word fits in it', async () => {
+	test('on a phone the output tab is its strip’s height, and its word fits in it', async () => {
 		await withApp(
 			async ({ page, submit }) => {
 				await page.locator('.prompt-bar input').press('PageDown');
@@ -236,7 +284,7 @@ describe('the swipe strip', () => {
 					const tab = document.querySelector('.reopen');
 					// The line's own box, which cuts what does not fit (da_u6ng35af).
 					const [t, w] = [tab.getBoundingClientRect(), tab.querySelector('.said').getBoundingClientRect()];
-					return { height: t.height === document.querySelector('.swipe-strip').getBoundingClientRect().height, font: parseFloat(getComputedStyle(tab).fontSize), inside: w.left >= t.left && w.right <= t.right && w.top >= t.top && w.bottom <= t.bottom };
+					return { height: t.height === document.querySelector('.last-strip').getBoundingClientRect().height, font: parseFloat(getComputedStyle(tab).fontSize), inside: w.left >= t.left && w.right <= t.right && w.top >= t.top && w.bottom <= t.bottom };
 				});
 				assert.deepEqual(seen, { height: true, font: 0.91 * 16, inside: true });
 			},
@@ -269,7 +317,7 @@ describe('the swipe strip', () => {
 
 	// vividn, 2026-12-22: «sometimes the output section opens by accident. I would only open the output section with a
 	// very clear up swipe» (da_esg5w8hb): `OUTPUT_SWIPE_DEG` (#lib/grip.ts), 20 degrees from vertical.
-	test('only a swipe close to vertical opens or closes the output, and a sideways one moves the tab', async () => {
+	test('only a swipe close to vertical opens or closes the output, and on a phone a sideways one is nothing', async () => {
 		await withApp(
 			async ({ page, submit }) => {
 				await submit('occur coffee');
@@ -304,18 +352,19 @@ describe('the swipe strip', () => {
 				assert.equal(await shown(page), 'main', 'a swipe up or down moved the root tab');
 
 				await lean(onTab, 60, 130);
-				await until(() => shown(page), (name) => name === 'tail');
+				await rested(page, page.locator('.root > .content'));
+				assert.equal(await shown(page), 'main', 'a swipe on the last command moved the tab');
 				assert.equal(await output.count(), 0, '60 degrees from vertical opened the output');
 			},
 			{ ...PHONE, prepare: twoLayouts }
 		);
 	});
 
-	test('a short phone keeps the strip whole, for the last command and its undo, and it still swipes', async () => {
+	test('a short phone keeps the strip whole, and it still swipes', async () => {
 		await withApp(
 			async ({ page }) => {
 				const strip = await box(page, STRIP);
-				assert.ok(Math.abs(strip.height - 20.8) <= 0.5, `the strip is ${strip.height}px tall at 412×563`);
+				assert.ok(strip.height >= 40, `the strip is ${strip.height}px tall at 412×563`);
 				await swipe(page, 250, strip.y + strip.height / 2, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 			},
@@ -340,16 +389,16 @@ describe('the swipe strip', () => {
 		);
 	});
 
-	/** After a tap on the bare strip, right of the last command where that shows: the words drawn, and whether they lie clear of it and its undo. */
+	/** After a tap on the bare strip, right of the last command where that shows: the words drawn, and whether they lie clear of it. */
 	async function toldBeside(page) {
 		const strip = await box(page, STRIP);
-		const x = await page.evaluate(() => Math.min(innerWidth - 2, ((document.querySelector('.bar-undo') ?? document.querySelector('.reopen'))?.getBoundingClientRect().right ?? 100) + 4));
+		const x = await page.evaluate(() => Math.min(innerWidth - 2, (document.querySelector('.reopen')?.getBoundingClientRect().right ?? 100) + 4));
 		await page.touchscreen.tap(x, strip.y + strip.height / 2);
 		await page.locator(`${STRIP} .free`).waitFor();
 		return page.evaluate(() => {
 			const shows = (el) => el.getClientRects().length > 0;
 			const told = document.querySelector('.swipe-strip .told');
-			const last = (document.querySelector('.bar-undo') ?? document.querySelector('.reopen'))?.getBoundingClientRect();
+			const last = document.querySelector('.reopen')?.getBoundingClientRect();
 			const strip = document.querySelector('.swipe-strip').getBoundingClientRect();
 			const words = told.getBoundingClientRect();
 			const free = document.querySelector('.swipe-strip .free').getBoundingClientRect();
@@ -385,10 +434,10 @@ describe('the swipe strip', () => {
 				await submit('occur alfa , switch mood ecstatically-happy-and-then-some');
 				await page.waitForFunction(() => /mood/.test(document.querySelector('.reopen .said')?.textContent));
 				const seen = await toldBeside(page);
-				assert.ok(['→ →', ''].includes(seen.said), `the words say «${seen.said}»`);
+				assert.ok(['→ swipe →', '→ →', ''].includes(seen.said), `the words say «${seen.said}»`);
 				assert.deepEqual({ ...seen, said: '' }, { said: '', clear: true, centered: true });
 			},
-			{ ...PHONE, prepare: twoLayouts }
+			{ ...TABLET, prepare: twoLayouts }
 		);
 	});
 
@@ -495,7 +544,8 @@ describe('the swipe strip', () => {
 					// down on its foot pixel once the strip is still (da-qxhe1).
 					await rested(page, page.locator(STRIP), { app });
 					const strip = await box(page, STRIP);
-					const foot = strip.y + strip.height - 1;
+					// Its last 5px are the clock's reach over its row (da_su5inevc).
+					const foot = strip.y + strip.height - 6;
 					const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [195, foot]);
 					const bright = [];
 					await onStrip(page, [[0, 20], [0, viewport.height - 1 - foot]], brightAt(page, bright), () => foot);
@@ -568,7 +618,7 @@ describe('the swipe strip', () => {
 	// switch tabs then scroll the output section». PaneFrame's
 	// `STRIP_REACH_PX`, 16: a sideways swipe begun in it moves the tab, and a
 	// tap or a drag up or down there is the output's, as under it.
-	// On a phone the strip is under the input since da_wf1dkjjt, so this is a wide touch screen's.
+	// On a phone the time controls stand between the two, so this is a wide touch screen's.
 	test('on a tablet, its reach over the output: a swipe across moves the tab, a tap and a drag down are the output\'s, and under it a swipe scrolls the output', async () => {
 		await withApp(
 			async ({ page, submit }) => {

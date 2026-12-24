@@ -1,7 +1,7 @@
 <!--
 	THE OUTPUT'S TAB: what the last command said (`tabWord`), fading, and a press that opens the output or closes it.
 	On a wide screen it stands on the bar's top edge, «recent» once the word has gone (PromptBar.svelte); on a phone in
-	the rough patch, only while there is a word (RoughPatch.svelte, da_wf1dkjjt).
+	the strip under the input, only while there is a word (LastStrip.svelte, da_wf1dkjjt).
 -->
 <script lang="ts">
 	import { ACTION_MS, ERROR_MS, marks } from '#lib/bar.ts';
@@ -15,7 +15,7 @@
 
 	/**
 	 * THE TAB'S SWIPE BY AXIS (da_u6ng35af). vividn, 2026-12-15: «yes by axis
-	 * sounds right». Across is the swipe strip's, which hears it as its reach
+	 * sounds right». Across is, on a wide screen, the swipe strip's, which hears it as its reach
 	 * (`data-strip-reach`, PaneFrame.svelte); up or down is the grip's, told
 	 * as the output strip tells it.
 	 */
@@ -67,7 +67,7 @@
 </button>
 
 <style>
-	/* A wide screen's place; the rough patch lays it in its row instead (RoughPatch.svelte).
+	/* A wide screen's place; a phone's strip lays it in its row instead (LastStrip.svelte).
 	   The tab: it comes out of the bar's top edge at the far left, its
 	   own ground covering the rule under it, and fits its six characters.
 	   vividn, 2026-10-30: «It should just come right out of the border of the

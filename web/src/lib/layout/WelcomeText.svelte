@@ -243,6 +243,18 @@
 		color: var(--accent-bright);
 	}
 
+	/* Closer on a phone, whose first screen holds it all over the rough patch (da_su5inevc). */
+	@media (max-width: 720px) {
+		.home {
+			gap: 0.5rem;
+			padding-block: 0.25rem;
+		}
+
+		.sections {
+			gap: 0.4rem;
+		}
+	}
+
 	/* A line of words, so the bar's lighter red rather than `--error` (RootBar.svelte). */
 	.error {
 		margin: 0;

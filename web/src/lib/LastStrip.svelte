@@ -1,9 +1,11 @@
 <!--
-	THE ROUGH PATCH, a phone's, a row of the shell's between the input bar and the tabs (da_wf1dkjjt, vividn's design
-	session of 2026-12-23). The root's swipe strip fills it (PaneFrame.svelte mounts it here), and over that stands what
-	the last command said (OutputTab.svelte) with its undo right after it, both fading: «The last output should still
-	appear there though before fading. It's just when it fades no tab is left», and «show the undo right to the right of
+	THE STRIP UNDER THE INPUT, a phone's, a row of the shell's between the input bar and the tabs (da_wf1dkjjt, vividn's
+	design session of 2026-12-23): what the last command said (OutputTab.svelte) with its undo right after it, both fading:
+	«The last output should still appear there though before fading. It's just when it fades no tab is left», and «show the undo right to the right of
 	that little render line, keep it close for smaller commands. It might be too far away on wider screens». A wide screen has neither here.
+	It is plain, in the output section's shade, empty too (da_su5inevc), vividn, 2026-12-24: «the just entered data still
+	appears below the input bar. Let's turn that bar the slightly lighter shade like we use for the output bar». The rough
+	patch it was is over the time controls (PaneFrame.svelte), and no swipe here changes the page.
 -->
 <script lang="ts">
 	import { act } from '#lib/act.ts';
@@ -18,11 +20,11 @@
 	let { inputless = false, inert = false }: { inputless?: boolean; inert?: boolean } = $props();
 </script>
 
-<div class="rough-patch" {inert}>
+<div class="last-strip" {inert}>
 	{#if $marks && !inputless && !$output && !$inLog && !$outputless}
 		<!-- Keyed on the object, so a second command restarts the fade. -->
 		{#key $marks}
-			<div class="last" style="--fade: {$marks.failed ? ERROR_MS : ACTION_MS}ms" data-strip-reach use:grip>
+			<div class="last" style="--fade: {$marks.failed ? ERROR_MS : ACTION_MS}ms" use:grip>
 				<OutputTab />
 				{#if $undoable}
 					<button
@@ -41,25 +43,25 @@
 </div>
 
 <style>
-	.rough-patch {
+	.last-strip {
 		display: none;
 	}
 
 	/* PHONE_WIDTH (defaults.ts). */
 	@media (max-width: 720px) {
-		.rough-patch {
-			grid-area: patch;
+		.last-strip {
+			grid-area: last;
 			display: block;
 			position: relative;
 			/* Its undo is touched a little past the row, over the input and the tabs. */
 			z-index: 1;
-			block-size: var(--patch-room);
-			background: var(--rough), var(--strip-ground);
+			block-size: var(--last-room);
+			--ground: var(--output-ground);
+			background: var(--ground);
 			touch-action: none;
 		}
 	}
 
-	/* The strip under it is a finger's between the two. */
 	.last {
 		position: absolute;
 		inset: 0;
@@ -67,12 +69,7 @@
 		display: flex;
 		gap: 0.4rem;
 		padding-inline-end: 0.4rem;
-		pointer-events: none;
 		animation: mark-fade var(--fade) ease-out forwards;
-	}
-
-	.last > :global(*) {
-		pointer-events: auto;
 	}
 
 	/* The tab, in the row rather than on the bar's edge, as wide as what it says. */

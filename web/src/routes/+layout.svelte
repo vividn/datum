@@ -31,7 +31,7 @@
 	import BarLog from '#lib/BarLog.svelte';
 	import { attach, glideEnds, logHeight, shown } from '#lib/log.ts';
 	import PromptBar from '#lib/PromptBar.svelte';
-	import RoughPatch from '#lib/RoughPatch.svelte';
+	import LastStrip from '#lib/LastStrip.svelte';
 	import TimeRow from '#lib/TimeRow.svelte';
 	import Waiting from '#lib/Waiting.svelte';
 	import Damaged from '#lib/Damaged.svelte';
@@ -286,7 +286,7 @@
 		<!-- With no input bar a phone keeps the time controls, as the rail keeps the clock (RootBar.svelte). -->
 		{#if inputless && phone.current}<div class="veiled" inert={$besideBar}><TimeRow /></div>{/if}
 	</div>
-	<RoughPatch {inputless} inert={$besideBar} />
+	<LastStrip {inputless} inert={$besideBar} />
 	<PlaceModal />
 	<RetimeSheet />
 </div>
@@ -327,8 +327,8 @@
 		--ends-width: 3.2rem;
 		/* The destination bar's height where it is under the page (a phone's), else none: RootBar.svelte. */
 		--nav-room: 0px;
-		/* The rough patch's, over it (RoughPatch.svelte). */
-		--patch-room: 0px;
+		/* The last command's strip, over it (LastStrip.svelte). */
+		--last-room: 0px;
 		/* ONE ENTRY TALL (da-7xp82). vividn, 2026-10-28: «it is too tall right
 		   now, it should be wide enough for a single entry to fit nicely (+
 		   maybe space for one line for extra data) / let's make the font size
@@ -363,7 +363,7 @@
 		);
 		/* Of the page with the destination bar's room given back (`--nav-room`), so a phone gets the lines it
 		   had before the bar moved to its foot (da_ny50xf4t). */
-		--output-height: clamp(var(--output-entry), 15cqh + 0.15 * (var(--nav-room) + var(--patch-room)), calc(var(--output-entry) + var(--output-line)));
+		--output-height: clamp(var(--output-entry), 15cqh + 0.15 * (var(--nav-room) + var(--last-room)), calc(var(--output-entry) + var(--output-line)));
 		/* The hairline that separates the bar from the dashboard is part of
 		   the bar's box, so it belongs in the sum: without it the sections
 		   add up to a pixel more than the bar they are in, and the output's
@@ -400,9 +400,9 @@
 		.shell {
 			--time-room: 2.25rem;
 			--input-height: 2.5rem;
-			--patch-room: 1.3rem;
+			--last-room: 1.3rem;
 			--nav-room: 5.4rem;
-			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'patch' auto 'rail' auto / minmax(0, 1fr);
+			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'last' auto 'rail' auto / minmax(0, 1fr);
 		}
 	}
 

@@ -427,7 +427,7 @@
 	$effect(() => {
 		if (!$output) return;
 		return on(window, 'pointerdown', (event) => {
-			if (!(event.target as Element).closest?.('.prompt-bar, .log, .rough-patch, dialog, [data-time-bubble], [data-dur-bubble]')) shut();
+			if (!(event.target as Element).closest?.('.prompt-bar, .log, .last-strip, dialog, [data-time-bubble], [data-dur-bubble]')) shut();
 		}, { capture: true });
 	});
 </script>
@@ -469,8 +469,8 @@
 		     (`unseen`), for the log's commands to flow to (da-jzvrp). Its top
 		     is the swipe strip's reach, `data-strip-reach` (da-2rk14,
 		     PaneFrame.svelte): a swipe there that goes across first moves the
-		     root's tab; a phone's strip is under the input, clear of it. -->
-		<div id="bar-output" class="section output selectable" class:unseen={$shown === 0} data-strip-reach={wide.current ? '' : undefined}>
+		     root's tab; on a phone nothing reads it, and the swipe is the output's own scroll (da_su5inevc). -->
+		<div id="bar-output" class="section output selectable" class:unseen={$shown === 0} data-strip-reach>
 			<!-- The touch handlers only watch a touch for its axis. -->
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
@@ -582,8 +582,8 @@
 	<!-- THE TAB (da-d4tqt, da-k5kwu, da-sz4f6): a press opens the output or
 	     closes it, a swipe up or down on it is the bar's own (`use:grip`), one
 	     across the swipe strip's (`tabAxis`), and closed, what the last command
-	     said stands in it. On a phone it stands in the rough patch under
-	     the input, with no tab left once it fades (RoughPatch.svelte, da_wf1dkjjt). -->
+	     said stands in it. On a phone it stands in the strip under
+	     the input, with no tab left once it fades (LastStrip.svelte, da_wf1dkjjt). -->
 	{#if wide.current && !$outputless && !$inLog}
 		<OutputTab />
 	{/if}

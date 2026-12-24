@@ -3,8 +3,8 @@
 // to it», and the tabs a bar of destinations at a phone's foot, under the input bar, a rail down a wide
 // screen's left, More always last.
 //
-// On a phone, top to bottom: the top bar, the dashboard, the time controls, the input, the rough patch, the
-// destinations, the brand (da_wf1dkjjt), nothing between them and nothing past them. On a desktop the rail stands at the left of the dashboard and the input,
+// On a phone, top to bottom: the top bar, the dashboard with the rough patch at its foot, the time controls, the input, the last command's strip, the
+// destinations, the brand (da_wf1dkjjt, da_su5inevc), nothing between them and nothing past them. On a desktop the rail stands at the left of the dashboard and the input,
 // under the top bar. Either way the dashboard is what the bars leave of the screen, and what opens from
 // a bar stays on screen.
 
@@ -66,16 +66,16 @@ for (const [name, size, rail] of SIZES) {
 					assert.ok(near(main.left, bar.right) && near(prompt.left, bar.right), `the dashboard starts at ${main.left}, the input at ${prompt.left}, the rail ends at ${bar.right}`);
 					assert.ok(near(prompt.bottom, screen.height), `the input bar's bottom ${prompt.bottom} is not the screen's ${screen.height}`);
 				} else {
-					const [time, input, patch, tab, brand] = await Promise.all(
-						['.time-row', '.prompt-bar .section.input', '.rough-patch', `${BAR} .tab`, `${BAR} .brand-block`].map((s) => edges(page, s))
+					const [widgets, patch, time, input, strip, tab, brand] = await Promise.all(
+						['main .tab-body:not(.behind) .cell:last-child', '.swipe-strip', '.time-row', '.prompt-bar .section.input', '.last-strip', `${BAR} .tab`, `${BAR} .brand-block`].map((s) => edges(page, s))
 					);
-					const rows = { time, input, patch, tab, brand };
-					assert.ok(near(patch.top, prompt.bottom) && near(patch.bottom, bar.top), `the input bar ends at ${prompt.bottom}, the destinations start at ${bar.top}: ${JSON.stringify(rows)}`);
-					for (const [above, below] of [[time, input], [input, patch], [patch, tab], [tab, brand]])
+					const rows = { widgets, patch, time, input, strip, tab, brand };
+					assert.ok(near(strip.top, prompt.bottom) && near(strip.bottom, bar.top), `the input bar ends at ${prompt.bottom}, the destinations start at ${bar.top}: ${JSON.stringify(rows)}`);
+					for (const [above, below] of [[widgets, patch], [patch, time], [time, input], [input, strip], [strip, tab], [tab, brand]])
 						assert.ok(above.bottom <= below.top + 0.5, `out of order: ${JSON.stringify(rows)}`);
 					assert.ok(near(bar.bottom, screen.height) && near(bar.left, 0) && near(bar.right, screen.width), `the destinations are at ${JSON.stringify(bar)}`);
 				}
-			}, size);
+			}, { ...size, home: ON_COLLECT });
 		});
 
 		test('the brand, then the help; the «⋯» stands between the middle two tabs, level with them (da_t8tn2xum)', async () => {
@@ -115,6 +115,16 @@ for (const [name, size, rail] of SIZES) {
 	});
 }
 
+test('on a phone the modify toolbar covers the input bar, the strip under it and the destinations', async () => {
+	await withApp(async ({ page }) => {
+		const [prompt, bar] = await Promise.all(['.prompt-bar', BAR].map((s) => edges(page, s)));
+		await enterLayoutMode(page);
+		await page.locator('.modify-bar').waitFor();
+		const tools = await edges(page, '.modify-bar');
+		assert.ok(near(tools.top, prompt.top) && near(tools.bottom, bar.bottom), `the toolbar is ${JSON.stringify(tools)}, the input ${JSON.stringify(prompt)}, the destinations ${JSON.stringify(bar)}`);
+	}, { ...PHONE, home: ON_COLLECT });
+});
+
 /** The visible viewport `height` tall with no window resized, as a keyboard leaves it on iOS. */
 const visible = (page, height) =>
 	page.evaluate((height) => {
@@ -144,9 +154,9 @@ for (const [os, shrink, full] of [
 			await page.locator(INPUT).focus();
 			await shrink(page, 480);
 			await until(() => under(page), (n) => n === 0);
-			const [top, prompt, patch] = await Promise.all([TOP, '.prompt-bar', '.rough-patch'].map((s) => edges(page, s)));
+			const [top, prompt, strip] = await Promise.all([TOP, '.prompt-bar', '.last-strip'].map((s) => edges(page, s)));
 			assert.ok(near(top.top, 0), 'the top bar left the top');
-			assert.ok(near(prompt.bottom, patch.top) && near(patch.bottom, 480), `a band of ${480 - patch.bottom}px over the keyboard`);
+			assert.ok(near(prompt.bottom, strip.top) && near(strip.bottom, 480), `a band of ${480 - strip.bottom}px over the keyboard`);
 			for (const bubble of ['.date > button', '.stamp', '.dur']) await onScreen(page, `${ROW} ${bubble}`, bubble);
 
 			await page.locator(INPUT).blur();

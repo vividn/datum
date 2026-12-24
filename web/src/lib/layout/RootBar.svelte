@@ -1429,7 +1429,7 @@
 	}
 
 	.modify-bar:not(.rail) {
-		grid-area: patch / 1 / rail;
+		grid-area: last / 1 / rail;
 		align-self: stretch;
 		block-size: auto;
 		margin-block-start: calc(-1 * (var(--bar-height) + var(--log-height, 0px)));

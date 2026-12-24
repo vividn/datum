@@ -1,7 +1,7 @@
 <!--
 	THE TIME CONTROLS, a phone's: the ISO date (da_k6s1nekc), the clock, which is the time pill (da_utq2we9i), and the
 	dur bubble (da_soo21fn6), evenly spaced in a small section of their own over the input bar (da_wf1dkjjt, vividn's
-	design session of 2026-12-23), or over the rough patch on a page with no input bar. They straddled the tab bar's top
+	design session of 2026-12-23), or over the last command's strip on a page with no input bar. The rough patch is over it. They straddled the tab bar's top
 	line from da_3ly03xq7 until then. A wide screen has them before the input's `❯` (PromptBar.svelte).
 -->
 <script lang="ts">
@@ -58,9 +58,9 @@
 <style>
 	.time-row {
 		--clock-side: 20px;
-		/* Its bubbles are touched a little past it, over the input's edge. */
+		/* Its bubbles are touched a little past it, over the input's edge and the rough patch's foot (`.swipe-strip`, 4). */
 		position: relative;
-		z-index: 1;
+		z-index: 5;
 		flex: none;
 		display: grid;
 		/* The clock in the middle, the other two in the middle of what it leaves on their side. */

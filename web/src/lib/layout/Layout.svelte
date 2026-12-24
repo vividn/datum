@@ -823,6 +823,12 @@
 	.column > .cell {
 		min-height: var(--floor);
 	}
+	/* The least that shows a nowview's axis labels, which the rough patch's height took on a short phone (da_su5inevc); a column that scrolls has room. */
+	@media (max-width: 720px) and (max-height: 700px) {
+		.column:not(:has(> .cell.fit)) > .cell.nowview {
+			min-height: 99px;
+		}
+	}
 	/* `BORDER`, the one number the floors are worked out from. */
 	.border {
 		flex: 0 0 var(--border);

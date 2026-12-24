@@ -1,4 +1,4 @@
-// The bar's undo (da_l19cs81q): right after the last command's answer in a phone's rough patch, while that shows and
+// The bar's undo (da_l19cs81q): right after the last command's answer in the strip under a phone's input, while that shows and
 // the command wrote, it is that command's ↶ (da_wf1dkjjt).
 //
 // vividn, 2026-12-23: «remove the undo button on the right side of the input bar when the output section is open. That
@@ -25,12 +25,12 @@ const onPhone = async (fn) => {
 	return fn(app);
 };
 
-const PATCH = '.rough-patch';
+const PATCH = '.last-strip';
 const UNDO = `${PATCH} button.bar-undo`;
 const LAST = `${PATCH} .reopen`;
 const rows = async (app, field) => JSON.parse((await app.run(['tail', field, '--json'])).stdout).rows;
 
-describe('the rough patch’s undo', () => {
+describe('the undo in the strip under the input', () => {
 	test('stands right after the last command’s line, takes it back, and is gone', async () => {
 		await onPhone(async (app) => {
 			const { page } = app;
@@ -50,18 +50,28 @@ describe('the rough patch’s undo', () => {
 		});
 	});
 
-	test('fades with the last command, and the strip is then empty', async () => {
+	// da_su5inevc, vividn, 2026-12-24: «Let's turn that bar the slightly lighter shade like we use for the output bar».
+	test('fades with the last command, and the strip is then empty, plain and in the output’s shade throughout', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await page.clock.runFor(200);
 			await app.idle();
 			assert.equal((await page.locator(PATCH).innerText()).trim(), '', 'words with nothing logged');
+			const ground = (selector) => page.locator(selector).evaluate((el) => {
+				const { backgroundColor, backgroundImage } = getComputedStyle(el);
+				return { backgroundColor, backgroundImage };
+			});
+			const empty = await ground(PATCH);
 			await app.submit('occur barfade -y -t 10:00');
 			await page.locator(UNDO).waitFor();
+			assert.deepEqual(await ground(LAST), empty, 'the last command is on another shade');
 			await app.clock.forward(16_000);
 			await page.locator(UNDO).waitFor({ state: 'detached' });
 			assert.equal(await page.getByRole('button', { name: 'show the output' }).count(), 0, 'a tab is left');
 			assert.equal((await page.locator(PATCH).innerText()).trim(), '');
+			await unfold(page);
+			assert.deepEqual(empty, await ground('.prompt-bar .section.output'));
+			assert.equal(empty.backgroundImage, 'none');
 		}, { ...PHONE, clock: todayAt(12, 0), holdTimers: true });
 	});
 

@@ -104,9 +104,10 @@ laid out the same way.
   the bar, a shared action or time said once, the field and state cut first
   (`#lib/tabWord.ts`, da_u6ng35af), «recent» with none on a wide screen, each action in the color the CLI paints the
   tag (`Outcome::hex`, carried as `action_color` on `--show json`), fading, or
-  a `FAILED` or a red `ERROR!` that opens the output on a tap. ON A PHONE that tab is in the ROUGH PATCH, a row of the shell's between the input
-  and the tabs (`RoughPatch.svelte`, da_wf1dkjjt), the command's undo right after it (`undoable`, `undoNewest`, layout/engine.ts),
-  both fading, and then the row is the swipe strip alone. The `❯` is a button that opens the output
+  a `FAILED` or a red `ERROR!` that opens the output on a tap. ON A PHONE that tab is in a plain strip in the output's shade, a row of the shell's between the input
+  and the tabs (`LastStrip.svelte`, da_wf1dkjjt), the command's undo right after it (`undoable`, `undoNewest`, layout/engine.ts),
+  both fading, and then the row is empty. The ROUGH PATCH, whose swipe turns the root tabs (`.swipe-strip`, PaneFrame.svelte), is the gap
+  between the widgets and the time controls, 48px on a phone (40 on one up to 700px tall) so a thumb on it is clear of the clock (da_su5inevc); a swipe is what it started on's. The `❯` is a button that opens the output
   section and shuts it, turning a quarter and filling as far as it is open (da_zyy0ghv5, da_qtkrvhn2). No command widget opens over it (da_l7mntrg4):
   the commands for the entries selected are a row under their cards in Collect (`ENTRY_COMMANDS`, `#lib/commands.ts`). OVER the bar is the history, oldest first and the
   newest nearest the input (`#lib/BarLog.svelte`), its rows scrolling as
@@ -460,7 +461,7 @@ laid out the same way.
 - A command button is one look: `button.command.round` in `app.css` with `CommandsWidget.svelte`'s exported `face`
   snippet, the commands widget's and Collect's field actions and entry commands alike (da_gmuc22iu); a new one uses both.
 - Undo's mark is `UndoIcon.svelte` (its drawing in `undoIcon.ts`) wherever undo is drawn, `redo` mirrored, never a `↶` glyph; a press on a command's
-  undo goes through `stepButton` (`layout/engine.ts`), so its box and the rough patch's undo are busy or refused together (da_l19cs81q).
+  undo goes through `stepButton` (`layout/engine.ts`), so its box and that strip's undo are busy or refused together (da_l19cs81q).
 - WebKit takes an SVG text's `transform-box: fill-box` to start at 0,0, not where the text stands: scale a text about its own
   x and y, set as its `transform-origin` (`anchorTexts`, `#lib/dayLayers.ts`, da_4qoeqwys).
 - A press that places or scrubs a time snaps to `pxStep` (`#lib/nowpoint.ts`): a minute, or the coarsest of 30, 15, 5, 1 s

@@ -646,15 +646,11 @@
 	 */
 	const swipes = $derived(many && !dim && (locked || !root));
 	const axis = $derived(vertical ? 'y' : 'x');
-	/** On a phone the strip stands under the input bar, in the shell's row for it (RoughPatch.svelte, da_wf1dkjjt). */
 	const phone = new MediaQuery(`(max-width: ${PHONE_WIDTH}px)`);
-	const placed = (strip: HTMLElement) => {
-		if (!phone.current) return;
-		document.querySelector('.rough-patch')?.append(strip);
-		return () => strip.remove();
-	};
 	/** The strip at the page's foot: where a finger is, and there are tabs to swipe to. */
 	const stripped = $derived(root && swipes && $badge > ROW);
+	/** Its room, kept in modify mode too, where nothing swipes: the panes stay as they were. */
+	const gapped = $derived(root && many && $badge > ROW);
 	/** A tap on the strip, counted so another restarts the fade; 0 while its words are gone. */
 	let told = $state(0);
 	let telling: ReturnType<typeof setTimeout> | undefined;
@@ -700,7 +696,7 @@
 
 	/**
 	 * The words stand in the strip's width the output's tab leaves them
-	 * (da_yzp8l5zj), or on a phone its undo after it, followed as the tab grows with a command's words: the
+	 * (da_yzp8l5zj), followed as the tab grows with a command's words: the
 	 * `.free` box starts where they end, and its container queries step
 	 * the words down to what fits.
 	 */
@@ -711,8 +707,7 @@
 		const fit = () => {
 			const s = strip.getBoundingClientRect();
 			const t = tab.getBoundingClientRect();
-			const end = (document.querySelector('.rough-patch .bar-undo') ?? tab).getBoundingClientRect().right;
-			free.style.marginLeft = t.bottom > s.top && t.top < s.bottom ? `${Math.max(0, end - s.left)}px` : '';
+			free.style.marginLeft = t.bottom > s.top && t.top < s.bottom ? `${Math.max(0, t.right - s.left)}px` : '';
 		};
 		const watch = new ResizeObserver(fit);
 		watch.observe(tab);
@@ -768,7 +763,8 @@
 	 * move goes across is the tab's; a tap, or a drag up or down, is the
 	 * output's. Heard on the window, since the output is no part of this frame:
 	 * until its axis is known the move is kept from the output, whose strip
-	 * would otherwise begin its sideways scroll.
+	 * would otherwise begin its sideways scroll. Not on a phone: the time
+	 * controls stand between the two, and a swipe is what it started on's (da_su5inevc).
 	 */
 	const STRIP_REACH_PX = 16;
 	let stripEl: HTMLElement | undefined = $state();
@@ -803,7 +799,7 @@
 	}
 
 	$effect(() => {
-		if (!stripped) return;
+		if (!stripped || phone.current) return;
 		const offs = [
 			on(window, 'touchstart', onReachStart, { capture: true }),
 			on(window, 'touchmove', onReachMove, { capture: true, passive: false }),
@@ -1028,7 +1024,7 @@
 	class:tabbed={many && kind !== undefined}
 	class:bare
 	class:big
-	class:stripped
+	class:stripped={gapped}
 	class:clip={!root && !lone && kind !== undefined}
 	class:lone
 	class:editing={!locked}
@@ -1203,13 +1199,11 @@
 				{syncing ? 'sync' : 'not syncing'}
 			</div>
 		{/if}
-		{#key phone.current}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
 			class="swipe-strip"
 			class:gripped
 			bind:this={stripEl}
-			{@attach placed}
 			style:--slide="{SLIDE_MS}ms"
 			style:background-position={vertical ? `0 ${worn + offset}px` : `${worn + offset}px 0`}
 			ontouchstart={onTouchStart}
@@ -1231,7 +1225,6 @@
 				{/if}
 			{/key}
 		</div>
-		{/key}
 	{/if}
 </section>
 </div>
@@ -2041,12 +2034,25 @@
 	   (da-sz4f6), vividn, 2026-10-31: «increase the height of the rough patch
 	   x1.3»: 16px to 20.8px. Set on the page rather than the section, so
 	   the bar's warnings stand over the strip, not under it (PromptBar.svelte,
-	   da-ahwmc). On a phone it is out of the page, under the input bar
-	   (RoughPatch.svelte), and takes nothing of the page. */
-	@media (min-width: 721px) {
+	   da-ahwmc). On a phone it is 48px (da_su5inevc), vividn, 2026-12-24: «increase the
+	   margin between the widgets and the time controls and make this the new
+	   rough patch», a finger's 44px clear of the clock's own reach over its
+	   row, so a swipe meant for the page does not take hold of the clock. */
+	:global(:root:has(section.stripped)) {
+		--strip-rise: 0px;
+		--strip-height: calc(0.75rem + var(--strip-rise));
+	}
+	@media (max-width: 720px) {
 		:global(:root:has(section.stripped)) {
-			--strip-rise: 0px;
-			--strip-height: calc(0.75rem + var(--strip-rise));
+			/* Over the page's own 0.75rem: 48px in all. */
+			--strip-rise: 2.25rem;
+			--tall-more: var(--strip-rise);
+		}
+	}
+	/* A short phone's is 40px: at 390×664 Collect's rows have too little room under 48 (collect-rest and collect-kinds tests) */
+	@media (max-width: 720px) and (max-height: 700px) {
+		:global(:root:has(section.stripped)) {
+			--strip-rise: 1.75rem;
 		}
 	}
 	@media (min-width: 721px) and (min-height: 600px) {
@@ -2075,12 +2081,6 @@
 		white-space: nowrap;
 		touch-action: none;
 		transition: background-position var(--slide) ease-out;
-	}
-	@media (max-width: 720px) {
-		.swipe-strip {
-			inset: 0;
-			height: auto;
-		}
 	}
 	.swipe-strip.gripped {
 		transition: none;

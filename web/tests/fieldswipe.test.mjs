@@ -30,12 +30,12 @@ async function open(page, field, tab = 'basics') {
 
 /**
  * A point on the body itself, its scroll at the top: the first height that
- * is in no box, button or placement, where the finger goes down at either
- * side, and 16px above and below it, since the browser moves a touch onto a
+ * is in no box, button or placement, where the finger goes down, 60px in from
+ * each of `sides`, and 16px above and below it, since the browser moves a touch onto a
  * box that near.
  */
-const bare = (page) =>
-	body(page).evaluate((form) => {
+const bare = (page, sides = ['left', 'right']) =>
+	body(page).evaluate((form, sides) => {
 		const el = window.scrollerOf(form);
 		el.scrollTop = 0;
 		const r = el.getBoundingClientRect();
@@ -44,10 +44,10 @@ const bare = (page) =>
 			return el.contains(hit) && !hit.closest('input, textarea, select, button, dialog, .placement');
 		};
 		for (let y = r.top + 16; y < r.bottom - 16; y += 4) {
-			if ([60, innerWidth - 60].every((x) => [-16, 0, 16].every((d) => clear(x, y + d)))) return { x: r.left + r.width / 2, y };
+			if (sides.map((side) => (side === 'left' ? 60 : innerWidth - 60)).every((x) => [-16, 0, 16].every((d) => clear(x, y + d)))) return { x: r.left + r.width / 2, y };
 		}
 		throw new Error('no bare body to swipe on');
-	});
+	}, sides);
 
 /** The layout the root tab in front holds: its word is a destination's (da_ny50xf4t). */
 const rootShown = (page) => page.locator('.root-bar [role="tab"][aria-selected="true"]').getAttribute('data-layout');
@@ -69,12 +69,11 @@ test("on a phone a swipe across any of a field's sections changes the super tab 
 		for (const name of ['basics', 'data', 'aliases']) {
 			await open(page, 'thing', name);
 			// Left, toward the tab after it: the root has none that way, so nothing moves.
-			const { y } = await bare(page);
-			await swipe(page, page.viewportSize().width - 60, y, -200, 0);
+			await swipe(page, page.viewportSize().width - 60, (await bare(page, ['right'])).y, -200, 0);
 			assert.equal(await rootShown(page), 'fieldlist');
 			assert.equal(await page.locator(PANEL).getAttribute('data-panel'), name, `a swipe left on ${name} left it`);
 			// Right, toward `main`.
-			await swipe(page, 60, y, 200, 0);
+			await swipe(page, 60, (await bare(page, ['left'])).y, 200, 0);
 			await until(() => rootShown(page), (t) => t === 'main').catch((e) => {
 				throw new Error(`a swipe on ${name} left the super tab: ${e.message}`);
 			});
