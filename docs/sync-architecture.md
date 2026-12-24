@@ -302,7 +302,9 @@ copy's (da-dwm2y): each round began at 64 ops again, and counted only itself.
 
 The first serve after a bulk import signs its baselines in chunks sized by the
 clock, a BUSY after each, so the peer hears from it within its idle timeout
-(da-f7mmn).
+(da-f7mmn). Natively a chunk, signed or applied, holds the session's thread, so
+another sends BUSYs while it runs: one fsync stalled past the timeout lost the
+session (da_dwsymwem).
 
 A transaction datum opens writes who holds the lock — pid, command, since — to
 `<db>.writing` until it lets go, so a write that waits out the lock and does not

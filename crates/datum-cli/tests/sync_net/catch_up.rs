@@ -291,6 +291,22 @@ fn a_catch_up_cut_short_resumes_from_the_last_round_that_applied() {
     assert_eq!(a.hash(), b.hash());
 }
 
+/// One chunk that outlasts the idle timeout, as a stalled fsync makes one
+/// (da_dwsymwem), loses no session: b's first, 8 ops at 1 s each, holds its
+/// thread 8 s on a 6 s timeout, and a hears from it meanwhile.
+#[test]
+fn a_chunk_longer_than_the_timeout_keeps_its_peer() {
+    let (mut a, mut b) = paired();
+    import(&a, 8);
+    for copy in [&mut a, &mut b] {
+        copy.env.push(("DATUM_SYNC_TIMEOUT_S", "6"));
+    }
+    b.env.push(("DATUM_SYNC_TEST_APPLY_DELAY_MS", "1000"));
+    let _serving = logged(&a, &["sync", "run"], "run.log");
+    b.ok(&["sync"]);
+    assert_eq!(a.hash(), b.hash());
+}
+
 /// Two copies that dial each other at once (da-vj3ly): both `sync run`s
 /// start together, each holding 2,000 entries the other lacks, and each
 /// dials the other as it comes up. The lower endpoint id's session carries

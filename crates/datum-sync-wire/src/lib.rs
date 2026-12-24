@@ -54,7 +54,8 @@
 //!   dialed each other, and this is how each learns where the other is.
 //! - **Progress.** A session fails only when no frame has moved either way
 //!   for [`idle`] (da-039jx). A long apply is chunked, and between chunks
-//!   the side applying sends a [`BUSY`] frame, which a reader skips: a
+//!   the side applying sends a [`BUSY`] frame, which a reader skips, and
+//!   natively beside one that runs long too (da_dwsymwem): a
 //!   first sync of 32k ops takes minutes and is not a dead peer. A store
 //!   whose apply runs elsewhere ([`Store::yields`], a browser's CLI) is sent
 //!   BUSYs while it runs too, and its chunks grow (da-89ujs): each is a
@@ -270,6 +271,13 @@ pub trait Store {
     /// so that a session can send meanwhile: a browser's CLI process.
     fn yields(&self) -> bool {
         false
+    }
+    /// Run `work`, which holds this thread, with `beat` on another until it
+    /// returns ([`held`], da_dwsymwem). A store that never holds its thread
+    /// for long runs it alone.
+    #[cfg(not(target_family = "wasm"))]
+    fn beside<T>(&self, _beat: impl Future<Output = ()> + Send, work: impl FnOnce() -> T) -> T {
+        work()
     }
     /// `done` of a session's `of` received ops are applied.
     fn progress(&self, _done: usize, _of: usize) {}
@@ -1199,6 +1207,47 @@ async fn busy<T>(s: &mut SendStream, work: impl Future<Output = Result<T>>) -> R
     }
 }
 
+/// [`busy`] for work that holds this thread, a native chunk: the [`BUSY`]s
+/// go from another one ([`Store::beside`]). Sent only between chunks, they
+/// stopped for as long as one took, and one fsync a loaded disk stalled past
+/// [`idle`] lost the session (da_dwsymwem).
+#[cfg(not(target_family = "wasm"))]
+async fn held<T>(
+    store: &impl Store,
+    s: &mut SendStream,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    let mut work = pin!(work);
+    std::future::poll_fn(|cx| {
+        let (done, ended) = tokio::sync::oneshot::channel::<()>();
+        let mut sent = Ok(());
+        let beat = async {
+            let ended = async {
+                let _ = ended.await;
+                Ok(())
+            };
+            sent = busy(s, ended).await;
+        };
+        let polled = store.beside(beat, || {
+            let _done = done;
+            work.as_mut().poll(cx)
+        });
+        sent?;
+        polled
+    })
+    .await
+}
+
+/// A page's store runs its work off this thread: nothing to send beside it.
+#[cfg(target_family = "wasm")]
+async fn held<T>(
+    _: &impl Store,
+    _: &mut SendStream,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    work.await
+}
+
 /// Apply `ops` under the store's [`apply_gate`](Store::apply_gate), in
 /// chunks, and between chunks send a [`BUSY`]: where the store
 /// [`yields`](Store::yields) a [`CHUNK`] first, each run [`busy`], and then
@@ -1243,7 +1292,7 @@ async fn apply(
         let chunk = &ops[done..ops.len().min(done + *size)];
         let took = n0_future::time::Instant::now();
         let applied = match store.yields() {
-            false => store.apply(chunk).await?,
+            false => held(store, s, store.apply(chunk)).await?,
             true => busy(s, store.apply(chunk)).await?,
         };
         *size = match store.yields() {
@@ -1318,7 +1367,7 @@ async fn sign(store: &impl Store, s: &mut SendStream, since: &Vector, n: usize) 
         // The round's receiving half reads meanwhile.
         n0_future::future::yield_now().await;
         let took = n0_future::time::Instant::now();
-        let chunk = store.sign(since, size).await?;
+        let chunk = held(store, s, store.sign(since, size)).await?;
         signed += chunk;
         store.preparing(n, signed);
         if chunk < size {

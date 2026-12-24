@@ -351,6 +351,14 @@ impl Store for DbStore<'_> {
         Ok(ops)
     }
 
+    fn beside<T>(&self, beat: impl Future<Output = ()> + Send, work: impl FnOnce() -> T) -> T {
+        let rt = tokio::runtime::Handle::current();
+        std::thread::scope(|on| {
+            on.spawn(|| rt.block_on(beat));
+            work()
+        })
+    }
+
     async fn sign(&self, since: &Vector, n: usize) -> Result<usize> {
         Ok(self.0.sync_sign_baselines(since, Some(n))?)
     }
