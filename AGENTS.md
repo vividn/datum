@@ -151,6 +151,8 @@ scripts/base-test.sh tests/<f>.test.mjs x5    # is this web red mine, or the bas
 - A test that reads a doc is listed in `DOC_READERS` (`xtask/src/testmap.rs`, `web/scripts/testmap.mjs`).
 - `node web/scripts/test.mjs` tests the build already there: after a `web/src/` edit, run `pnpm test`.
 - Run one web run at a time in a worktree.
+- No zsh flag expansions (`${(f)…}`, `${(u)…}`) in a command: Claude Code can't tell how the shell reads them, waits at a
+  permission prompt for about two minutes, then blocks the command. Use a pipe: `… | sort -u | xargs …`.
 - Install browsers in `web/` with `pnpm exec playwright install --only-shell chromium`, never `npx`.
 - A retry that passes is green only for a test in `scripts/known-flakes.txt`.
 
@@ -166,6 +168,8 @@ eval "$(just sandbox)"            # then `d …` runs this branch's datum on a s
 - Don't run `pnpm test` with `DATUM_TEST_CONCURRENCY` pinned in place of the gate.
 - Write an invisible, control or non-ASCII space character as an escape, never literally.
 - Want CI's wider web selection? Put `Web-Tests: all` in the commit's last paragraph, or label the PR `web-tests/all`.
+  Both widen by the test map, which has no edge from `crates/`: for a command's reach into the web tests, run `pnpm test`
+  in `web/`. `mq-check.sh --full` runs it only when the diff touches `web/`, sync or a migration.
 - A new or changed dependency waits for vividn; a `git` source in `Cargo.lock` is always red.
 - vividn approves every change under `.forgejo/` or `.github/`.
 - No CI job may hold a key that writes the shared cache.
