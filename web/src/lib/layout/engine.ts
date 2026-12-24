@@ -519,18 +519,14 @@ async function alone(argv: string[], line?: string, stdin?: string, env?: string
 }
 
 /**
- * What this page does as it loads about a device in another zone than the
- * `timezone` field (da-mvt5i): the CLI's question, a dialog like any, or with
- * `timezone_follow = auto` no question, and the switch in the bar and the
- * log. With nothing to do it prints nothing, and nothing shows that it ran.
- *
- * It waits until the tree has mounted and its widgets have asked, past the
- * two frames `Stale.svelte` gives them: its answer empties the CLI's queue,
- * which takes a widget's copy from the last visit down, and on a tab of a CLI
- * widget, which asks nothing, it took it down before it was ever drawn. A tab
- * opened in the background waits for its first frame, so asks once it is seen.
+ * Once the tree has mounted and its widgets have asked, past the two frames
+ * `Stale.svelte` gives them: what the page asks for itself as it loads waits
+ * for this. Its answer empties the CLI's queue, which takes a widget's copy
+ * from the last visit down, and on a tab of a CLI widget, which asks nothing,
+ * it took it down before it was ever drawn. A tab opened in the background
+ * waits for its first frame, so asks once it is seen.
  */
-export async function followZone(): Promise<void> {
+export async function seated(): Promise<void> {
 	await settledTree();
 	await new Promise<void>((settled) => {
 		let off = () => {};
@@ -541,6 +537,16 @@ export async function followZone(): Promise<void> {
 		});
 	});
 	for (let frames = 3; frames > 0; frames--) await new Promise(requestAnimationFrame);
+}
+
+/**
+ * What this page does as it loads about a device in another zone than the
+ * `timezone` field (da-mvt5i): the CLI's question, a dialog like any, or with
+ * `timezone_follow = auto` no question, and the switch in the bar and the
+ * log. With nothing to do it prints nothing, and nothing shows that it ran.
+ */
+export async function followZone(): Promise<void> {
+	await seated();
 	const argv = ['follow-zone'];
 	const ranAt = Date.now();
 	const result = await runEchoed(asking(run), argv);

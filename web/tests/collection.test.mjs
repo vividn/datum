@@ -27,7 +27,6 @@ const rootIds = (page) =>
 async function listed(page) {
 	await openLayouts(page);
 	const items = page.locator('[role="menu"] [role="menuitem"]');
-	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
 	const all = (await items.allInnerTexts()).map((t) => t.replace('+', '').trim());
 	await page.keyboard.press('Escape');
 	return all;
@@ -59,8 +58,8 @@ test('More lists the layout as «Collect», opening its own; the widget is not l
 		await until(() => rootIds(page), (ids) => ids.includes('collect'));
 		assert.deepEqual(await rootTabs(page), ['main', 'Collect']);
 		assert.deepEqual(await titles(page), main);
-		// On the bar, it is listed no more.
-		assert.ok(!(await listed(page)).includes('Collect'));
+		// On the bar, it is listed still, once (da_txwrkvpt).
+		assert.equal((await listed(page)).filter((row) => row === 'Collect').length, 1);
 	}, DESKTOP);
 });
 

@@ -17,8 +17,8 @@
 	PageUp/PageDown on a tab turns the page, a swipe's following the finger (da_929e0508),
 	round the ends where `wrapTabs` says. A resize changes only how many show. THE LAST ENTRY IS A «+» (da_18rftrrl), vividn, 2026-12-22: «the final entry in the tab bar list should be a +
 	which let's you select a layout to go there … It should animate smoothly over the tab curve». It stands in the
-	place after the last tab, on a page of its own where the last is full, and opens the chooser: every layout not on
-	the bar, and «+ New layout». The pick is a tab in that place, the «+» sliding one on, its page turning with it.
+	place after the last tab, on a page of its own where the last is full, and opens the chooser: every layout,
+	and «+ New layout». A pick from off the bar is a tab in that place, the «+» sliding one on, its page turning with it.
 
 	THE MIDDLE (da_t8tn2xum) of whatever page shows is the TEMPORARY TAB's, vividn, 2026-12-22: «let's have it open in
 	between the two center ones on the tab bar, pushing them out just a bit. It can be slightly smaller and should have
@@ -73,7 +73,7 @@
 	import { ARMED, arm, helping, helpsOf } from '#lib/help.ts';
 	import { upgrade, type Wait } from '#lib/upgrade.ts';
 	import { updated } from '$app/state';
-	import { fillTab, savedLayouts } from './chooser.js';
+	import { fillTab, holdSaves, savesHeld } from './chooser.js';
 	import { apply, editing, layout, loaded } from './current.js';
 	import { CHANGE, aimed, helpItems, tabItems, type Item } from './menu.js';
 	import Brand from '#lib/Brand.svelte';
@@ -88,7 +88,7 @@
 	import { DESTINATIONS, ICONS, SHIPPED, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
 	import { kitOf, type LayoutListing } from './store.js';
-	import { BAR_TABS, activate, chooseInto, close, holdsWidget, keepTab, modified, openBlank, placeTab, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions, wrapTabs } from './shell.js';
+	import { BAR_TABS, activate, chooseInto, close, holdsWidget, keepTab, modified, open, openBlank, placeTab, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions, wrapTabs } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { swallowTail } from '#lib/hold.ts';
 	import { TAU } from '#lib/detent.ts';
@@ -354,47 +354,51 @@
 	const ready = $derived($loaded && !busy && active !== undefined);
 
 	/**
-	 * THE CHOOSER (da_i6mpb36b; More's menu before it, da_fm0azkyp): one row a layout not on the bar, its icon and
-	 * its name — the shipped ones (`SHIPPED`), the person's saves and the kits' — and «+ New layout» last, a blank
-	 * one in modify mode (`openBlank`). vividn, 2026-12-14: «keep individual widgets out of this menu». A pick is the
-	 * temporary tab from the middle's «⋯», and from a tab's «Choose layout» takes that tab's place. «+ New layout» is
-	 * there at once (da_xa6xcmlt: the read can take seconds); the saves are read as it opens and fill in over it, the
-	 * menu opening upward so it stays put, and the menu is `aria-busy` until they have.
+	 * THE CHOOSER (da_i6mpb36b; a grid since da_txwrkvpt, vividn, 2026-12-24: «make the menu take up the full width,
+	 * and show nice icons with labels in a grid … Include ones that are already in the tab bar»): a tile a layout, its
+	 * icon over its name — the shipped ones (`SHIPPED`), the person's saves, the kits' and any other a tab holds — and
+	 * «+ New layout» last, a blank one in modify mode (`openBlank`). vividn, 2026-12-14: «keep individual widgets out of
+	 * this menu». A pick is the temporary tab from the middle's «⋯», and from a tab's «Choose layout» takes that tab's
+	 * place; one on the bar already goes to its tab. «The menu should be preknown before hand and drawn immediately and
+	 * compeletely»: it reads nothing, and draws what was held (`savesHeld`) as it opened, so no tile arrives under a finger.
 	 */
+	$effect(holdSaves);
 	let saves: LayoutListing[] = $state([]);
-	let reading = $state(false);
-	const offBar = $derived.by(() => {
-		const on = new Set(tabs.map((t) => t.layout));
-		const said = new Set(['New layout']);
-		const seen = new Set<string>();
-		const rows: { name: string; label: string; icon: string; aside?: string }[] = [];
-		const add = (name: string, label: string, icon?: string, from?: string) => {
-			if (on.has(name) || seen.has(name) || said.has(label)) return;
-			seen.add(name);
-			said.add(label);
-			rows.push({ name, label, icon: iconOf({ layout: name, icon }), ...(from ? { aside: from } : {}) });
+	const hold = () => (saves = $savesHeld);
+	const tiles = $derived.by(() => {
+		const rows = new Map<string, { name: string; tab?: Tab; label: string; icon: string; aside?: string }>();
+		const add = (name: string, label: string, icon?: string, aside?: string) => {
+			const tab = tabs.find((t) => t.layout === name);
+			if (!rows.has(name)) rows.set(name, { name, tab, label, icon: iconOf(tab ?? { layout: name, icon }), aside });
 		};
 		for (const n of SHIPPED) add(n, DESTINATIONS[n]?.label ?? layoutTitle(n));
 		for (const l of saves) add(l.name, l.name, l.icon, l.source.startsWith('kit:') ? l.source.slice(4) : undefined);
-		return rows;
+		for (const t of tabs) if (t.layout !== undefined) add(t.layout, wordOf(t));
+		return [...rows.values()];
 	});
 	/** For root tab `at`, the «+»'s place past the last, or, with none, the middle (`chooseInto`); `then` once a layout picked is there. */
 	const chooser = (at?: number, then?: () => Promise<void>): Item[] => [
-		// A layout put in front, as a modal would be: so it says open, and wears ›.
-		...offBar.map((r) => ({ ...r, act: 'open' as const, run: () => void attempt(() => chooseInto(at, r.name).then(then)) })),
-		{ label: 'New layout', glyph: '+', act: 'open' as const, run: () => void attempt(() => openBlank(at)) }
+		...tiles.map(({ name, tab, ...tile }) => ({
+			...tile,
+			key: `layout:${name}`,
+			tile: true as const,
+			on: !!tab,
+			title: tab && 'on the bar',
+			// A layout put in front, as a modal would be: so it says open, and wears ›; the one in front is there already.
+			act: tab && tab === active ? undefined : ('open' as const),
+			run: () => void attempt(() => (tab ? open(name).then(toFront) : chooseInto(at, name).then(then)))
+		})),
+		{ label: 'New layout', glyph: '+', tile: true, act: 'open' as const, run: () => void attempt(() => openBlank(at)) }
 	];
+	/** The page turned to the tab in front, which may have been in front before, another page showing. */
+	const toFront = () => {
+		if (front >= 0) turned = Math.floor(front / places);
+	};
 	/** The page turned to the «+», after the tick that turns it to the tab just added; a new layout's stays, for modify mode. */
 	const follow = async () => {
 		await tick();
 		turned = pages - 1;
 	};
-	function readSaved(): void {
-		reading = true;
-		void savedLayouts()
-			.then((read) => (saves = read), () => (saves = []))
-			.finally(() => (reading = false));
-	}
 
 	/** A layout's name, asked until it is one nothing answers to yet — a taken one is said and asked again. */
 	async function named(question: string, verb: string, first: string, then: (to: string) => Promise<unknown>): Promise<void> {
@@ -809,7 +813,7 @@
 				<PaneMenu
 					{items}
 					look="tab"
-					onshow={readSaved} busy={reading}
+					onshow={hold}
 					label="menu of the {labelOf(tab)} layout"
 					title="layout menu"
 					aria-label={narrow.current && !wide.current ? wordOf(tab) : undefined}
@@ -848,17 +852,17 @@
 	</div>
 	<!-- The last entry (da_18rftrrl): a pick joins the tabs in its place. -->
 	{#if $loaded && page === pages - 1}
-		<PaneMenu items={chooser(tabs.length, follow)} look="tab" above onshow={readSaved} busy={reading} label="layouts for a new tab" aria-label="new tab" title="new tab" class="plus" disabled={!!$editing}
+		<PaneMenu items={chooser(tabs.length, follow)} look="tab" above onshow={hold} label="layouts for a new tab" aria-label="new tab" title="new tab" class="plus" disabled={!!$editing}
 			style={seat(plus.current)}
-			data-help="A new tab here: choose any layout not on the bar, or make a new one. The + moves one place on."
+			data-help="A new tab here: choose any layout, or make a new one; one on the bar already is opened there. The + moves one place on."
 			>{@render cross()}</PaneMenu
 		>
 	{/if}
 	<!-- No temporary tab: the middle opens one (da_t8tn2xum). -->
 	{#if $loaded && !temp}
-	<PaneMenu items={chooser()} look="plain" above onshow={readSaved} busy={reading} label="layouts to open" aria-label="open another layout" title="open another layout" class="opener" disabled={!!$editing}
+	<PaneMenu items={chooser()} look="plain" above onshow={hold} label="layouts to open" aria-label="open another layout" title="open another layout" class="opener" disabled={!!$editing}
 		style={seat(half, 0, middle)}
-		data-help="Opens any layout not on the bar, or a new blank one, as a temporary tab here: settings, docs, backups, the CLI, the day view, your own. It closes by itself 20 seconds after you leave it, as a hand sweeps round behind it. To keep it, hold it until it pops out and drop it where you want it among the tabs."
+		data-help="Shows every layout: settings, docs, backups, the CLI, the day view, your own, or a new blank one. One on the bar already is opened there; any other is a temporary tab here. It closes by itself 20 seconds after you leave it, as a hand sweeps round behind it. To keep it, hold it until it pops out and drop it where you want it among the tabs."
 		><span>⋯</span></PaneMenu
 	>
 	{/if}

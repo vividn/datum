@@ -110,8 +110,8 @@ A web test that orders two tabs' commands by the `datum-cli-files` queue holds t
 (`holdable`, `dbrename.test.mjs`): a count of pending requests cannot say whose one is, and a pane's read queued first takes
 the tab's command ahead with it (da_04fcsje7).
 
-A web test that reads a menu filled as it opens (the root bar's «⋯») waits for `[role="menu"]:not([aria-busy="true"])`,
-never for a row: a row drawn at once says nothing of the rest (`busy` on PaneMenu, da_xa6xcmlt).
+A web test that saves a layout and then opens the root bar's «⋯» waits for `app.idle()` first: the chooser draws, whole, the list
+held as it opens, which a save has read again behind it (`savesHeld`, da_txwrkvpt).
 
 A web test reading the stored root state (`datum.layout.root.v1`) compares the keys it is about (`names`, `active`), never the
 whole object: pages' `placed` broke three files that did (da_eej2y9mh).

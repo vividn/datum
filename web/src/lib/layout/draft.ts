@@ -11,6 +11,7 @@
 // `datum.layout.locked.v1.*` key an older version wrote is read by nothing.
 
 import { DEFAULT_DB } from '#lib/database.ts';
+import type { LayoutListing } from './store.js';
 import type { Layout } from './types.js';
 
 /** What every key here begins with. */
@@ -183,10 +184,26 @@ export function loadShell(db: string): Layout | null {
 
 export const saveShell = (db: string, layout: Layout) => set(SHELL + db, JSON.stringify(layout));
 
-/** `from`'s tree as `to`'s: the database renamed (da-rktt6). */
+/** The saves and kits' layouts as last read on database `db` (`savesHeld`, chooser.ts): the chooser's before the CLI answers (da_txwrkvpt). */
+const SAVES = `${PREFIX}saves.v1.`;
+
+export function loadSaves(db: string): LayoutListing[] {
+	try {
+		const saves = JSON.parse(get(SAVES + db) ?? '[]');
+		return Array.isArray(saves) ? saves : [];
+	} catch {
+		return [];
+	}
+}
+
+export const saveSaves = (db: string, saves: LayoutListing[]) => set(SAVES + db, JSON.stringify(saves));
+
+/** `from`'s tree and held saves as `to`'s: the database renamed (da-rktt6). */
 export function moveShell(from: string, to: string): void {
-	set(SHELL + to, get(SHELL + from));
-	set(SHELL + from, null);
+	for (const key of [SHELL, SAVES]) {
+		set(key + to, get(key + from));
+		set(key + from, null);
+	}
 }
 
 /**

@@ -81,7 +81,7 @@ async function answer(page, button) {
 
 /** Open layout `name` as a root tab, through the sixth tab's «…» (da_i6mpb36b). */
 async function openRoot(page, name) {
-	await page.locator('.root-bar button.opener').click();
+	await openLayouts(page);
 	// By the label's start: a kit's layout wears its kit's name beside its own, part of the row's name.
 	await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
@@ -94,7 +94,7 @@ async function openRoot(page, name) {
 async function layoutOffers(page) {
 	await openLayouts(page);
 	const items = page.locator('[role="menu"] [role="menuitem"]');
-	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
+	await page.locator('[role="menu"]').waitFor();
 	const offered = await items.evaluateAll((els) => els.map((el) => el.textContent.replace('+', '').replace(/\s+/g, ' ').trim()));
 	await page.keyboard.press('Escape');
 	return offered;
@@ -210,8 +210,8 @@ describe('Reset default layouts', () => {
 				(await layouts(page, 'listLayouts')).map((l) => `${l.name} ${l.source}`),
 				['mine user', 'focus-day kit:focus']
 			);
-			// (After the shipped layouts not on the bar, da_fm0azkyp; a kit's wears its kit's name.)
-			assert.deepEqual(await layoutOffers(page), ['dayview', 'cli', 'docs', 'backups', 'settings', 'mine', 'focus-day focus', 'New layout']);
+			// (After the shipped layouts, a kit's wearing its kit's name; then `main`, which is neither, open on the bar.)
+			assert.deepEqual(await layoutOffers(page), ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'dayview', 'cli', 'docs', 'backups', 'settings', 'mine', 'focus-day focus', 'main', 'New layout']);
 		}, DESKTOP);
 	});
 

@@ -183,7 +183,7 @@ test('a line typed while panes wait runs before them', async () => {
 });
 
 /** A refresh of the three widgets that run their own: the day strip's bands, stats and the tail's listing. */
-const own = (r) => r.pane && /^(dayview|stats|tail) /.test(r.argv);
+const own = (r) => r.pane && /^(dayview|stats|tail --json) /.test(r.argv);
 const WIDGETS = JSON.stringify(along('row', widgetPane('strip', 'daystrip'), widgetPane('stats', 'stats'), widgetPane('tail', 'tail')));
 
 /** What those widgets have drawn. */

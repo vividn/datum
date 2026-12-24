@@ -13,7 +13,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { chooser, leaveLayoutMode, manage } from './support/layout.mjs';
+import { chooser, leaveLayoutMode, manage, openLayouts } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -64,7 +64,7 @@ test('the chores kit’s chorelist: drawn as the CLI answers, a tap logs the cho
 		assert.deepEqual(await kitOffers(page), ['kit:chores chore list']);
 
 		// The kit's layout places it; chosen from the root bar's More.
-		await page.locator('nav.root-bar button.opener').click();
+		await openLayouts(page);
 		await page.locator('[role="menu"] [role="menuitem"]').filter({ has: page.locator('.aside', { hasText: 'chores' }) }).click();
 		await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 		const row = page.locator('.kit-widget[data-widget="chorelist"] button.row', { hasText: 'vacuum' });

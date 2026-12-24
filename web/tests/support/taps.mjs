@@ -518,7 +518,7 @@ const ELSEWHERE = {
  */
 const OPENERS = {
 	// The chooser of the bar's «+» (da_18rftrrl); the middle's «⋯» is the same rows.
-	'page: new tab': 'each row opens a layout, as a tab'
+	'page: new tab': 'each tile opens a layout, as a tab, but the one in front already'
 };
 
 /** The paths above that only layout mode opens (da-vvcxc): a normal-mode share never meets them. */
@@ -622,7 +622,7 @@ async function walk(app, share, depth = 3) {
 		const buttons = await survey(app.page, { layer: path.length > 0 });
 		if (path.length > 0) layers.push({ path, keys: buttons.map((b) => b.key) });
 		if (OPENERS[path.join(' › ')])
-			for (const b of buttons.filter((b) => b.kind !== 'open')) wrong.push(`${[...path, b.key].join(' › ')}: says ${b.kind ?? 'no kind'}, in a layer of openers`);
+			for (const b of buttons.filter((b) => b.kind !== 'open' && b.key !== 'page: main')) wrong.push(`${[...path, b.key].join(' › ')}: says ${b.kind ?? 'no kind'}, in a layer of openers`);
 		const next = [];
 		for (const b of buttons) {
 			// A double on the page acts, which the page's own survey holds.

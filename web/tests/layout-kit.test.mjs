@@ -25,7 +25,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
-import { DESKTOP, PHONE, chooseRoot, rootMenuButton, rootTab, titles } from './support/layout.mjs';
+import { DESKTOP, PHONE, chooseRoot, openLayouts, rootMenuButton, rootTab, titles } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -73,8 +73,8 @@ const shell = (app, fn, ...args) =>
 
 /** Open the root bar's More: its menu of layouts (da_fm0azkyp). */
 async function openChooser(page) {
-	await page.locator('.root-bar button.opener').click();
-	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
+	await openLayouts(page);
+	await page.locator('[role="menu"]').waitFor();
 }
 
 /** A kit's row in More's menu: its kit's name beside its own. */

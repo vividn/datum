@@ -239,6 +239,8 @@ export const tempTab = (page) => page.locator('.root-bar [role="tab"].temp');
 
 /** Open the chooser for the temporary tab: from the middle's «⋯», or, with one open, its own «Choose layout». */
 export async function openLayouts(page) {
+	// It draws the list held as it opens (da_txwrkvpt): a layout just written has been read again.
+	await page.waitForFunction(() => !window.__datumInflight);
 	const opener = page.getByRole('button', { name: 'open another layout' });
 	if (await opener.count()) return opener.click();
 	const temp = tempTab(page);
@@ -259,7 +261,7 @@ export async function more(page, label) {
  * button named `label` in it — «Backups», «Sync», «Sign in with a passkey», «Reset default layouts» — if any.
  */
 export async function settingsDoor(page, label) {
-	// The chooser lists no layout already on the bar: a settings tab there is its tab.
+	// On the bar already, its tab.
 	const tab = rootTab(page, 'settings');
 	if (await tab.count()) await tab.click();
 	else await more(page, 'settings');

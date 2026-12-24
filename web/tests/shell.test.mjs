@@ -144,14 +144,14 @@ const landed = (page, name) =>
 async function offered(page) {
 	await openLayouts(page);
 	const menu = page.locator('[role="menu"]');
-	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
+	await page.locator('[role="menu"]').waitFor();
 	const items = await menu.getByRole('menuitem').evaluateAll((all) => all.map((b) => b.textContent.replace('+', '').trim()));
 	await page.keyboard.press('Escape');
 	await menu.waitFor({ state: 'detached' });
 	return items;
 }
 
-/** The layouts More lists while only `main` is on the bar (da_fm0azkyp): the shipped, saves, then «New layout». */
+/** The layouts More lists (da_fm0azkyp): the shipped, then saves, any other on the bar (`main`), and «New layout». */
 const SHIPPED = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'dayview', 'cli', 'docs', 'backups', 'settings'];
 
 /**
@@ -329,16 +329,16 @@ describe('the shell', () => {
 		});
 	});
 
-	test('the «…» is a menu of the layouts not on the bar, each with its icon, no widget; cli takes a place, kept, a reload keeps it, another device starts fresh', async () => {
+	test('the «…» is a menu of every layout, each with its icon, no widget; cli takes a place, kept, a reload keeps it, another device starts fresh', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			assert.deepEqual(await offered(page), [...SHIPPED, 'New layout']);
+			assert.deepEqual(await offered(page), [...SHIPPED, 'main', 'New layout']);
 			// Each layout row wearing its icon; no chooser sheet.
 			await add(page).click();
 			const menu = page.locator('[role="menu"]');
 			await menu.waitFor();
 			assert.equal(await chooser(page).count(), 0, 'the «…» opened the chooser sheet');
-			assert.equal(await menu.locator('[role="menuitem"]:has(svg.icon)').count(), SHIPPED.length);
+			assert.equal(await menu.locator('[role="menuitem"]:has(svg.icon)').count(), SHIPPED.length + 1);
 			// Dayview's is the sun, settings' the gear (da_f8ryd2xa).
 			for (const [name, icon] of [['dayview', 'sun'], ['settings', 'settings']])
 				assert.equal(await menu.getByRole('menuitem', { name, exact: true }).locator('svg.icon path').getAttribute('d'), ICONS[icon], name);
@@ -350,8 +350,7 @@ describe('the shell', () => {
 			assert.equal(await activeRootTab(page), 'cli');
 			assert.equal(await page.locator('.root-bar [role="tab"][data-layout="cli"].preview').count(), 0, 'cli is a preview');
 			assert.deepEqual(await titles(page), ['cli']);
-			// On the bar, it is not offered.
-			assert.deepEqual(await offered(page), [...SHIPPED.filter((n) => n !== 'cli'), 'New layout']);
+			assert.deepEqual(await offered(page), [...SHIPPED, 'main', 'New layout']);
 			// Two root tabs are the root bar's alone: the root pane draws no strip of its own.
 			assert.equal(await page.locator('section.root > .titlebar').count(), 0, 'the root drew a second strip');
 
@@ -360,10 +359,9 @@ describe('the shell', () => {
 			assert.deepEqual(await rootTabs(page), ['main', 'cli']);
 			assert.equal(await activeRootTab(page), 'cli');
 
-			// A saved layout is offered by name, after the shipped ones: More reads the saves each time it
-			// opens, so the save is on the list the first time it is asked.
+			// A saved layout is offered by name, after the shipped ones, with no reload.
 			await layouts(app, 'saveLayout', { version: 1, name: 'mine', root: { id: 'm', icon: 'star', tabs: [{ id: 'm-tab', content: { id: 'm-w', kind: 'nowview', settings: {} } }], active: 0, bar: { edge: 'top', align: 'start' } } });
-			assert.deepEqual(await offered(page), [...SHIPPED.filter((n) => n !== 'cli'), 'mine', 'New layout']);
+			assert.deepEqual(await offered(page), [...SHIPPED, 'mine', 'main', 'New layout']);
 		});
 
 		// Which tabs are open is per device (vividn: the selection is not synced).
@@ -371,28 +369,67 @@ describe('the shell', () => {
 			assert.deepEqual(await rootTabs(page), ['main']);
 		}, DESKTOP);
 	});
-	test('the «…» shows «+ New layout» in the frame it opens, its saves held back, which fill in after (da_xa6xcmlt)', async () => {
-		await shared.solo(async ({ page }) => {
-			const first = await page.evaluate(async () => {
-				const held = [];
-				const previous = window.datum.setRunner((...args) => new Promise((done) => held.push(() => done(previous(...args)))));
-				window.__release = () => {
+	// da_txwrkvpt, vividn 2026-12-24: «The menu should be preknown before hand and drawn immediately and compeletely».
+	test('the «⋯» draws every layout in the frame it opens, a grid as wide as the screen, reading nothing; so does one just loaded', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			const root = (id) => ({ id, tabs: [{ id: `${id}-tab`, content: { id: `${id}-w`, kind: 'nowview', settings: {} } }], active: 0, bar: { edge: 'top', align: 'start' } });
+			/** The menu one frame after the tap, and how many commands were asked meanwhile. */
+			const first = () =>
+				page.evaluate(async () => {
+					let asked = 0;
+					const previous = window.datum.setRunner((...args) => ((asked += 1), previous(...args)));
+					document.querySelector('.root-bar button.opener').click();
+					await new Promise((r) => requestAnimationFrame(r));
 					window.datum.setRunner(previous);
-					for (const go of held.splice(0)) go();
-				};
-				document.querySelector('.root-bar button.opener').click();
-				await new Promise((r) => requestAnimationFrame(r));
-				const menu = document.querySelector('[role="menu"]');
-				const rows = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent.replace('+', '').trim());
-				return { rows, busy: menu?.getAttribute('aria-busy'), held: held.length };
-			});
-			await page.evaluate(() => window.__release());
-			assert.ok(first.held > 0, 'the menu read nothing to hold back');
-			assert.equal(first.rows.at(-1), 'New layout', `one frame after the open: ${first.rows}`);
-			assert.equal(first.busy, 'true');
+					const menu = document.querySelector('[role="menu"]');
+					const { left, right, top, bottom } = menu.getBoundingClientRect();
+					const tiles = [...menu.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent.replace('+', '').replace(/\s+/g, ' ').trim());
+					return { tiles, asked, left, right, inside: top >= 0 && bottom <= innerHeight, scrolls: menu.scrollWidth > menu.clientWidth };
+				});
+			const whole = (tiles, width) => ({ tiles, asked: 0, left: 0, right: width, inside: true, scrolls: false });
+
+			await layouts(app, 'saveLayout', { version: 1, name: 'mine', root: root('m') });
+			await layouts(app, 'installKitLayout', { version: 1, name: 'theirs', root: root('t') }, 'focus');
+			// A save named as a shipped layout reads is a tile of its own.
+			await layouts(app, 'saveLayout', { version: 1, name: 'Home', root: root('h') });
+			await app.idle();
+			const every = [...SHIPPED, 'Home', 'mine', 'theirs focus', 'main', 'New layout'];
+			for (const width of [360, 390]) {
+				await page.setViewportSize({ width, height: 780 });
+				await rootSettled(page);
+				assert.deepEqual(await first(), whole(every, width));
+				if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/chooser-${width}.png` });
+				await page.keyboard.press('Escape');
+			}
+			// The arrows walk it as it is drawn: down a row, and along one.
+			await add(page).click();
+			const focused = () => page.evaluate(() => document.activeElement.textContent.trim());
+			await page.keyboard.press('ArrowRight');
+			assert.equal(await focused(), 'Fields');
+			await page.keyboard.press('ArrowDown');
+			const [from, to] = await page.evaluate(() => [document.querySelectorAll('[role="menuitem"]')[1], document.activeElement].map((b) => b.getBoundingClientRect().toJSON()));
+			assert.ok(to.x === from.x && to.y > from.y, `down went from ${from.x},${from.y} to ${to.x},${to.y}`);
 			await page.keyboard.press('Escape');
-			assert.deepEqual(await offered(page), [...SHIPPED, 'New layout']);
-		});
+
+			// Deleted, it goes, with no reload; and a load draws what was held.
+			await layouts(app, 'deleteLayout', 'Home');
+			await app.idle();
+			await page.reload();
+			await page.waitForFunction(() => window.datum?.setRunner && document.querySelector('.root-bar button.opener:enabled'));
+			const left = every.toSpliced(SHIPPED.length, 1);
+			assert.deepEqual(await first(), whole(left, 390));
+			await page.keyboard.press('Escape');
+			assert.deepEqual(
+				await page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.saves.v1.datum')).map((l) => l.name)),
+				['mine', 'theirs']
+			);
+
+			await pick(page, 'mine');
+			assert.equal(await activeRootTab(page), 'mine');
+			assert.equal(await page.locator('.root-bar .temp[data-layout="mine"]').count(), 1);
+			assert.deepEqual(app.errors, []);
+		}, { viewport: { width: 390, height: 780 } });
 	});
 });
 

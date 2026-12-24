@@ -1741,7 +1741,10 @@ function app(page, errors, query, clean, internal) {
 		 * The page's own `follow-zone`, asked once as it loads (`followZone`,
 		 * #lib/layout/engine.ts), is no one's: it waits for the tree, `ready`
 		 * and three frames, so a loaded runner starts it after a test's first
-		 * `idle()`, and it read as the line typed (da_adxt33cs).
+		 * `idle()`, and it read as the line typed (da_adxt33cs). Nor is the
+		 * first read of the layouts the chooser holds (`holdSaves`,
+		 * #lib/layout/chooser.ts), which waits for the same: a pane's read of
+		 * them before a write here has answered. After one, it is seen.
 		 */
 		async spyOnRunner() {
 			await page.evaluate(async () => {
@@ -1759,9 +1762,14 @@ function app(page, errors, query, clean, internal) {
 				await window.datum.runQuiet(['tail']);
 				window.__datumSeen = [];
 				window.__datumStandby = [];
-				const previous = window.datum.setRunner((argv, ...rest) => {
-					if (argv[0] !== 'follow-zone') (String(rest[2]).endsWith(':standby') ? window.__datumStandby : window.__datumSeen).push(argv);
-					return previous(argv, ...rest);
+				let wrote = false;
+				const previous = window.datum.setRunner(async (argv, ...rest) => {
+					const pane = rest[5];
+					const loads = argv[0] === 'follow-zone' || (pane && !wrote && /(^| )tail layout /.test(argv.join(' ')));
+					if (!loads) (String(rest[2]).endsWith(':standby') ? window.__datumStandby : window.__datumSeen).push(argv);
+					const result = await previous(argv, ...rest);
+					if (!pane && result.changed?.length) wrote = true;
+					return result;
 				});
 			});
 			return () => page.evaluate(() => window.__datumSeen);

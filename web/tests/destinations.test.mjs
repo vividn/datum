@@ -99,7 +99,7 @@ test('a window resized across the rail breakpoint keeps the same six in the same
 		{ viewport: { width: 1200, height: 800 }, home: null }
 	));
 
-test('the «⋯» opens a pick as the temporary tab, and another takes its place, the chooser listing what is off the bar', () =>
+test('the «⋯» opens a pick as the temporary tab, and another takes its place, the chooser marking what is on it, a pick of which goes to its tab', () =>
 	withApp(
 		async ({ page }) => {
 			await more(page, 'settings');
@@ -111,8 +111,12 @@ test('the «⋯» opens a pick as the temporary tab, and another takes its place
 			await until(() => openList(page), (n) => n?.join() === 'welcome,fieldlist,collect,docs,analyze,sync');
 			await openLayouts(page);
 			await page.getByRole('menuitem', { name: 'settings', exact: true }).waitFor();
-			assert.equal(await page.getByRole('menuitem', { name: 'docs', exact: true }).count(), 0, 'docs is on the bar');
-			await page.keyboard.press('Escape');
+			const onBar = await page.locator('[role="menu"] .on').allInnerTexts();
+			assert.deepEqual(onBar.map((t) => t.trim()), ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'docs']);
+			await page.getByRole('menuitem', { name: 'Analyze', exact: true }).click();
+			await rootTab(page, 'analyze').and(page.locator('[aria-selected="true"]')).waitFor();
+			// No second copy, and docs still the temporary tab.
+			assert.deepEqual(await shownTabs(page), ['welcome', 'fieldlist', 'collect', 'docs', 'analyze', 'sync']);
 		},
 		{ ...PHONE, home: null }
 	));

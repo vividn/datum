@@ -77,13 +77,9 @@ function datum(...argv: string[]): Promise<string> {
 	return stdoutOf([...LOCAL, ...argv]);
 }
 
-/** `datum <argv>` against the DATA database — where a kit installs. */
-function data(...argv: string[]): Promise<string> {
-	return stdoutOf(argv);
-}
-
-async function stdoutOf(argv: string[]): Promise<string> {
-	const result = await run(argv);
+/** `pane`: queued behind what a person asks, and held while the page is hidden, as a pane's refresh is. */
+async function stdoutOf(argv: string[], pane = false): Promise<string> {
+	const result = await run(argv, undefined, undefined, undefined, undefined, undefined, pane);
 	if (result.code !== 0) throw cliError(result.stderr, `datum ${argv[0]} exited ${result.code}`);
 	return result.stdout;
 }
@@ -110,8 +106,8 @@ export interface LayoutVersion {
  * the `layout` field (da-c8mh). That row carries no data, and it is not a
  * layout — a saved one always has a name.
  */
-async function rows(home: Home = LOCAL): Promise<LayoutRow[]> {
-	const listed = (JSON.parse(await stdoutOf([...home, ...layoutsArgv()])) as { rows: LayoutRow[] }).rows;
+async function rows(home: Home = LOCAL, pane = false): Promise<LayoutRow[]> {
+	const listed = (JSON.parse(await stdoutOf([...home, ...layoutsArgv()], pane)) as { rows: LayoutRow[] }).rows;
 	return listed.filter((r) => r.data?.name !== undefined && (home === LOCAL || r.data.kit_id === undefined));
 }
 
@@ -120,8 +116,8 @@ async function rows(home: Home = LOCAL): Promise<LayoutRow[]> {
  * any other failure to read it is one only where `lenient`, for a listing: where the answer decides where a
  * write goes, a failed read would send a synced layout's save to this device for good, so it fails the write.
  */
-const syncedRows = (lenient = false): Promise<LayoutRow[]> =>
-	rows(SYNCED).catch((e: Error) => {
+const syncedRows = (lenient = false, pane = false): Promise<LayoutRow[]> =>
+	rows(SYNCED, pane).catch((e: Error) => {
 		if (lenient || /no database at/.test(e.message)) return [];
 		throw e;
 	});
@@ -189,10 +185,10 @@ export const kitOf = (name: string): string | null => kits.get(name)?.kit ?? nul
  * anyone. A database that cannot be read (a fresh profile, a failed
  * process) leaves the cache as it was rather than emptying it.
  */
-export async function refreshKits(): Promise<void> {
+export async function refreshKits(pane = false): Promise<void> {
 	// Each read on its own: one that fails leaves its half as it was.
 	const rowsOf = (argv: string[]) =>
-		data(...argv)
+		stdoutOf(argv, pane)
 			.then((out) => JSON.parse(out).rows)
 			.catch(() => null);
 	const [listed, kitRows] = (await Promise.all([rowsOf(layoutsArgv()), rowsOf(kitsArgv())])) as [LayoutRow[] | null, KitRow[] | null];
@@ -260,10 +256,10 @@ async function row(name: string): Promise<LayoutRow> {
  * reachable — `shippedTree` is what a reset goes back to — it is simply
  * not listed twice.
  */
-export async function listLayouts(): Promise<LayoutListing[]> {
-	const local = await rows();
+export async function listLayouts(pane = false): Promise<LayoutListing[]> {
+	const local = await rows(LOCAL, pane);
 	const held = new Set(local.map((r) => r.slug));
-	const own = [...local, ...(await syncedRows(true)).filter((r) => !held.has(r.slug))];
+	const own = [...local, ...(await syncedRows(true, pane)).filter((r) => !held.has(r.slug))];
 	const mine: LayoutListing[] = own.map(({ data, modify_time }) => ({
 		name: data.name,
 		...(data.designedFor ? { designedFor: data.designedFor } : {}),

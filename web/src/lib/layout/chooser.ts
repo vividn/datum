@@ -12,8 +12,13 @@
 // the instant it appears rather than growing a line under the pointer.
 
 import { mount, unmount } from 'svelte';
+import { writable } from 'svelte/store';
+import { onAnyChange } from '#lib/changes.ts';
+import { INTERNAL_DB, currentDb } from '#lib/database.ts';
 import Chooser from './Chooser.svelte';
 import { BUILTIN_NAMES } from './defaults.js';
+import { loadSaves, saveSaves } from './draft.js';
+import { seated } from './engine.js';
 import { ancestorsOf, device, inlineInto, widgetInto } from './shell.js';
 import { kitWidgets, listLayouts, refreshKits } from './store.js';
 import type { LayoutListing, LayoutSource } from './store.js';
@@ -52,17 +57,55 @@ export interface Offer {
  * installed at the prompt a moment ago is in the list.
  */
 async function layoutsFor(ancestors: string[]): Promise<Offer[]> {
-	return [...['main', 'collect'].map((name) => ({ name, source: 'builtin' as const })), ...(await savedLayouts())]
+	await refreshKits();
+	return [...['main', 'collect'].map((name) => ({ name, source: 'builtin' as const })), ...(await savedLayouts().catch(() => []))]
 		.map(({ name, source }) => ({ name, source }))
 		.filter((o) => !ancestors.includes(o.name));
 }
 
-/** The saves and the kits' layouts, this device's first: the half of the list after the built-ins (More's too). */
-export async function savedLayouts(): Promise<LayoutListing[]> {
-	await refreshKits();
-	const listed = (await listLayouts().catch(() => [])).filter((l) => !BUILTIN_NAMES.includes(l.name));
+/** The saves and the kits' layouts, this device's first: the half of the list after the built-ins (the root bar's too). */
+async function savedLayouts(pane = false): Promise<LayoutListing[]> {
+	const listed = (await listLayouts(pane)).filter((l) => !BUILTIN_NAMES.includes(l.name));
 	const here = device();
 	return [...listed.filter((l) => l.designedFor === here), ...listed.filter((l) => l.designedFor !== here)];
+}
+
+/**
+ * `savedLayouts` as last read, which the root bar's chooser draws from whole, reading nothing as it opens (da_txwrkvpt):
+ * read once the page is `seated`, and again after each write that may have touched a layout or a
+ * kit, behind whatever a person asked (`pane`, store.ts). A read that fails leaves it as it was.
+ */
+export const savesHeld = writable(loadSaves(currentDb()));
+
+let reading = false;
+let again = false;
+async function readSaves(): Promise<void> {
+	again = true;
+	if (reading) return;
+	reading = true;
+	while (again) {
+		again = false;
+		await savedLayouts(true).then(
+			(saves) => {
+				savesHeld.set(saves);
+				saveSaves(currentDb(), saves);
+			},
+			() => {}
+		);
+	}
+	reading = false;
+}
+
+/** Keep `savesHeld` read; returns what stops it. */
+export function holdSaves(): () => void {
+	void seated().then(readSaves);
+	const touches = (fields?: string[]) => !fields || fields.includes('layout') || fields.includes('kit');
+	const stops = [
+		onAnyChange((_, fields) => void (touches(fields) && readSaves()), INTERNAL_DB),
+		// A kit is installed into the data database alone.
+		onAnyChange((_, fields) => void (touches(fields) && refreshKits(true).then(readSaves)), currentDb())
+	];
+	return () => stops.forEach((stop) => stop());
 }
 
 /** Open the chooser; `ancestors` are the layout names it must not offer. */

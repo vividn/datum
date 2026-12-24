@@ -94,8 +94,6 @@
 		onshow?: () => void;
 		/** Opens right above its button where it fits, below only where it does not: More's (da_fm0azkyp). */
 		above?: boolean;
-		/** Its items still being read: the menu says `aria-busy` until they are whole. */
-		busy?: boolean;
 		children?: Snippet;
 		[key: string]: any;
 	}
@@ -107,7 +105,6 @@
 		look = 'title',
 		onshow,
 		above = false,
-		busy = false,
 		children,
 		...rest
 	}: Props = $props();
@@ -142,6 +139,8 @@
 	 */
 	let within: string | null = $state(null);
 	const shown = $derived((within !== null && items.find((item) => item.label === within)?.items) || items);
+	/** A grid of tiles, across the whole screen (`Item.tile`). */
+	const tiled = $derived(!!shown[0]?.tile);
 	/**
 	 * The open submenu's words, read from the caller's fresh list by label,
 	 * as `within` is: a switch in a set turned over redraws it in place.
@@ -183,7 +182,7 @@
 		const below = box.bottom + 2;
 		const over = box.top - 2 - height;
 		const top = above && over >= 4 ? over : below + height <= window.innerHeight ? below : Math.max(4, over);
-		at = { top, left: fit(box.left, width, window.innerWidth) };
+		at = { top, left: tiled ? 0 : fit(box.left, width, window.innerWidth) };
 	}
 
 	async function show() {
@@ -261,12 +260,14 @@
 	function onMenuKey(event: KeyboardEvent) {
 		const all = enabled(menu);
 		const here = all.indexOf(document.activeElement as HTMLButtonElement);
+		// Down a grid is a row on: as many as stand level with the first.
+		const down = tiled ? all.filter((b) => b.offsetTop === all[0].offsetTop).length : 1;
 		switch (event.key) {
 			case 'ArrowDown':
-				focusItem(all, here + 1);
+				focusItem(all, here + down);
 				break;
 			case 'ArrowUp':
-				focusItem(all, here - 1);
+				focusItem(all, here - down);
 				break;
 			case 'Home':
 				focusItem(all, 0);
@@ -278,7 +279,8 @@
 			case 'ArrowLeft': {
 				const el = all[here];
 				const forward = event.key === 'ArrowRight';
-				if (forward && el?.hasAttribute('aria-haspopup')) el.click();
+				if (tiled && (forward || here > 0 || within === null)) focusItem(all, here + (forward ? 1 : -1));
+				else if (forward && el?.hasAttribute('aria-haspopup')) el.click();
 				else if (el?.parentElement?.classList.contains('row')) {
 					const to = forward ? el.nextElementSibling : el.previousElementSibling;
 					if (to instanceof HTMLButtonElement) to.focus();
@@ -398,14 +400,14 @@
 		role="menu"
 		tabindex="-1"
 		aria-label={label}
-		aria-busy={busy}
+		class:grid={tiled}
 		bind:this={menu}
 		use:portal={place}
 		style:top="{at.top}px"
 		style:left="{at.left}px"
 		onkeydown={onMenuKey}
 	>
-		{#each shown as item (item.label)}
+		{#each shown as item (item.key ?? item.label)}
 			{#if item.note}
 				<div class="note" role="menuitem" aria-disabled="true" tabindex="-1">{item.label}</div>
 			{:else if item.row}
@@ -435,6 +437,8 @@
 					class:opens={opens(item) || !!item.items}
 					class:ticked={!item.glyph && (item.toggled ?? item.checked) !== undefined}
 					class:marked={item.marked}
+					class:on={item.on}
+					title={item.title}
 					disabled={item.disabled}
 					use:act={item.act}
 					aria-haspopup={opens(item) || item.items ? 'menu' : undefined}
@@ -532,6 +536,17 @@
 		writing-mode: horizontal-tb;
 		font-family: monospace;
 		font-size: 0.8rem;
+	}
+
+	/* A grid of tiles (da_txwrkvpt), as wide as the screen. */
+	.menu.grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
+		gap: 2px;
+		box-sizing: border-box;
+		inline-size: 100%;
+		max-block-size: 75dvh;
+		overflow-y: auto;
 	}
 
 	.menu button {
@@ -656,6 +671,40 @@
 	.menu button.ticked[aria-checked='true']::after {
 		content: '✓' / '';
 		color: var(--accent);
+	}
+
+	/* A tile: its icon over its label, the chevron in its corner; one on the bar in the accent, as the bar's tab in front is. */
+	.menu.grid button {
+		position: relative;
+		flex-direction: column;
+		align-items: center;
+		min-width: 0;
+		min-block-size: 4.5rem;
+		padding: 0.6rem 0.25rem 0.4rem;
+		text-align: center;
+		overflow-wrap: anywhere;
+	}
+
+	.menu.grid button.on {
+		color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+	}
+
+	.menu.grid .icon,
+	.menu.grid button .glyph {
+		inline-size: 28px;
+		block-size: 28px;
+	}
+
+	.menu.grid button .glyph {
+		font-size: 28px;
+		line-height: 28px;
+	}
+
+	.menu.grid button:global([data-act='open'])::after {
+		position: absolute;
+		inset: 2px 6px auto auto;
+		padding: 0;
 	}
 
 	/* A note (da-eue7y): a sentence, as wide as a phone allows. */

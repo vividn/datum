@@ -86,6 +86,13 @@ export type Item = {
 	glyph?: string;
 	/** An `ICONS` name (icons.ts) drawn before its label, as the bar draws it: More's layouts (da_fm0azkyp). */
 	icon?: string;
+	/** What the menu keys it by where labels may repeat (a save named as a shipped layout is); its label otherwise. */
+	key?: string;
+	title?: string;
+	/** Drawn as a tile, its icon over its label; a menu of them is a grid across the screen (da_txwrkvpt). */
+	tile?: true;
+	/** A tile's layout is on the bar. */
+	on?: boolean;
 	run?: () => void;
 	/** Opens a submenu of words: `Pick` above. */
 	list?: Pick[];
@@ -196,13 +203,13 @@ export const layoutActs = (a: Acts): Item[] => [
 export type TabActs = {
 	/** Into modify mode, as a long press on the tab is. */
 	modify: () => void;
-	/** The chooser's rows, each swapping this tab for its layout. */
+	/** The chooser's tiles, each off the bar swapping this tab for its layout. */
 	choose: Item[];
 };
 
 /**
  * The open root tab's menu in NORMAL MODE (da-bfqw4, da_xn5ocdjl): «Modify layout» and «Choose layout», one step
- * in to every layout not on the bar, the pick swapping this tab (da_i6mpb36b, vividn, 2026-12-19: «we remove the
+ * in to every layout, a pick from off the bar swapping this tab (da_i6mpb36b, vividn, 2026-12-19: «we remove the
  * "Close" button on the menu for a page, and instead replace it with "Choose layout"»). The rest is modify mode's
  * toolbar (RootBar.svelte). A pane's menu is still `menuItems`.
  */

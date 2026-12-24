@@ -217,7 +217,8 @@ export async function runCli(
 			.then(() => announceMoved(from, to));
 	}
 	if (cli.changed.length) {
-		announceChange(cli.changed, session, echoedFields(cli.stdout));
+		// A pane's read writes no entry: what it changed is a cache (a past day's picture kept).
+		announceChange(cli.changed, session, pane ? [] : echoedFields(cli.stdout));
 		if (cli.storage === 'opfs') {
 			// Each watcher on its own: the command has already run, and a hook
 			// that throws (the persistence prompt, or any later one) must not
