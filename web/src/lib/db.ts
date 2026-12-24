@@ -134,6 +134,36 @@ export function leave(now: boolean): void {
 	tellHidden();
 }
 
+/**
+ * Nothing this page still holds is written again (da_pbub977r): a factory reset clears every store, and what
+ * saves on a timer or on `pagehide` would write the old state back. At the stores and the worker, not in
+ * each module that saves, so one added later is held too. There is no way back but a load.
+ */
+function latch(): void {
+	Storage.prototype.setItem = () => {};
+	IDBFactory.prototype.open = () => {
+		throw new Error('datum.day is being reset');
+	};
+	// Kept in `worker`, so what is asked of it from here is never answered, and starts no other.
+	ensureWorker().terminate();
+}
+
+const resets = typeof document === 'undefined' ? null : new BroadcastChannel('datum-reset');
+resets?.addEventListener('message', ({ data: home }) => {
+	latch();
+	// The resetting tab holds the files until its page goes: this tab loads once all is cleared.
+	void navigator.locks.request('datum-cli-files', () => {
+		sessionStorage.clear();
+		location.replace(home);
+	});
+});
+
+/** `latch` this tab and every other, which then loads `home` once this one lets the files go. */
+export function latchAll(home: string): void {
+	resets?.postMessage(home);
+	latch();
+}
+
 /** Whether nothing is out: every request sent to the worker has answered. */
 export const dry = (): boolean => pending.size === 0;
 

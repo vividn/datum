@@ -16,6 +16,7 @@ import { confirm } from './confirm.js';
 import { HELD, wipeAll } from './damaged.js';
 import { INTERNAL_DB } from './database.js';
 import { listDatabases } from './databases.js';
+import { latchAll } from './db.js';
 import { cliError, run, type RunResult } from './run.js';
 import { deliverMs, syncedSince, unheld } from './sync.js';
 import { readSync, syncAct } from './syncView.js';
@@ -93,7 +94,7 @@ export async function factoryReset(home: string, say: (step: string) => void): P
 	if (said.length && !(await confirm(`${said.join('\n')}\n\n${then}`, stuck ? 'delete anyway' : 'delete everything', '', 'keep the data'))) return;
 	say('Deleting everything…');
 	// Signed out with the rest: `wipeAll` clears the storage the account is kept in.
-	await wipeAll(home).catch((e: Error) => {
+	await wipeAll(home, latchAll).catch((e: Error) => {
 		throw e.message === HELD ? new Error(`The reset stopped, nothing deleted: ${HELD}`) : e;
 	});
 }

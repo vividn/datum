@@ -166,3 +166,63 @@ test('a reset with no chain asks once, deletes everything and opens on the welco
 		{ viewport: DESKTOP, home: null }
 	);
 });
+
+/** What this browser keeps by key, and the CLI's scrollback and history as the store has them. */
+const kept = (page) =>
+	page.evaluate(() => ({
+		keys: Object.keys(localStorage).sort(),
+		cli: Object.keys(localStorage)
+			.filter((k) => k.startsWith('datum.repl.v1'))
+			.flatMap((k) => Object.values(JSON.parse(localStorage.getItem(k))).flat())
+	}));
+
+/** `kept` once the boot has written its last key, which it does after the page is ready. */
+const booted = (page) => until(() => kept(page), ({ keys }) => keys.includes('datum.layout.saves.v1.datum'));
+
+/** Type `line` at the bar and wait until the store holds it. */
+async function typed(page, line) {
+	const input = page.locator('.prompt-bar input');
+	await input.fill(line);
+	await input.press('Enter');
+	await until(() => kept(page), ({ cli }) => cli.includes(line));
+}
+
+for (const tabs of [1, 2])
+	test(`a reset with ${tabs === 1 ? 'one tab' : 'two tabs'} open leaves no scrollback, no history and only a first visit's keys in every tab (da_pbub977r)`, async () => {
+		await withWallClock(
+			async (app) => {
+				const { page } = app;
+				const first = (await booted(page)).keys;
+				const clientId = await page.evaluate(() => localStorage.getItem('datum-client-id'));
+				await typed(page, 'occur coffee');
+				await typed(page, 'occur tea');
+				const pages = [page];
+				if (tabs === 2) {
+					const other = await page.context().newPage();
+					await other.goto(new URL('/?db=other', page.url()).href);
+					await ready(other);
+					await typed(other, 'occur water');
+					await other.evaluate(() => sessionStorage.setItem('mark', 'old'));
+					pages.push(other);
+				}
+				await page.bringToFront();
+				const loaded = Promise.all(pages.map((p) => p.waitForEvent('load', { timeout: 60_000 })));
+				await begin(page);
+				await loaded;
+				for (const p of pages) {
+					await p.bringToFront();
+					await ready(p);
+					assert.equal(new URL(p.url()).search, '');
+					assert.equal(await p.evaluate(() => sessionStorage.getItem('mark')), null);
+					await p.locator('.prompt-bar input').press('ArrowUp');
+					assert.equal(await p.locator('.prompt-bar input').inputValue(), '');
+				}
+				const now = await booted(page);
+				assert.deepEqual(now.cli, []);
+				assert.deepEqual(now.keys, first);
+				assert.notEqual(await page.evaluate(() => localStorage.getItem('datum-client-id')), clientId);
+				assert.ok(!(await files(page)).some((f) => f.startsWith('other.db')));
+			},
+			{ viewport: DESKTOP, home: null }
+		);
+	});

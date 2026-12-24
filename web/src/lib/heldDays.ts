@@ -50,7 +50,11 @@ function open(): Promise<IDBDatabase | null> {
 		try {
 			const request = indexedDB.open(NAME, 1);
 			request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: ['db', 'size', 'date'] });
-			request.onsuccess = () => resolve(request.result);
+			request.onsuccess = () => {
+				// A factory reset deletes the store, which waits for every connection to close; a write after is refused.
+				request.result.onversionchange = () => request.result.close();
+				resolve(request.result);
+			};
 			request.onerror = request.onblocked = () => resolve(null);
 		} catch {
 			resolve(null);

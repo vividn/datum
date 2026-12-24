@@ -113,9 +113,10 @@ export function removeAll(dbs: string[], home: string): Promise<void> {
  * (da_ojmb8d8s). The files' lock is held until the page goes, so no command
  * here makes a file again; the service worker's cache stays, the app installed.
  * A file that will not go stops it before the storage is touched, rejecting
- * with what was deleted and what was not (da_fxx3ky6v).
+ * with what was deleted and what was not (da_fxx3ky6v). `latch` stops every
+ * tab's savers before the storage is cleared (`latchAll`, #lib/db.ts).
  */
-export function wipeAll(home: string): Promise<void> {
+export function wipeAll(home: string, latch: (home: string) => void): Promise<void> {
 	return withDir(async (dir) => {
 		const root = await navigator.storage.getDirectory();
 		const gone: string[] = [];
@@ -132,13 +133,17 @@ export function wipeAll(home: string): Promise<void> {
 			throw new Error(
 				`The reset stopped. Not deleted: ${kept.join(', ')}. Deleted: ${gone.join(', ') || 'nothing'}. Settings, layouts and the account are kept. Close every other datum.day tab and window, then try again.`
 			);
+		latch(home);
+		const idb = (await indexedDB.databases?.().catch(() => [])) ?? [];
+		// Each tab closes its connection when asked (#lib/heldDays.ts), so this also waits for a busy tab to hear `latch`:
+		// `blocked` comes only once every tab was asked and one kept its connection. A frozen one never answers.
+		await Promise.race([
+			new Promise((done) => setTimeout(done, WAIT_MS)),
+			Promise.all(idb.map(({ name }) => name && new Promise((done) => Object.assign(indexedDB.deleteDatabase(name), { onsuccess: done, onerror: done, onblocked: done }))))
+		]);
+		// Last, so nothing another tab wrote before it heard is left.
 		localStorage.clear();
 		sessionStorage.clear();
-		const idb = (await indexedDB.databases?.().catch(() => [])) ?? [];
-		// Blocked by this tab's own connection, it is deleted as the page goes.
-		await Promise.all(
-			idb.map(({ name }) => name && new Promise((done) => Object.assign(indexedDB.deleteDatabase(name), { onsuccess: done, onerror: done, onblocked: done })))
-		);
 		location.replace(home);
 		await new Promise(() => {});
 	});

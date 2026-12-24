@@ -53,6 +53,9 @@ writing it down.
    `+layout.svelte` keeps one flag in `sessionStorage` — the same rule one scope tighter: a
    tab's, not a device's — and the page's upgrade leaves the unsent line there for the load after
    it (`keepLine`, `bar.ts`, da-3ok3j).
+   A factory reset leaves none of it, in any open tab: `latchAll` (`db.ts`, da_pbub977r) stops
+   `setItem`, IndexedDB's `open` and the CLI worker before the stores are cleared, so a module that
+   saves on a timer or on `pagehide` needs no latch of its own.
    ⚠ *A closed list rots at BOTH ends, and this one had done both by the time it was read again.
    `log.ts` and `tuning.ts` were missing, and they are the rule's best statements of itself. And
    “the widget picker's last choice” was never real: no key for it exists today, and none existed
