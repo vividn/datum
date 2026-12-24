@@ -3,7 +3,7 @@
 use anyhow::Result;
 use datum_core::{
     db::{Db, ListParams},
-    entry::Entry,
+    history::ChangeKind,
     ids::Hid,
     time::DatumTime,
 };
@@ -11,9 +11,8 @@ use datum_core::{
 use crate::{
     args::{DeleteArgs, OutputFlagsExt},
     commands::{
-        helpers::{registry_of, resolve_batch, BatchMode, FieldName},
+        helpers::{refuse_unresolved, registry_of, resolve_batch, unchanged, BatchMode, FieldName},
         render_helpers::build_render_contexts,
-        update_core::keep_or_print,
     },
     render::{print_entry, show_delete},
 };
@@ -48,22 +47,7 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
         resolve_batch(db, pattern, BatchMode::Live, FieldName::Newest)
     };
 
-    // Nothing resolved — propagate the first token error verbatim so single-token
-    // NotFound / AmbiguousPrefix surfaces unchanged in the common case.
-    if entries.is_empty() {
-        if let Some((_, err)) = token_errors.into_iter().next() {
-            return Err(err);
-        }
-        anyhow::bail!("no entries specified");
-    }
-
-    // All-or-nothing: abort up-front on any resolution error so we don't half-apply
-    // against a partial resolution.
-    if args.all_or_nothing {
-        if let Some((_, err)) = token_errors.first() {
-            return Err(anyhow::anyhow!("{err}"));
-        }
-    }
+    refuse_unresolved(&entries, token_errors)?;
 
     // Read before the deletes, which may take a field's spec along.
     let registry = registry_of(db, &entries);
@@ -72,9 +56,6 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
         let ctxs = build_render_contexts(&entries, db);
         for (i, entry) in entries.iter().enumerate() {
             print_entry(entry, ctxs.get(i), Some(&now), registry.as_ref());
-        }
-        for (tok, err) in &token_errors {
-            eprintln!("[dry-run] resolve '{tok}': {err}");
         }
         eprintln!(
             "[dry-run] would delete {} {}",
@@ -105,41 +86,15 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
     // Every write, `_LAST` included, lands before anything prints: a reader
     // closing the pipe ends the process at the print (da-ki5j3).
     let why = args.comment.as_ref().map(|c| format!("deleted: {c}"));
-    let mut first_err: Option<anyhow::Error> = None;
-    let mut deleted: Vec<Entry> = Vec::new();
-    for entry in &entries {
-        match db.soft_delete_entry_with_comment(&entry.hid, why.as_deref()) {
-            Ok(dead) => deleted.push(dead),
-            Err(e) => {
-                keep_or_print(&mut first_err, anyhow::anyhow!("{}: {}", entry.slug, e));
-                // All-or-nothing stops here, but what it already deleted is still
-                // stamped into `_LAST` below and on the undo stack, so a bare `undo` reverts it
-                // (da-5leng).
-                if args.all_or_nothing {
-                    break;
-                }
-            }
-        }
-    }
-
-    // A field left with no live entry takes its bare spec with it, into
-    // the same `_LAST` (da-elv6d). The pointer keeps the deleted hids so
-    // `undo` (with no arg) can restore them. Skipped if nothing actually
-    // got deleted, and under `--keep-meta`, which keeps every spec.
-    let (specs, dropped) = if args.keep_meta {
-        (Vec::new(), Ok(()))
-    } else {
-        crate::commands::helpers::drop_orphaned_bare_specs(
-            db,
-            &deleted,
-            datum_core::history::ChangeKind::UserEdit,
-        )
-    };
-    deleted.extend(specs);
+    // A field left with no live entry takes its bare spec with it, into the
+    // same `_LAST` (da-elv6d), so `undo` restores both; `--keep-meta` keeps
+    // every spec.
+    let hids: Vec<&str> = entries.iter().map(|e| e.hid.as_str()).collect();
+    let deleted =
+        db.soft_delete_entries(&hids, ChangeKind::UserEdit, why.as_deref(), !args.keep_meta);
+    let deleted = unchanged(hids.len() > 1, deleted.map_err(Into::into))?;
     let deleted_hids: Vec<Hid> = deleted.iter().map(|e| e.hid.clone()).collect();
-    if !deleted_hids.is_empty() {
-        let _ = datum_core::last_docs::set_last_docs(db, &deleted_hids);
-    }
+    let _ = datum_core::last_docs::set_last_docs(db, &deleted_hids);
     if args.all {
         // A wipe echoes its count, not a line per row.
         println!(
@@ -157,17 +112,5 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
             show_delete(dead, registry.as_ref(), &output);
         }
     }
-
-    for (tok, err) in token_errors {
-        keep_or_print(&mut first_err, anyhow::anyhow!("{tok}: {err}"));
-    }
-    // A failed spec drop is said too, never in place of an entry's failure (da-oncsy).
-    if let Err(e) = dropped {
-        keep_or_print(&mut first_err, e);
-    }
-
-    match first_err {
-        Some(e) => Err(e),
-        None => Ok(()),
-    }
+    Ok(())
 }

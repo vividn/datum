@@ -57,16 +57,6 @@ impl Env {
     fn docs(&self, args: &[&str]) -> Vec<Value> {
         parse_docs(&self.run(args))
     }
-
-    /// Run `args`, which must FAIL on the token `bad`, and return the docs
-    /// it printed regardless.
-    fn failing_docs(&self, args: &[&str], bad: &str) -> Vec<Value> {
-        let out = self.output(args);
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success(), "{args:?} must still fail");
-        assert!(stderr.contains(bad), "the error names {bad}: {stderr}");
-        parse_docs(&String::from_utf8(out.stdout).expect("utf-8 stdout"))
-    }
 }
 
 /// The `docs` array of the one JSON document in `stdout`.
@@ -381,44 +371,19 @@ fn an_unknown_show_value_still_errors() {
     );
 }
 
-/// A batch that writes and then fails on a later token still echoes the
-/// writes it made (da-0uvyr): the default output prints them before the
-/// error, and datum.day, which runs everything under `--show json`, must
-/// not be told only «failed» about a command that deleted an entry.
+/// A batch with an id that names nothing writes nothing (da_hs79znw9), so
+/// `--show json` echoes nothing and stderr says why.
 #[test]
-fn a_partial_del_echoes_the_delete_it_made() {
-    let env = Env::new();
-    env.run(&["occur", "coffee"]);
-    let tea = env.docs(&["occur", "tea", "--show", "json"]);
-    let hid = tea[0]["hid"].as_str().unwrap();
-
-    let docs = env.failing_docs(&["del", &format!("{hid},nope9"), "--show", "json"], "nope9");
-    let deleted: Vec<_> = docs.iter().filter(|d| d["action"] == "DELETE").collect();
-    assert!(
-        deleted.iter().any(|d| d["hid"] == hid),
-        "tea's DELETE is echoed: {docs:?}"
-    );
-    assert!(
-        !env.run(&["tail"]).contains("tea"),
-        "and tea really is gone"
-    );
-}
-
-/// The same flush covers `update`: the good token's UPDATE is echoed.
-#[test]
-fn a_partial_update_echoes_the_update_it_made() {
+fn a_refused_batch_echoes_nothing() {
     let env = Env::new();
     let tea = env.docs(&["occur", "tea", "--show", "json"]);
-    let hid = tea[0]["hid"].as_str().unwrap();
-
-    let docs = env.failing_docs(
-        &["update", &format!("{hid},nope9"), "n=1", "--show", "json"],
-        "nope9",
-    );
-    assert_eq!(docs.len(), 1, "{docs:?}");
-    assert_eq!(docs[0]["action"], "UPDATE");
-    assert_eq!(docs[0]["hid"], hid);
-    assert_eq!(docs[0]["data"], serde_json::json!(["+ n: 1"]));
+    let ids = format!("{},nope9", tea[0]["hid"].as_str().unwrap());
+    for args in [&["del", &ids][..], &["update", &ids, "n=1"]] {
+        let out = env.output(&[args, &["--show", "json"]].concat());
+        assert!(!out.status.success() && out.stdout.is_empty(), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("nope9"));
+        assert!(env.run(&["tail"]).contains("tea"), "{args:?}");
+    }
 }
 
 /// An update of several entries echoes each one's change (da-27x6p): every

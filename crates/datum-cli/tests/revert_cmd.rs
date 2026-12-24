@@ -516,7 +516,7 @@ fn the_command_a_deleted_entry_s_refusal_advises_restores_it() {
     for said in [&hid, &also, "nosuchentry:"] {
         assert_eq!(err.matches(said).count(), 1, "{said}: {err}");
     }
-    // So in a delete that goes on past them (da-ch03d).
+    // So in a delete, which deletes none (da-ch03d, da_hs79znw9).
     env.ok("moment doomed");
     let doomed = env.hid("doomed");
     let out = env.run(&format!("delete {doomed},{hid},{also},nosuchentry"));
@@ -530,7 +530,7 @@ fn the_command_a_deleted_entry_s_refusal_advises_restores_it() {
             "{said}: {err}"
         );
     }
-    assert_eq!(env.live("doomed").0, 0);
+    assert_eq!(env.live("doomed").0, 1);
 
     env.ok(&format!("revert {hid}"));
     assert_eq!((env.live("gone").0, env.live("coffee").0), (1, 1));

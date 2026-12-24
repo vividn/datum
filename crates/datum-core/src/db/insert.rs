@@ -802,7 +802,8 @@ pub(super) fn save_existing_entry_with_kind_in_tx(
         return Err(DatumError::Tombstoned(entry.slug.to_string()));
     }
     history::record(conn, &pre, change_kind)?;
-    raw_overwrite_mutables(conn, &pre.hid, &entry.slug, entry, None)?;
+    raw_overwrite_mutables(conn, &pre.hid, &entry.slug, entry, None)
+        .map_err(|e| taken(conn, e, &pre.slug, entry))?;
     // An edit saves the row as fetched, so its metadata is the edit's to
     // write too: `retime -z` drops a zone's `tz_from` (da-n79py). Only when
     // it moved: every write to `entries` runs its triggers.
@@ -829,16 +830,34 @@ fn save_existing_entry_with_rekey_kind_in_tx(
         return Err(DatumError::Tombstoned(old_slug.to_string()));
     }
     history::record(conn, &pre, change_kind)?;
-    match raw_overwrite_full_by_hid(conn, entry) {
-        Ok(()) => super::sync::emit(conn, Some(&pre), &pre.hid, change_kind),
-        Err(DatumError::Db(e)) if collision_kind(&e) == Some(CollisionKind::Slug) => {
-            Err(DatumError::Duplicate(format!(
-                "Cannot rekey {old_slug} → {}: slug already taken",
-                entry.slug,
-            )))
+    raw_overwrite_full_by_hid(conn, entry).map_err(|e| taken(conn, e, old_slug, entry))?;
+    super::sync::emit(conn, Some(&pre), &pre.hid, change_kind)
+}
+
+/// A save's refusal because another entry holds the slug or the time it moves
+/// `entry` to, naming both; any other error as it is.
+fn taken(conn: &Connection, e: DatumError, old_slug: &str, entry: &Entry) -> DatumError {
+    let DatumError::Db(sql) = &e else {
+        return e;
+    };
+    let why = match (collision_kind(sql), &entry.at) {
+        (Some(CollisionKind::Slug), _) => "slug already taken".to_string(),
+        (Some(CollisionKind::FieldOccurTime), Some(at)) => {
+            let at = at.utc().to_rfc3339();
+            let holder = fetch_field_occur_collider(conn, &entry.field, &at)
+                .ok()
+                .flatten();
+            let holder = holder.and_then(|hid| fetch_entry_any(conn, &hid).ok());
+            let holder = holder.map_or("another entry".to_string(), |h| h.slug.0);
+            format!("time already taken by {holder}")
         }
-        Err(e) => Err(e),
-    }
+        _ => return e,
+    };
+    // An id with no time in it stays as it is when the time moves.
+    DatumError::Duplicate(match old_slug == entry.slug.as_str() {
+        true => format!("Cannot save {old_slug}: {why}"),
+        false => format!("Cannot rekey {old_slug} → {}: {why}", entry.slug),
+    })
 }
 
 /// Append a short random base36 suffix to a slug. Used by the

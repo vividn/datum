@@ -2,8 +2,8 @@
 //! it lists (`--only-listed-keys`, was `--strict`) and only the states it
 //! lists (`--only-listed-states`); a never-false field with the second
 //! cannot be ended. Leftover words go where the spec's `--remainder` says,
-//! the per-field stand-in for the retired `-l`/`--lenient`; a batch that
-//! changes nothing unless every id resolves is `--all-or-nothing`.
+//! the per-field stand-in for the retired `-l`/`--lenient`; a batch
+//! changes nothing unless every id resolves (da_hs79znw9).
 
 use crate::common;
 
@@ -203,14 +203,11 @@ fn the_old_spellings_are_unknown_flags() {
 }
 
 #[test]
-fn all_or_nothing_deletes_nothing_when_one_id_fails() {
+fn a_delete_deletes_nothing_when_one_id_fails() {
     let db = fresh_db();
     run_cli(&["occur", "tea"], &db).unwrap();
     let hid = logged_entries(&db, "tea")[0].hid.to_string();
-    refused(
-        &db,
-        &["delete", &format!("{hid},nosuchid"), "--all-or-nothing"],
-    );
+    refused(&db, &["delete", &format!("{hid},nosuchid")]);
     assert_eq!(logged_entries(&db, "tea").len(), 1);
 }
 

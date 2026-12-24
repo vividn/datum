@@ -399,17 +399,19 @@ describe('a command with no echo', () => {
 		}, screen);
 	});
 
-	test('a run that wrote and then failed shows its documents AND its error, and drops the pill of the hid it deleted (da-rrttb)', async () => {
+	test('a run that wrote and then failed shows its documents AND its error, and drops the pill of the hid it took back (da-rrttb)', async () => {
 		await desktop(async (app) => {
 			const { page } = app;
 			await app.declare('tea');
+			// A first entry, so that reverting the second leaves tea's spec standing.
+			await cliDoc(app, ['occur', 'tea']);
 			const { hid } = await cliDoc(app, ['occur', 'tea']);
 			const height = await barHeight(page);
-			// The hid pill holding a good hid and a bad one: `del <good>,<bad>`
-			// deletes the good one, echoes its DELETE and exits 1 (da-0uvyr).
+			// The hid pill holding a good hid and a bad one: `revert <good>,<bad>`
+			// takes the good one back, echoes it and exits 1 (da-0uvyr).
 			await page.evaluate((text) => window.datum.bar.setPills([{ id: 'hid', kind: 'hid', text }]), `${hid},nope9`);
 			await page.locator(`${BAR} .pill.hid`).waitFor();
-			await app.submit('del');
+			await app.submit('revert');
 			await page.locator(`${OUT} .raw.error`).waitFor();
 
 			// What the run itself said: exit 1, and the error's last line.
@@ -418,7 +420,7 @@ describe('a command with no echo', () => {
 			const said = result.stderr.replace(ESC, '').trim().split('\n').at(-1);
 			assert.match(said, /nope9/, 'the error names the hid it did not find');
 			// What the command did is the label's title, and its word (da-nafql).
-			assert.deepEqual(await page.locator(`${DOC} .action`).evaluateAll((els) => els.map((el) => el.title)), ['DELETE']);
+			assert.deepEqual(await page.locator(`${DOC} .action`).evaluateAll((els) => els.map((el) => el.title)), ['UNDONE']);
 			assert.equal((await section(page)).hid, hid);
 			assert.deepEqual(await page.locator(`${OUT} .raw.error p`).allInnerTexts(), [said]);
 			// Inside the output section, and the bar did not grow to hold it:
@@ -432,7 +434,7 @@ describe('a command with no echo', () => {
 			assert.ok(fit.head >= 0 && fit.line >= -0.5, `the entry is cut out of the output section: ${JSON.stringify(fit)}`);
 			assert.equal(await barHeight(page), height);
 
-			// The deleted hid left the pill; the one that was never there stays.
+			// The hid taken back left the pill; the one that was never there stays.
 			await page.waitForFunction(() => window.datum.bar.pills().find((p) => p.kind === 'hid')?.text === 'nope9');
 			assert.deepEqual(app.errors, []);
 		});

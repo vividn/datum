@@ -145,7 +145,7 @@
 		{#if docs}
 			<Docs {docs} {all} />
 			<!-- A run that wrote and then failed echoes its writes AND exits
-			     non-zero (da-0uvyr): `del <good>,<bad>` deleted one entry. The
+			     non-zero (da-0uvyr): `revert <good>,<bad>` took one entry back. The
 			     documents alone would read as a success, so the error's last
 			     line goes under them. -->
 			{#if failed}

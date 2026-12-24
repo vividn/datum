@@ -740,7 +740,7 @@ export const pressWithPills = async (argv: string[], line?: string, inline: Pill
 		clearUnlockedPills([...inline, ...kept.filter((p) => !eaten.includes(p))], line === undefined ? pressed : Date.now());
 	}
 	// Whatever the exit: a run that wrote and then failed still echoes its
-	// writes (da-0uvyr), and `del <good>,<bad>` has deleted the good one.
+	// writes (da-0uvyr), and `revert <good>,<bad>` has taken the good one back.
 	// An undone create is gone as a delete is (da-3mryj).
 	const gone = (d: EchoDoc) => d.action === 'DELETE' || d.undid?.action === 'CREATE';
 	dropHids((parseEcho(result.stdout) ?? []).filter(gone).map((d) => d.hid));

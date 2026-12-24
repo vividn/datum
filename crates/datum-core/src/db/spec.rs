@@ -842,6 +842,15 @@ impl Db {
         field: &str,
         kind: crate::history::ChangeKind,
     ) -> Result<Option<Entry>> {
+        let Some(row) = self.orphaned_bare_spec(field)? else {
+            return Ok(None);
+        };
+        self.soft_delete_entry_as(&row.hid, kind)?;
+        Ok(Some(self.get_entry_including_deleted(&row.hid)?))
+    }
+
+    /// The spec [`Db::delete_spec_if_orphaned_bare`] would drop.
+    pub(super) fn orphaned_bare_spec(&self, field: &str) -> Result<Option<Entry>> {
         let live: bool = self.conn.query_row(
             &format!("SELECT EXISTS(SELECT 1 FROM entries WHERE field = ?1 AND {LIVE_SQL})"),
             params![field],
@@ -856,11 +865,8 @@ impl Db {
         let Some(data) = row.data.as_ref().filter(|d| d.get(SPEC_KIT_KEY).is_none()) else {
             return Ok(None);
         };
-        if !self.parse_spec(&data.to_string())?.is_minted() {
-            return Ok(None);
-        }
-        self.soft_delete_entry_as(&row.hid, kind)?;
-        Ok(Some(self.get_entry_including_deleted(&row.hid)?))
+        let minted = self.parse_spec(&data.to_string())?.is_minted();
+        Ok(minted.then_some(row))
     }
 
     /// Return field specs whose `tags` array contains `tag`, by field.
