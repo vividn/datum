@@ -333,11 +333,11 @@ const RULE = ['gridline', 'tick', 'tick-label'].map((c) => `.plot > .${c}`).join
  */
 export function graftAxis(into: SVGSVGElement, overlay: string | null, by = 0): void {
 	into.querySelector('.live-axis')?.remove();
-	into.classList.remove('axis-live');
 	const doc = overlay ? parse(overlay) : null;
 	const [from, to] = [doc?.documentElement, into].map((root) => [...(root?.querySelectorAll('[data-lo]') ?? [])].map(axisOf));
 	const plot = into.querySelector('.plot');
-	if (!doc || !from.length || !to.length || !plot) return;
+	// Off only where none is laid: off and on again restyled the picture's own rule at each answer.
+	if (!doc || !from.length || !to.length || !plot) return into.classList.remove('axis-live');
 	const y = into.querySelector('[data-lo]')!.getAttribute('data-axis') === 'y';
 	const [m1, m0] = [doc.querySelector('.plot'), plot].map((p) => shift(p)[y ? 1 : 0]);
 	// A place before, after or on a strip is read off the stretch it is nearest.
@@ -350,7 +350,12 @@ export function graftAxis(into: SVGSVGElement, overlay: string | null, by = 0): 
 	};
 	const g = into.ownerDocument.createElementNS(NS, 'g');
 	g.setAttribute('class', 'live-axis');
+	// Two windows either side of its own: what a zoom may bring in before its next answer, not all the picture draws (da_hxrff953).
+	const { x: vx, y: vy, width, height } = (doc.documentElement as unknown as SVGSVGElement).viewBox.baseVal;
+	const [start, long] = y ? [vy, height] : [vx, width];
 	for (const el of doc.querySelectorAll(RULE)) {
+		const u = num(el, el.hasAttribute(y ? 'y1' : 'x1') ? (y ? 'y1' : 'x1') : y ? 'y' : 'x') + m1;
+		if (u < start - 2 * long || u > start + 3 * long) continue;
 		const copy = into.ownerDocument.importNode(el, true);
 		for (const name of y ? ['y', 'y1', 'y2'] : ['x', 'x1', 'x2'])
 			if (copy.hasAttribute(name)) copy.setAttribute(name, String(move(num(copy, name) + m1) - m0));

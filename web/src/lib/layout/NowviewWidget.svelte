@@ -757,6 +757,15 @@
 	/** Bumped to ask datum for the picture again: what it drew ahead is half spent. */
 	let refills = $state(0);
 	let wait: ReturnType<typeof setTimeout> | undefined;
+	let flowing = 0;
+	/**
+	 * Slide again in `ms`: steps near a frame apart each on a frame, as a timer
+	 * alone drew two in one and none in the next (da_hxrff953); slower ones on
+	 * the timer, a frame more at each being a beat that falls behind the clock.
+	 */
+	function flowIn(ms: number): void {
+		wait = setTimeout(ms < 250 ? () => (flowing = requestAnimationFrame(flow)) : flow, ms);
+	}
 
 	function readDrawn(svg: SVGSVGElement | null): typeof drawn {
 		const day = svg?.querySelector('.flow') && svg.querySelector('[data-lo]');
@@ -786,6 +795,7 @@
 	 */
 	function flow(): void {
 		clearTimeout(wait);
+		cancelAnimationFrame(flowing);
 		// A gesture let go of holds its picture as it was slid: a pinch that
 		// took the window off now must not slide the data back under it. So
 		// nothing here runs, the reset off now included, until `place` lets
@@ -797,7 +807,7 @@
 			for (const g of groups) g.style.removeProperty('transform');
 			const next = drift();
 			clearFar();
-			if (next !== undefined) wait = setTimeout(flow, next);
+			if (next !== undefined) flowIn(next);
 			return;
 		}
 		slid = Math.max(0, Date.now() - drawn.now);
@@ -810,7 +820,7 @@
 			refills += 1;
 		}
 		const pixel = drawn.msPerUnit / (drawn.pxPerUnit * devicePixelRatio);
-		wait = setTimeout(flow, drawn.msPerUnit < 1000 ? Math.max(pixel, 1000 / 60) : Math.min(drawn.msPerUnit / 4, 1000));
+		flowIn(drawn.msPerUnit < 1000 ? pixel : Math.min(drawn.msPerUnit / 4, 1000));
 	}
 
 	/**
@@ -842,7 +852,7 @@
 		}
 		const ctm = svg.getScreenCTM();
 		const pixel = ms / ((Math.abs((vertical ? ctm?.d : ctm?.a) ?? 0) || 1) * devicePixelRatio);
-		return ms < 1000 ? Math.max(pixel, 1000 / 60) : Math.min(ms / 4, 1000);
+		return ms < 1000 ? pixel : Math.min(ms / 4, 1000);
 	}
 
 	// Leaving now stops the slide, and the window is placed on the picture
@@ -1536,16 +1546,77 @@
 			);
 		}
 		if (stretch !== 1) anchorTexts(el?.querySelector('.nowview-band'));
+		scaleBack();
 		// And the strip at now, with its line and its word, about now (`compose`).
 		for (const g of el?.querySelectorAll<SVGGElement>('.nowview-band svg.svg .at-now') ?? []) {
 			const at = Number(g.getAttribute('data-anchor'));
 			g.setAttribute('transform', vertical ? `translate(0 ${at}) scale(1 ${back}) translate(0 ${-at})` : `translate(${at} 0) scale(${back} 1) translate(${-at} 0)`);
 		}
 	}
+
+	/**
+	 * How far the window a follow past now moved the band still has to go,
+	 * in ms of its time (da-8d5rq, vividn, 2026-12-03: «can we make the
+	 * animation smoother in the nowview, when you pan into a future time …
+	 * Right now it's quite jumpy»): a step of collect's slider moves the
+	 * window whole minutes at once, its first past now half a window, and
+	 * the band glides after it a frame at a time. In time, so a picture
+	 * landing meanwhile takes it where the one before it was.
+	 */
+	let lag = $state(0);
+	const lagPx = $derived(lag && axis ? -lag / msPerPx(axis) : 0);
+
+	/**
+	 * The band's slide, in px along time: the pan at rest, the finger's, a
+	 * pinch's shift. Written straight on the box the picture is held in
+	 * (`.slide`, #lib/hover.ts), and never as a custom property on the band,
+	 * which every mark under it inherits: each step of a pan restyled the
+	 * whole picture (da-uovtn). Nor on the svg, whose texts a move of its
+	 * own lays out again.
+	 */
+	const slideBy = $derived(rest + panned + (zoom ? shiftOf(zoom) : 0) + lagPx);
+
+	/** The picture whose marks are scaled back, and where each stood along it, unstretched. */
+	let scaled: SVGSVGElement | null = null;
+	const places = new WeakMap<SVGElement, number>();
 	$effect.pre(() => {
-		void [stretch, vertical];
+		void [stretch, vertical, zoom];
 		untrack(unstretch);
 	});
+
+	/**
+	 * Each mark scaled back about its own anchor, so only its place moves
+	 * (da-6fdaf): only those in the window or one either side of it, by where
+	 * they stood as the gesture began. The picture is drawn many windows past
+	 * its box, and a scale every mark inherits restyled all of it at each step,
+	 * four fifths of the step's work (da_hxrff953).
+	 */
+	function scaleBack(): void {
+		const svg = svgEl();
+		if (stretch === 1 && !scaled) return;
+		const marks = svg?.querySelectorAll<SVGElement>(':is(circle, text, use, polygon, rect.point-bg, line):not(defs *, .at-now *)') ?? [];
+		if (!svg || stretch === 1) {
+			for (const m of marks) m.style.removeProperty('scale');
+			scaled = null;
+			return;
+		}
+		const long = Number(svg.getAttribute(vertical ? 'height' : 'width'));
+		const centreOf = (e: Element): [number, number] => {
+			const r = e.getBoundingClientRect();
+			return vertical ? [r.top + r.height / 2, r.height] : [r.left + r.width / 2, r.width];
+		};
+		if (scaled !== svg) {
+			const [at, drawn] = centreOf(svg);
+			for (const m of marks) places.set(m, long / 2 + ((centreOf(m)[0] - at) * long) / drawn);
+			scaled = svg;
+		}
+		const origin = zoom?.origin ?? 0;
+		for (const m of marks) {
+			// One a gesture's rule laid in since has no place read, and is near. One gone out keeps its last scale, unseen: the step that brings it back writes it.
+			const at = slideBy + origin + ((places.get(m) ?? origin) - origin) * stretch;
+			if (!places.has(m) || (at > -long && at < 2 * long)) m.style.scale = vertical ? `1 ${1 / stretch}` : `${1 / stretch} 1`;
+		}
+	}
 
 	/**
 	 * Where the anchor is drawn, in px across the picture's own box.
@@ -1601,6 +1672,9 @@
 	function start(pos?: number, by = 0): boolean {
 		const svg = svgEl();
 		if (!svg || zoom?.held) return false;
+		// As the release measures: a pane maximized or resized since the last ask holds a band of another
+		// length, and `landingArgv` would ask for another `--surround`, so other labels, than it lands on.
+		measure();
 		const box = svg.getBoundingClientRect();
 		zoom =
 			pos === undefined || !axis
@@ -1709,7 +1783,30 @@
 		}
 	}
 
+	/**
+	 * The frame the fingers' moves wait on (da_hxrff953): each finger's is an
+	 * event of its own, and scaling at each set the band twice a frame, the
+	 * first time with one finger moved and the other not. Whatever counts the
+	 * fingers anew takes what waits first (`pinched`).
+	 */
+	let pinching = 0;
+	function pinch(): void {
+		pinching = 0;
+		if (zoom?.held && waited) return waitedMove(zoom, waited);
+		if (!zoom || zoom.held || fingers.size !== 2) return;
+		const { spread, mid } = pair();
+		const raw = spread / apart;
+		zoom = { ...zoom, raw, scale: shows(raw), shift: (zoom.shift ?? 0) + mid - middleFrom };
+		middleFrom = mid;
+	}
+	function pinched(): void {
+		if (!pinching) return;
+		cancelAnimationFrame(pinching);
+		pinch();
+	}
+
 	function onPointerDown(event: PointerEvent): void {
+		pinched();
 		// A press lands a follow's fly, and stops a coast, where it is.
 		arriving?.();
 		if (coasting) {
@@ -1780,13 +1877,9 @@
 	}
 
 	function onPointerMove(event: PointerEvent): void {
-		if (fingers.has(event.pointerId)) fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-		if (zoom?.held && waited && fingers.has(event.pointerId)) waitedMove(zoom, waited);
-		if (zoom && !zoom.held && fingers.size === 2) {
-			const { spread, mid } = pair();
-			const raw = spread / apart;
-			zoom = { ...zoom, raw, scale: shows(raw), shift: (zoom.shift ?? 0) + mid - middleFrom };
-			middleFrom = mid;
+		if (fingers.has(event.pointerId)) {
+			fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+			if (zoom) pinching ||= requestAnimationFrame(pinch);
 		}
 		if (!press) return;
 		last = { x: event.clientX, y: event.clientY };
@@ -1808,6 +1901,7 @@
 	}
 
 	function onPointerUp(event: PointerEvent): void {
+		pinched();
 		fingers.delete(event.pointerId);
 		if (zoom?.held && waited && fingers.size) waitOn(zoom);
 		if (zoom && fingers.size < 2) commit();
@@ -1816,6 +1910,7 @@
 	}
 
 	function onPointerCancel(event: PointerEvent): void {
+		pinched();
 		fingers.delete(event.pointerId);
 		if (zoom?.held && waited && fingers.size) waitOn(zoom);
 		if (zoom && fingers.size < 2) commit();
@@ -1934,15 +2029,24 @@
 		// The section's clock hangs over the history where it is the longer (da_cnywesj8).
 		const clock = drawn && el?.querySelector('svg.svg .now-clock')?.getBoundingClientRect();
 		const line = Math.min(Number.isFinite(now) ? posOf(now) : Infinity, clock ? (axis?.y ? clock.top : clock.left) - 4 : Infinity);
-		for (const l of el?.querySelectorAll<SVGElement>('svg.svg .clock-label') ?? []) {
+		const [lo] = ends();
+		hideEach('svg.svg .clock-label', (from, to, l) => {
 			// Its mark, which datum draws just before it, holds the instant; a
 			// millisecond spares `drawn.now`'s rounding.
 			const ahead = Date.parse(l.previousElementSibling?.getAttribute('data-at') ?? '') - now > 1;
-			const r = l.getBoundingClientRect();
-			const cut = (axis?.y ? r.top : r.left) < ends()[0] && (axis?.y ? r.bottom : r.right) > ends()[0];
-			l.style.visibility = ahead || cut || (axis?.y ? r.bottom : r.right) > line + 0.5 ? 'hidden' : '';
-		}
+			return ahead || (from < lo && to > lo) || to > line + 0.5;
+		});
 		readHandle();
+	}
+
+	/** Hide each label of `of` that `gone` says, by where it stands along time: all read, then written, or each write lays the picture out for the next read. */
+	function hideEach(of: string, gone: (from: number, to: number, l: Element) => boolean): void {
+		const labels = [...(el?.querySelectorAll<SVGElement>(of) ?? [])];
+		const hidden = labels.map((l) => {
+			const r = l.getBoundingClientRect();
+			return (axis?.y ? gone(r.top, r.bottom, l) : gone(r.left, r.right, l)) ? 'hidden' : '';
+		});
+		labels.forEach((l, i) => l.style.visibility !== hidden[i] && (l.style.visibility = hidden[i]));
 	}
 
 	/** A time's distance from its anchor as a handle says it: to the second only under ten minutes. */
@@ -2042,16 +2146,12 @@
 	/**
 	 * The picture's axis as it is drawn before any slide or gesture moves it:
 	 * the stretch holding the window's middle, where its now strip cuts it in
-	 * two (da-6csum) — all of a window the strip is pinned left of.
+	 * two (da-6csum) — all of a window the strip is pinned left of — and every
+	 * stretch of it. Read together, each taking of the slide off being a layout.
 	 */
-	function unmovedAxis(svg: SVGSVGElement): typeof axis {
-		return unmoved(svg, () => timeAxis(svg, Date.parse(askedFor ?? '')));
-	}
-
-	/** Every stretch of the picture's axis as it is drawn before any slide or gesture moves it. */
-	function unmovedStretches(svg: SVGSVGElement): NonNullable<ReturnType<typeof timeAxis>>[] {
-		const starts = [...svg.querySelectorAll('[data-lo]')].map((g) => Date.parse(g.getAttribute('data-from') ?? ''));
-		return unmoved(svg, () => [...new Set(starts)].flatMap((at) => timeAxis(svg, at) ?? []));
+	function unmovedAxis(svg: SVGSVGElement): [typeof axis, typeof stretches] {
+		const starts = new Set([...svg.querySelectorAll('[data-lo]')].map((g) => Date.parse(g.getAttribute('data-from') ?? '')));
+		return unmoved(svg, () => [timeAxis(svg, Date.parse(askedFor ?? '')), [...starts].flatMap((at) => timeAxis(svg, at) ?? [])]);
 	}
 
 	/** `read` with the picture's own slide taken off it. */
@@ -2068,21 +2168,10 @@
 		}
 	}
 
-	/**
-	 * How far the window a follow past now moved the band still has to go,
-	 * in ms of its time (da-8d5rq, vividn, 2026-12-03: «can we make the
-	 * animation smoother in the nowview, when you pan into a future time …
-	 * Right now it's quite jumpy»): a step of collect's slider moves the
-	 * window whole minutes at once, its first past now half a window, and
-	 * the band glides after it a frame at a time. In time, so a picture
-	 * landing meanwhile takes it where the one before it was.
-	 */
-	let lag = $state(0);
 	let lagFrame = 0;
 	let lagAt = 0;
 	/** How fast the band closes on the window: what is left goes by e each LAG_MS, and a slow frame as two of 16 ms, so it leaps no further. */
 	const LAG_MS = 60;
-	const lagPx = $derived(lag && axis ? -lag / msPerPx(axis) : 0);
 	/** The band's slide when the pills were placed, which their drawn marks were slid by: they go the rest of it with the band, a pan's too (da_gemjjxwg). */
 	let pillsSlid = $state(0);
 	/** Where each pill's own line stood along time when the pills were placed, unclamped: the picture is drawn past the window, and a pill held onto the band for a line beyond it would name a time not shown. */
@@ -2112,15 +2201,6 @@
 		lag = 0;
 	}
 
-	/**
-	 * The band's slide, in px along time: the pan at rest, the finger's, a
-	 * pinch's shift. Written straight on the box the picture is held in
-	 * (`.slide`, #lib/hover.ts), and never as a custom property on the band,
-	 * which every mark under it inherits: each step of a pan restyled the
-	 * whole picture (da-uovtn). Nor on the svg, whose texts a move of its
-	 * own lays out again.
-	 */
-	const slideBy = $derived(rest + panned + (zoom ? shiftOf(zoom) : 0) + lagPx);
 	function slideTo(): void {
 		const by = vertical ? `0 ${slideBy}px` : `${slideBy}px 0`;
 		for (const box of el?.querySelectorAll<HTMLElement>('.nowview-band .slide') ?? []) box.style.translate = by;
@@ -2169,7 +2249,8 @@
 		untrack(() => {
 			const word = svgEl()?.querySelector<SVGElement>('.now-label');
 			if (word) word.style.visibility = hide ? 'hidden' : '';
-			const [r, home] = [z && word?.getBoundingClientRect(), el?.getBoundingClientRect()];
+			// Only for the button over it: read at every step, it laid the whole picture out (da_hxrff953).
+			const [r, home] = z && hide ? [word?.getBoundingClientRect(), el?.getBoundingClientRect()] : [];
 			scaledAt = r?.width && home ? (vertical ? r.top + r.height / 2 - home.y : r.left + r.width / 2 - home.x) : null;
 		});
 	});
@@ -2216,6 +2297,7 @@
 		// no longer the one asked for — a reset, or the session forgotten,
 		// while it waited — rather than wait for a picture that never comes.
 		if (zoom?.held && (!svg || history !== zoom.held || current())) {
+			pinched();
 			zoom = null;
 			return void tick().then(() => {
 				place();
@@ -2229,11 +2311,11 @@
 		}
 		// Read unmoved, then slid by `rest` alone: a redraw mid-gesture must
 		// not cache the gesture's own offset, which `commitPan` adds again.
-		const unmoved = svg && unmovedAxis(svg);
+		const [unmoved, starts] = svg ? unmovedAxis(svg) : [null, []];
 		// One that is the window's after all — «now» back onto the picture on now it was slid off — is not.
 		const moved = unmoved && (svg !== stale || current()) ? restFor(unmoved) : rest;
 		axis = unmoved && { ...unmoved, lo: unmoved.lo + moved, hi: unmoved.hi + moved };
-		stretches = svg ? unmovedStretches(svg).map((a) => ({ ...a, lo: a.lo + moved, hi: a.hi + moved })) : [];
+		stretches = starts.map((a) => ({ ...a, lo: a.lo + moved, hi: a.hi + moved }));
 		const groups = svg?.querySelectorAll('[data-lo]') ?? [];
 		const edge = (el: Element | undefined, name: string) => Date.parse(el?.getAttribute(name) ?? '');
 		spanned = [edge(groups[0], 'data-from'), edge(groups[groups.length - 1], 'data-to')];
@@ -2327,12 +2409,8 @@
 	 * (`graftAxis`) where it has one: as the picture of its window will be.
 	 */
 	function clearCut(): void {
-		const svg = svgEl();
 		const [lo] = ends();
-		for (const l of svg?.querySelectorAll<SVGElement>(svg.classList.contains('axis-live') ? '.live-axis .tick-label' : '.tick-label') ?? []) {
-			const r = l.getBoundingClientRect();
-			l.style.visibility = (axis?.y ? r.top : r.left) < lo && (axis?.y ? r.bottom : r.right) > lo ? 'hidden' : '';
-		}
+		hideEach(`svg.svg ${svgEl()?.classList.contains('axis-live') ? '.live-axis ' : ''}.tick-label`, (from, to) => from < lo && to > lo);
 	}
 
 	// ── the rule under a gesture (da-gy4xz) ────────────────────────────
@@ -2357,9 +2435,6 @@
 
 	/** The sized argv the window a gesture would land on is asked with: as `spec`, once it has. */
 	function landingArgv(z: NonNullable<typeof zoom>): string[] | null {
-		// Measured now, as the release measures: a pane maximized or resized since the last ask holds a band
-		// of another length, and the drag would ask for another `--surround`, so other labels, than it lands on.
-		measure();
 		const { next, centre: to } = landing(z);
 		// The size `paneArgv` put on the picture on screen: its last words, from `--width` on.
 		const size = drewFor.lastIndexOf('--width');
@@ -2393,7 +2468,7 @@
 			const had = svg.classList.contains('axis-live');
 			// Where the picture draws an instant's data: slid with the clock, on now.
 			graftAxis(svg, show?.svg ?? null, -slid);
-			anchorTexts(el?.querySelector('.nowview-band'));
+			unstretch();
 			laid = { svg, show };
 			if (had && !zoom) place();
 		}
@@ -3125,6 +3200,8 @@
 		if (strip) void unmount(strip.app);
 		clearTimeout(unhide);
 		clearTimeout(wait);
+		cancelAnimationFrame(flowing);
+		cancelAnimationFrame(pinching);
 		clearTimeout(settle);
 		clearTimeout(held);
 		cancelAnimationFrame(coasting);
@@ -3404,7 +3481,8 @@
 	   gesture stretches the band: at rest the crop lays each mark out at
 	   its size (#lib/nowcrop.ts), and a mark with a transform of its own
 	   costs Chrome's compositing update every frame anything on the page
-	   changes (da-syaz8). What stands at now is scaled back as one, about
+	   changes (da-syaz8). The scale is `scaleBack`'s to write, and `--zoom`
+	   ends at the svg, or each step restyles the whole picture. What stands at now is scaled back as one, about
 	   now (`unstretch`): the strip, the dash under it, the line and the
 	   word keep their size and their place beside now. A text's anchor is
 	   its own x and y (`anchorTexts`). */
@@ -3412,8 +3490,8 @@
 		transform-box: fill-box;
 		transform-origin: center;
 	}
-	.nowview-band.stretched :global(svg.svg :is(circle, text, use, polygon, rect.point-bg, line):not(defs *, .at-now *)) {
-		scale: calc(1 / var(--zoom)) 1;
+	.nowview-band :global(svg.svg > *) {
+		--zoom: 1;
 	}
 	/* The CLI's own line at the pill: the page draws the selection's (#lib/hover.ts), and a relative pill's stands
 	   on its gridline, up to a minute from the CLI's, which showed as a second one (da_hf4buxul). Hidden, not taken
@@ -3421,13 +3499,10 @@
 	.nowview-band :global(svg.svg .instant-line) {
 		visibility: hidden;
 	}
-	.vertical .nowview-band.stretched :global(svg.svg :is(circle, text, use, polygon, rect.point-bg, line):not(defs *, .at-now *)) {
-		scale: 1 calc(1 / var(--zoom));
-	}
 	/* Under a gesture, the rule of the window it is at stands in for the
 	   picture's own (`graftAxis`, da-gy4xz). */
 	.nowview-band :global(svg.svg.axis-live .plot > :is(.gridline, .tick, .tick-label)) {
-		visibility: hidden;
+		display: none;
 	}
 
 	.vertical .hold-mark.held .stem {

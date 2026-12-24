@@ -129,6 +129,8 @@ async function pinch(page, from, to, midway) {
 	await fire('pointerdown', from, [1]);
 	await fire('pointerdown', from, [2]);
 	for (let i = 1; i <= 6; i++) await fire('pointermove', from + ((to - from) * i) / 6, [1, 2]);
+	// The band is scaled on the frame after the moves (da_hxrff953).
+	await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 	await midway();
 	await fire('pointerup', to, [1, 2]);
 }

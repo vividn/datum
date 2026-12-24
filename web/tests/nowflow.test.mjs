@@ -194,6 +194,8 @@ describe('the nowview flows', () => {
 				// Its half-width on, and a second, it is wholly behind it, and drawn.
 				const { pxPerSecond } = await reading(page);
 				await app.clock.forward(Math.ceil(((await next(page)).width / 2 / pxPerSecond + 1) * 1000));
+				// The slide is a frame's, which a clock moved forward has yet to draw (da_hxrff953).
+				await page.clock.runFor(20);
 				assert.deepEqual(await next(page), { ...(await next(page)), behind: true, drawn: true });
 				assert.deepEqual(app.errors, []);
 			},

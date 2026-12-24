@@ -114,6 +114,47 @@ describe('the nowview widget zooms', () => {
 		);
 	});
 
+	// da_hxrff953: each finger's move is an event of its own, and scaling at each set the band twice a frame.
+	test('a pinch scales the band once a frame, and only marks near the window', async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				for (let i = 0; i < 12; i++) await app.runLine(`occur coffee -t -${1 + 15 * i}`);
+				await app.redraw();
+				await page.locator(`${PANE} svg.svg [data-field="coffee"][data-at]`).first().waitFor({ state: 'attached' });
+				await app.idle();
+				const band = await page.locator(`${PANE} .nowview-band`).boundingBox();
+				await page.evaluate((sel) => {
+					const el = document.querySelector(sel);
+					const zoom = () => el.style.getPropertyValue('--zoom');
+					const seen = (window.__sets = [0]);
+					let was = zoom();
+					new MutationObserver(() => {
+						if (zoom() !== was) seen[seen.length - 1]++;
+						was = zoom();
+					}).observe(el, { attributes: true, attributeFilter: ['style'] });
+					const frame = () => (seen.push(0), requestAnimationFrame(frame));
+					requestAnimationFrame(frame);
+				}, `${PANE} .nowview-band`);
+				let during;
+				await pinch(page, band, 100, 200, async () => {
+					during = await page.locator(`${PANE} svg.svg`).evaluate((svg) => {
+						const w = svg.closest('.picture').getBoundingClientRect();
+						const marks = [...svg.querySelectorAll('circle.point-bg')].map((m) => ({ x: m.getBoundingClientRect().left - w.left, scale: m.style.scale }));
+						return { inside: marks.filter((m) => m.x > 0 && m.x < w.width), far: marks.filter((m) => m.x < -3 * w.width) };
+					});
+				});
+				const sets = await page.evaluate(() => window.__sets);
+				assert.ok(sets.some((n) => n > 0), 'the control: the pinch scaled the band');
+				assert.ok(Math.max(...sets) === 1, `the band was scaled ${Math.max(...sets)} times in a frame`);
+				assert.ok(during.inside.length && during.inside.every((m) => m.scale), JSON.stringify(during.inside));
+				assert.ok(during.far.length && during.far.every((m) => !m.scale), JSON.stringify(during.far));
+				assert.deepEqual(app.errors, []);
+			},
+			{ ...TOUCH, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
+		);
+	});
+
 	// vividn, on #1445: «when you click on the handle, have the new times
 	// scrollable by mouse wheel», and 2026-11-07 (da-n22c5): «after opening
 	// the white diamond scale picker by clicking on the white diamond, you
