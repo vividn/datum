@@ -191,9 +191,11 @@ describe('the sync widget', () => {
 					// What the leader of `datum` would say: an error an hour old, a session refusing and holding ops a minute ago, one well since.
 					const at = app.clock.at();
 					const log = [
-						{ at: at - 60 * 60_000, text: 'last sync failed: an hour ago', error: true, trouble: 'session' },
-						{ at: at - 60_000, text: 'laptop: sent 1, got 2, conflicts 0, refused 1 (first: not a member), 1 waiting (first: its spec), verified', error: true, trouble: 'session' },
-						{ at: at - 30_000, text: 'phone: sent 3, got 0, conflicts 0, verified' }
+						{ at: at - 60 * 60_000, text: 'laptop: sync failed\nretrying within 30 s\nan hour ago', level: 'ERROR', error: true, trouble: 'session' },
+						{ at: at - 60_000, text: 'laptop: synced\n↓2 ↑1\nrefused 1, first: not a member\nwaiting 1, first: its spec', level: 'WARN', error: true, trouble: 'session' },
+						{ at: at - 30_000, text: 'phone: caught up\n↑3', level: 'INFO' },
+						{ at: at - 29_000, text: '#4 ↓1,024 (1.42 MB) 49.6 s 21/s\nnet 30.7 · queue 4.3 · apply 3.3\nOPFS r 2.4 w 2.8 sync 0.2', level: 'INFO' },
+						{ at: at - 28_000, text: 'run vector 0.1 s', level: 'DEBUG' }
 					];
 					await until(
 						async () => {
@@ -209,21 +211,36 @@ describe('the sync widget', () => {
 						[
 							['session', true, true],
 							['session', true, true],
+							[null, false, true],
 							[null, false, true]
-						]
+						],
+						'INFO, as it opens: no DEBUG'
 					);
 					// Oldest first, the newest at the bottom (da_bsmmmbz9).
 					assert.match(await lines.nth(0).innerText(), /an hour ago/);
-					assert.match(await lines.nth(1).innerText(), /refused 1 .*1 waiting/);
-					assert.match(await lines.nth(2).innerText(), /phone: sent 3/);
+					assert.match(await lines.nth(1).innerText(), /refused 1,[\s\S]*waiting 1,/);
+					assert.match(await lines.nth(2).innerText(), /phone: caught up\s+↑3/);
 					// Two log lines select as one, a drag from the first's time to the second's text, and Back's label not at all (da_m8g7devf).
-					const two = await dragged(page, lines.nth(1).locator('time'), lines.nth(2).locator('span'));
-					assert.match(two, /refused 1[\s\S]*phone: sent 3/);
+					const two = await dragged(page, lines.nth(1).locator('time'), lines.nth(2).locator('> span'));
+					assert.match(two, /refused 1[\s\S]*phone: caught up/);
 					// Copied whole, the build and the browser first (da_1s22oxyu).
 					await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => void (window.copiedText = t) }, configurable: true }));
 					await page.locator(`${WIDGET} .logs`).getByRole('button', { name: 'Copy' }).click();
 					await page.locator(`${WIDGET} .logs [role="status"]`, { hasText: 'Copied the logs.' }).waitFor();
-					assert.match(await page.evaluate(() => window.copiedText), /^datum \S+ · .*Mozilla[^\n]*\n[^\n]*an hour ago\n[^\n]*refused 1[^\n]*\n[^\n]*phone: sent 3[^\n]*$/);
+					assert.match(await page.evaluate(() => window.copiedText), /^sync log, INFO · datum \S+ · \d{4}-\d\d-\d\d \d\d:\d\d:\d\d · .*Mozilla[^\n]*\n[^\n]*an hour ago\n[^\n]*refused 1[^\n]*\n[^\n]*phone: caught up[^\n]*\n[^\n]*#4[^\n]*$/);
+					// The level filters, Copy copies what it shows and says which, and the device remembers it (da_g51rw4qh).
+					const level = (name) => page.locator(`${WIDGET} .logs`).getByRole('radio', { name });
+					await level('DEBUG').click();
+					await lines.filter({ hasText: 'run vector' }).waitFor();
+					assert.equal(await lines.count(), 5);
+					await level('WARN').click();
+					await lines.filter({ hasText: '#4' }).waitFor({ state: 'detached' });
+					assert.equal(await lines.count(), 2);
+					assert.equal(await level('WARN').getAttribute('aria-checked'), 'true');
+					await page.locator(`${WIDGET} .logs`).getByRole('button', { name: 'Copy' }).click();
+					await page.waitForFunction(() => window.copiedText.startsWith('sync log, WARN · '));
+					assert.equal((await page.evaluate(() => window.copiedText)).split('\n').length, 3);
+					assert.equal(await page.evaluate(() => localStorage.getItem('datum.syncLogLevel')), 'WARN');
 					const backButton = page.locator(`${WIDGET} .logs`).getByRole('button', { name: 'Back' });
 					assert.equal(await taken(backButton), '', 'a button selects nothing');
 					assert.equal(await page.locator(`${WIDGET} .grid`).count(), 0, 'the logs are the whole widget');
@@ -253,7 +270,7 @@ describe('the sync widget', () => {
 				await rowsDrawn(page, 1);
 				const at = app.clock.at();
 				// The last line an error a minute old, so its «!» says the widget has them before the logs open.
-				const log = Array.from({ length: 80 }, (_, i) => ({ at: at - (80 - i) * 60_000, text: `line ${i}`, error: i === 79 }));
+				const log = Array.from({ length: 80 }, (_, i) => ({ at: at - (80 - i) * 60_000, text: `line ${i}`, level: 'INFO', error: i === 79 }));
 				const say = (log) => page.evaluate((state) => new BroadcastChannel('datum-sync').postMessage({ state }), { db: 'datum', log, peers: {} });
 				const body = page.locator(`${WIDGET} .body:has(> .sync)`);
 				const gap = () => body.evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight);
@@ -262,18 +279,18 @@ describe('the sync widget', () => {
 					(n) => n === 1
 				);
 				await page.locator(WIDGET).getByRole('button', { name: /^sync logs/ }).click();
-				const texts = await page.locator(`${WIDGET} .logs li span`).allInnerTexts();
+				const texts = await page.locator(`${WIDGET} .logs li > span`).allInnerTexts();
 				assert.deepEqual(texts, log.map((l) => l.text), 'ascending in time');
 				assert.ok(await body.evaluate((b) => b.scrollHeight > b.clientHeight), 'the logs overflow the pane');
 				await until(gap, (g) => g < 4);
 
-				log.push({ at: at - 1000, text: 'line 80' });
+				log.push({ at: at - 1000, text: 'line 80', level: 'INFO' });
 				await say(log);
 				await page.locator(`${WIDGET} .logs li`, { hasText: 'line 80' }).waitFor();
 				await until(gap, (g) => g < 4);
 
 				await body.evaluate((b) => (b.scrollTop = 0));
-				log.push({ at: at - 500, text: 'line 81' });
+				log.push({ at: at - 500, text: 'line 81', level: 'INFO' });
 				await say(log);
 				await page.locator(`${WIDGET} .logs li`, { hasText: 'line 81' }).waitFor();
 				assert.equal(await body.evaluate((b) => b.scrollTop), 0, 'a reader scrolled up stays');

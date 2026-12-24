@@ -59,7 +59,7 @@ async function answer(request: Exclude<SyncRequest, { ran: number }>): Promise<u
 		const db = request.db;
 		const progress = (done: number, of: number) => ctx.postMessage({ progress: db, done, of });
 		const serving = (peer: string, on: boolean, dialed?: boolean) => ctx.postMessage({ serving: db, peer, on, dialed });
-		const tried = (addr: string, label: string | undefined, error: string) => ctx.postMessage({ tried: db, addr, label, error });
+		const tried = (addr: string, label: string | undefined, error: string, busy: boolean) => ctx.postMessage({ tried: db, addr, label, error, busy });
 		const { key, relay, idle, label, datum, schema, floor } = request;
 		const binding = Node.bind(key, relay, idle, label, datum, schema, floor, runner(db), progress, serving, tried);
 		nodes.set(request.db, binding);
@@ -83,7 +83,7 @@ async function answer(request: Exclude<SyncRequest, { ran: number }>): Promise<u
 		case 'ticket':
 			return node.ticket(request.secret, request.also, request.about);
 		case 'relayed':
-			return node.unrelayed() ?? null;
+			return { why: node.unrelayed() ?? null, url: node.relay() };
 	}
 }
 
@@ -95,6 +95,6 @@ ctx.addEventListener('message', ({ data }) => {
 	}
 	answer(data).then(
 		(value) => ctx.postMessage({ id: data.id, ok: true, value }),
-		(e) => ctx.postMessage({ id: data.id, ok: false, error: said(e) })
+		(e) => ctx.postMessage({ id: data.id, ok: false, error: said(e), busy: (e as { busy?: boolean })?.busy === true })
 	);
 });

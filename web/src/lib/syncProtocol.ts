@@ -22,6 +22,8 @@ export interface SyncReport {
 	verified: boolean | null;
 	/** The verify in words. */
 	verify: string;
+	/** The round trip to the peer, ms, as its connection measured it. */
+	rtt_ms?: number | null;
 	/** It was no sync: this copy answered the peer's `sync diff` (da-n0ruf). */
 	diffed: boolean;
 	vector: Record<string, number>;
@@ -72,7 +74,7 @@ export type SyncRequest =
 			/** Redeem the database's pending join, if a member answers: its report, or null with none (da-4qpwf). */
 			| { op: 'redeem' }
 			| { op: 'ticket'; secret: string; also?: string; about?: string }
-			/** Why its endpoint holds no relay connection now, or null while it holds one (da-aw109, da_r50fo0he). */
+			/** Why its endpoint holds no relay connection now (`why`), or null and the `url` of the one it holds (da-aw109, da_r50fo0he). */
 			| { op: 'relayed' }
 			/** What a ticket or join link says of itself (`TicketAbout`); needs no endpoint. */
 			| { op: 'about'; ticket: string }
@@ -85,7 +87,8 @@ export type SyncRequest =
 export type SyncEvent =
 	/** The answer to request `id`. */
 	| { id: number; ok: true; value: unknown }
-	| { id: number; ok: false; error: string }
+	/** `busy`: a copy was in another session, no failure. */
+	| { id: number; ok: false; error: string; busy?: boolean }
 	/** Run `datum <argv>` for a session's store, and answer `{ ran }`. */
 	| { run: number; argv: string[]; stdin?: string }
 	/** A session a peer dialed, which this endpoint served. */
@@ -99,4 +102,4 @@ export type SyncEvent =
 	 */
 	| { serving: string; peer: string; on: boolean; dialed?: boolean }
 	/** A redeem of `tried`'s pending join dialed `addr` and failed; `label` is the inviter's, where it is the one dialed (da_darmwrph). */
-	| { tried: string; addr: string; label?: string; error: string };
+	| { tried: string; addr: string; label?: string; error: string; busy: boolean };

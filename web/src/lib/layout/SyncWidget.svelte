@@ -64,8 +64,9 @@
 	Under the lines, over the grid, the passkey account (da-nf1p4, da_k4l1qvkr, da_xjct6cm1): its head, [Sign in
 	with a passkey] and [Create an account], or «Signed in» and [Sign out], which opens SignOut.svelte in a modal.
 	The device line's «sync logs» turns the widget into what the sync said, oldest first and the newest at the bottom, kept in view as a
-	terminal keeps it while the reader is there (da_bsmmmbz9): each session's report,
-	each failure, the relay's changes and why, the endpoint's start failing (`SyncState.log`), a red «!» on the
+	terminal keeps it while the reader is there (da_bsmmmbz9): each session's end,
+	each failure, the relay's changes and why, the endpoint's start failing (`SyncState.log`), as much as the level
+	chosen beside Copy shows (`LEVELS`, #lib/syncLog.ts), a red «!» on the
 	button while an error is under 15 minutes old. vividn, 2026-12-14: «remove showing logs about relay etc, in
 	the relay connectivity section». Bottom, for a database in a chain,
 	«✓ sync chain protected with your passkey», or «⚠ not protected: any
@@ -177,7 +178,8 @@
 	} from '#lib/calls.ts';
 	import { browserDeviceName, deviceName, setDeviceName, setUsername, username } from '#lib/clientId.ts';
 	import { act } from '#lib/act.ts';
-	import { clockSecondsLabel, now } from '#lib/clock.ts';
+	import { clockSecondsLabel, dateLabel, localTime, now } from '#lib/clock.ts';
+	import { LEVELS, logText, shown, type SyncLevel } from '#lib/syncLog.ts';
 
 	let {
 		epoch = 0,
@@ -339,13 +341,27 @@
 	/** The sync logs open in place of the widget, and an error in them under 15 minutes old (da_xjct6cm1). */
 	let logsOpen = $state(false);
 	const alarm = $derived(!!ours?.log?.some((l) => l.error && +$now - l.at < 15 * 60_000));
-	const logText = () =>
-		[`datum ${__DATUM_VERSION__} · ${__DATUM_COMMIT__} · ${navigator.userAgent}`, ...(ours?.log ?? []).map((l) => `${clockSecondsLabel(new Date(l.at))} ${l.text}`)].join('\n');
+	/** How much the logs say (da_g51rw4qh): a screen's, never synced. */
+	const LOG_LEVEL = 'datum.syncLogLevel';
+	let level = $state<SyncLevel>(browser ? (() => { try { return LEVELS.find((l) => l === localStorage.getItem(LOG_LEVEL)); } catch { return undefined; } })() ?? 'INFO' : 'INFO');
+	const lines = $derived(shown(ours?.log ?? [], level));
+	function setLevel(to: SyncLevel): void {
+		level = to;
+		try {
+			localStorage.setItem(LOG_LEVEL, to);
+		} catch {
+			// INFO again at the next load.
+		}
+	}
+	const logHead = () => {
+		const at = new Date();
+		return `sync log, ${level} · datum ${__DATUM_VERSION__} · ${dateLabel(localTime(at))} ${clockSecondsLabel(at)} · ${__DATUM_COMMIT__} · ${navigator.userAgent}`;
+	};
 	/** The pane's scroller: the logs open at their newest, and a line arriving follows only a reader at the bottom (da_bsmmmbz9). */
 	let body = $state<HTMLDivElement>();
 	let logsShown = false;
 	$effect.pre(() => {
-		void ours?.log;
+		void lines;
 		const b = body;
 		if (!logsOpen || !b) return void (logsShown = false);
 		const stick = !logsShown || b.scrollHeight - b.scrollTop - b.clientHeight < 4;
@@ -1227,12 +1243,16 @@
 				<div class="actions">
 					<button type="button" class="command" use:act={'show'} onclick={() => ((logsOpen = false), (copied = ''))}>Back</button>
 					<!-- To paste from a phone (da_1s22oxyu): the build and the browser first, as they are half the answer. -->
-					<button type="button" class="command" use:act={'copy'} onclick={() => copy('logs', logText())}>Copy</button>
+					<button type="button" class="command" use:act={'copy'} onclick={() => copy('logs', logText(logHead(), lines, clockSecondsLabel))}>Copy</button>
+					<!-- vividn: «different standard levels. DEBUG, INFO, WARN, ERROR […] a radio style set of buttons». -->
+					<div class="levels" role="radiogroup" aria-label="how much the logs say">
+						{#each LEVELS as l (l)}<button type="button" role="radio" aria-checked={level === l} onclick={() => setLevel(l)}>{l}</button>{/each}
+					</div>
 					<span role="status">{copied}</span>
 				</div>
 				<ul class="selectable">
-					{#each ours?.log ?? [] as l (l.at + l.text)}
-						<li class:failure-text={l.error}><time>{clockSecondsLabel(new Date(l.at))}</time> <span data-sync-trouble={l.trouble}>{l.text}</span></li>
+					{#each lines as l (l.at + l.level + l.text)}
+						<li class:failure-text={l.error}><time>{clockSecondsLabel(new Date(l.at))}</time> <span data-sync-trouble={l.trouble}>{#each l.text.split('\n') as part}<span>{part}</span>{/each}</span></li>
 					{:else}
 						<li class="quiet">Nothing said yet.</li>
 					{/each}
@@ -1778,8 +1798,50 @@
 		stroke: currentColor;
 		stroke-width: 1.8;
 	}
+	/* The chosen one solid and bold, the others a tint (web-conventions §29). */
+	.levels {
+		display: flex;
+	}
+	.levels button {
+		min-block-size: 24px;
+		margin-inline-start: -1px;
+		padding: 0.35rem 0.5rem;
+		background: var(--tint);
+		border: 1px solid var(--rule);
+		color: var(--ink);
+		font: inherit;
+		font-size: 0.85rem;
+		cursor: pointer;
+	}
+	.levels button:first-child {
+		border-radius: 3px 0 0 3px;
+	}
+	.levels button:last-child {
+		border-radius: 0 3px 3px 0;
+	}
+	.levels button[aria-checked='true'] {
+		background: var(--accent);
+		border-color: var(--accent);
+		color: var(--page);
+		font-weight: bold;
+	}
+	/* Small enough that a phone holds a part on one line. */
+	.logs li {
+		font-size: 0.85em;
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0 0.6em;
+		font-variant-numeric: tabular-nums;
+	}
 	.logs time {
 		color: var(--muted);
+	}
+	/* A line breaks between its parts, and inside one only where it is wider than the pane. */
+	.logs li > span {
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: 1.2em;
+		overflow-wrap: anywhere;
 	}
 	form.settings .name {
 		display: flex;

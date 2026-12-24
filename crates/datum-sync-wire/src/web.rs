@@ -30,7 +30,7 @@ fn text(v: &JsValue, key: &str) -> String {
 /// process's `{code, stdout, stderr}`; `progress(done, of)` hears an
 /// apply's, and `serving(peer, on, dialed)` a served session begin and end,
 /// or with `dialed` one it dialed past its handshake (da-6boja);
-/// `tried(addr, label, error)` a redeem's dial fail (da_darmwrph).
+/// `tried(addr, label, error, busy)` a redeem's dial fail (da_darmwrph).
 struct Cli {
     run: Function,
     progress: Function,
@@ -331,11 +331,12 @@ impl Store for Cli {
 
     fn tried(&self, addr: &EndpointAddr, label: Option<&str>, e: &anyhow::Error) {
         let addr = serde_json::to_string(addr).unwrap_or_default();
-        let _ = self.tried.call3(
+        let _ = self.tried.call4(
             &JsValue::NULL,
             &addr.into(),
             &label.into(),
             &format!("{e:#}").into(),
+            &is_busy(e).into(),
         );
     }
 
@@ -517,6 +518,21 @@ fn report(rep: Result<Report>) -> Result<String, JsError> {
     serde_json::to_string(&rep.map_err(|e| js(format!("{e:#}")))?).map_err(js)
 }
 
+/// Whether a session failed only as a copy was busy.
+fn is_busy(e: &anyhow::Error) -> bool {
+    failure(e) == Some(Failure::Refused(Why::Busy))
+}
+
+/// [`report`], its error with `busy` set where a copy was only busy.
+fn report_busy(rep: Result<Report>) -> Result<String, JsValue> {
+    let busy = rep.as_ref().err().is_some_and(is_busy);
+    report(rep).map_err(|e| {
+        let e = JsValue::from(e);
+        let _ = Reflect::set(&e, &"busy".into(), &busy.into());
+        e
+    })
+}
+
 /// What a ticket or join link says of itself ([`About`], as JSON): what a
 /// page asks before it redeems one (da-l9kdr). Never the secret. `relay`
 /// says whether the inviter's address names its relay: one that does not,
@@ -631,6 +647,14 @@ impl Node {
         }))
     }
 
+    /// The relay it holds a connection to, if it holds one.
+    pub fn relay(&self) -> Option<String> {
+        let all = self.ep.home_relay_status().get();
+        all.iter()
+            .find(|s| s.is_connected())
+            .map(|s| s.url().to_string())
+    }
+
     /// Where a peer reaches this endpoint, as the JSON `sync_peers` keeps.
     pub fn addr(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.ep.addr()).map_err(js)
@@ -645,13 +669,7 @@ impl Node {
     /// Serve `pending`; its report, as JSON. A session refused as busy
     /// fails with `busy` set on its error: no failure (da_immyclv1).
     pub async fn serve(&self, pending: Pending) -> Result<String, JsValue> {
-        let rep = serve(&self.cli, &self.ep, pending.0).await;
-        let busy = rep.as_ref().err().and_then(failure) == Some(Failure::Refused(Why::Busy));
-        report(rep).map_err(|e| {
-            let e = JsValue::from(e);
-            let _ = Reflect::set(&e, &"busy".into(), &busy.into());
-            e
-        })
+        report_busy(serve(&self.cli, &self.ep, pending.0).await)
     }
 
     /// Sync with the peer at `addr` (the JSON `sync_peers` keeps); the
@@ -659,8 +677,9 @@ impl Node {
     /// handshake takes its turn ([`Dialing`]), and it fails as busy.
     /// `asked`, a person waiting (the first sync after a load, one asked
     /// for): the member is reached in [`Asked`]'s few seconds from its turn,
-    /// as `datum sync`'s, not in the idle limit (da-612uv).
-    pub async fn dial(&self, addr: String, asked: bool) -> Result<String, JsError> {
+    /// as `datum sync`'s, not in the idle limit (da-612uv). One refused as
+    /// busy, or given way, fails with `busy` set, as [`Node::serve`]'s.
+    pub async fn dial(&self, addr: String, asked: bool) -> Result<String, JsValue> {
         let addr: EndpointAddr = serde_json::from_str(&addr).map_err(js)?;
         let peer = addr.id.to_string();
         let turn = self.turn().await;
@@ -679,7 +698,7 @@ impl Node {
         let dialed = dial(&self.cli, &self.ep, addr, None, asked.as_ref());
         let Ok(rep) = Abortable::new(dialed, registration).await else {
             let by = by.take().unwrap_or_default();
-            return report(Err(match by == peer {
+            return report_busy(Err(match by == peer {
                 true => closed_carried(short(&peer)),
                 false => Failed(
                     Failure::Refused(Why::Busy),
@@ -689,7 +708,7 @@ impl Node {
             }));
         };
         self.cli.dialing.take();
-        report(rep)
+        report_busy(rep)
     }
 
     /// `datum sync chain join [--label]`: keep `ticket` as this database's
@@ -805,7 +824,7 @@ impl Node {
                 }
                 redeem(&self.cli, &self.ep, t, asked).await
             };
-            let busy = rep.as_ref().err().and_then(failure) == Some(Failure::Refused(Why::Busy));
+            let busy = rep.as_ref().err().is_some_and(is_busy);
             if !busy || !asked || began.elapsed() > JOIN_WAITS {
                 return rep;
             }

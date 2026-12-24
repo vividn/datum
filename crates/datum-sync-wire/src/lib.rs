@@ -985,6 +985,9 @@ pub struct Report {
     /// How the session reached the peer, as `datum sync -v` says it.
     #[serde(skip)]
     pub route: Option<String>,
+    /// The round trip to the peer over that path, as the connection measured
+    /// it: a page's sync log says it.
+    pub rtt_ms: Option<u64>,
     /// It ran on a connection kept from an earlier session (da-3jcth).
     pub kept: bool,
     /// The two copies are on either side of a sync floor: the session moved
@@ -1018,6 +1021,7 @@ impl Report {
             left: None,
             round: 0,
             route: None,
+            rtt_ms: None,
             kept: false,
             waits: false,
             ends: false,
@@ -2211,7 +2215,7 @@ async fn session(
         if let (Some(old), Ok(Some((new, _)))) = (left, store.chain().await) {
             rep.left = Some((old, new));
         }
-        rep.route = route(&conn);
+        (rep.route, rep.rtt_ms) = route(&conn).unzip();
         rep.kept = kept;
         rep.floor = Some(crossed(&why));
         return Ok(rep);
@@ -2233,7 +2237,7 @@ async fn session(
     if let (Some(old), Ok(Some((new, _)))) = (left, store.chain().await) {
         rep.left = Some((old, new));
     }
-    rep.route = route(&conn);
+    (rep.route, rep.rtt_ms) = route(&conn).unzip();
     rep.kept = using.is_some();
     // The acceptor keeps the connection once this stream ends (`serve`).
     // A SendStream finishes as it drops, too; said here so nothing relies on it.
@@ -2437,15 +2441,17 @@ pub async fn accept(ep: &Endpoint) -> Option<Arriving> {
     }
 }
 
-/// The path a connection sends on: direct to an address, or relayed.
-fn route(conn: &Connection) -> Option<String> {
+/// The path a connection sends on, direct to an address or relayed, and its
+/// round trip in ms.
+fn route(conn: &Connection) -> Option<(String, u64)> {
     let paths = conn.paths();
     let path = paths.iter().find(|p| p.is_selected())?;
-    Some(match path.remote_addr() {
+    let to = match path.remote_addr() {
         TransportAddr::Ip(a) => format!("direct {a}"),
         TransportAddr::Relay(url) => format!("relayed via {url}"),
         other => other.to_string(),
-    })
+    };
+    Some((to, path.rtt().as_millis() as u64))
 }
 
 /// What a `sync diff` with one peer found.
@@ -2808,6 +2814,7 @@ async fn answer(
     rep.asks = hello.asks && asks();
     rep.sizes = hello.sizes && rep.asks;
     rep.kept = using.is_some();
+    rep.rtt_ms = route(conn).map(|(_, ms)| ms);
     if diff {
         let theirs: String = get_json(&mut r, MAX_HELLO).await?;
         let (hash, digest) = store.digest(&id).await?;

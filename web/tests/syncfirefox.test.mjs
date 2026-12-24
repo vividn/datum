@@ -74,16 +74,28 @@ for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
 					await native.run(['occur', 'tea', '-y', '-t', '0800']);
 					await app.page.locator(`${PANE} header .alarm`).waitFor({ timeout: 60_000 });
 					const failed = await trouble(app, 'session');
-					assert.match(await failed.innerText(), /^last sync (with \S+ )?failed: .*failed by datum\.syncFailApply/);
+					assert.match(await failed.innerText(), /: sync failed\s+retrying within 30 s\s[\s\S]*failed by datum\.syncFailApply/);
 					assert.equal(await countOf(app, 'tea'), 0);
 
 					// A session that ends well is the newest line then: the page's write pushes.
 					await app.page.evaluate(() => (localStorage.setItem('datum.syncRunMs', '1200'), localStorage.removeItem('datum.syncFailApply')));
 					await app.run(['occur', 'coffee', '-y', '-t', '0900']);
-					await until(() => app.page.locator(`${PANE} .logs li`).last().innerText(), (t) => / sent \d+.*, got \d+/.test(t), 60_000);
+					await until(() => app.page.locator(`${PANE} .logs li`).last().innerText(), (t) => /: (caught up|synced)\s+[↓↑]\d/.test(t), 60_000);
 					await until(() => countOf(app, 'tea'), (n) => n === 1);
 					// A round that took a second says where its time went (da_1s22oxyu).
-					assert.match((await app.page.locator(`${PANE} .logs li`).allInnerTexts()).join('\n'), /round 1: got \d+ \([\d.]+ MB\), sent \d+ in [\d.]+ s, \d+ ops\/s, \d+ runs: .*queue 1\.\d s/);
+					assert.match((await app.page.locator(`${PANE} .logs li`).allInnerTexts()).join('\n'), /#1 [↓↑]\d.* [\d.]+ s \d+\/s\s[\s\S]*queue\s1\.\d/);
+					// At DEBUG, a session's runs; at INFO whom it connected to, its rounds and how it ended; at ERROR only the failure (da_g51rw4qh).
+					const at = async (level) => {
+						await app.page.locator(`${PANE} .logs`).getByRole('radio', { name: level }).click();
+						return app.page.locator(`${PANE} .logs li > span`).allInnerTexts();
+					};
+					const runs = await at('DEBUG');
+					for (const step of ['handshake', 'ops', 'verify', 'record-session']) assert.ok(runs.some((t) => t.startsWith(`run ${step} `)), `${step}: ${runs.join('\n')}`);
+					const failures = await at('ERROR');
+					assert.ok(failures.length && failures.every((t) => t.includes('sync failed')), failures.join('\n'));
+					const info = await at('INFO');
+					assert.deepEqual(info.filter((t) => t.startsWith('run ')), []);
+					assert.ok(info.some((t) => t.endsWith(': connected')) && /: (caught up|synced)/.test(info.at(-1)), info.join('\n'));
 					await app.page.evaluate(() => localStorage.removeItem('datum.syncRunMs'));
 					await back(app);
 
@@ -93,7 +105,7 @@ for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
 					await relayLine.waitFor({ timeout: 60_000 });
 					const said = await relayLine.innerText();
 					console.log(`# ${name}: ${said}`);
-					assert.match(said, /^relay: \S/);
+					assert.match(said, /^relay not connected\s+still trying\s+\S/);
 				},
 				{ prepare: relayed(own), ...engine }
 			);
