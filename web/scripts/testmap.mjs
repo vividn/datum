@@ -23,7 +23,7 @@
 // why everything runs. A `web/src/` or `web/tests/support/` file selects the
 // tests whose set has it, and a test file added or edited selects itself;
 // any test or support file changed selects READS_TESTS too, the rules over
-// every test file;
+// every test file, and a source file those of READS_SRC that read it;
 // every test the map does not know runs. A crate's file selects nothing:
 // staging's full run tests what it does to the web. A migration selects
 // UPGRADE_TESTS, a change to datum.day's sync store SYNC_TESTS and CHAIN_TESTS (da-33tn8), a
@@ -206,6 +206,26 @@ export const READS_TREE = /\bread(?:File|dir)(?:Sync)?\([^\n]*\b(?:src|build|bui
  * this list.
  */
 export const READS_TESTS = ['tests/testmap-pure.test.mjs', 'tests/wait-caps.test.mjs'];
+/**
+ * The tests that read every source file under `web/src/`, and which they read: no browser, no build, seconds
+ * (da_r2vvn0r1: mq-check passed a `.svelte` that only CI's initorder caught). calls-pure reads them all too, but runs
+ * the CLI's wasm, so it is left to the selection. `testmap-pure.test.mjs` holds any test listing `src/` to this.
+ */
+export const READS_SRC = {
+	'tests/act-guard.test.mjs': /^web\/src\/(?!.*wasm).*\.(svelte|ts|css)$/,
+	'tests/initorder.test.mjs': /^web\/src\/.*\.svelte$/,
+	'tests/pointer-lift.test.mjs': /^web\/src\/.*\.(svelte|ts)$/,
+	'tests/testmap-pure.test.mjs': /^web\/src\/.*\.(svelte|ts|js|mjs)$/
+};
+/** The rules of READS_TESTS and READS_SRC that read one of `changed`, repo-relative; mq-check.sh runs them first. */
+export const rulesOver = (changed) => [
+	...new Set(
+		changed.flatMap((p) => [
+			...(/^web\/tests\/.+\.mjs$/.test(p) ? READS_TESTS : []),
+			...Object.keys(READS_SRC).filter((t) => READS_SRC[t].test(p))
+		])
+	)
+].sort();
 
 /**
  * Which test files a change runs: `{full: [reason, …]}`, or `{picked: Map(test
@@ -243,7 +263,7 @@ export function choose({ map, behind, changed, tests, narrow, readers, importers
 	for (const path of changed) {
 		const p = path.slice('web/'.length);
 		for (const [re, these, what] of REACHES) if (re.test(path)) for (const t of these) pick(t, `${path}: ${what}`);
-		if (/^web\/tests\/.+\.mjs$/.test(path)) for (const t of READS_TESTS) pick(t, `${path}: a rule over every test file reads it`);
+		for (const t of rulesOver([path])) pick(t, `${path}: a rule over every ${path.startsWith('web/src/') ? 'source' : 'test'} file reads it`);
 		if (/^web\/tests\/.+\.test\.mjs$/.test(path)) {
 			if (tests.includes(p)) pick(p, `${path}: added or edited`, 0);
 			else notes.push(`${path}: deleted`);

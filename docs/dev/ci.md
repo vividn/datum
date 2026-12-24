@@ -37,9 +37,10 @@ Where the selection says the whole suite (a stale map, a shared file, CI itself)
 or picks more web files than `MAX_LOCAL_WEB_FILES` in the script, a can runs the
 PR's own new and edited tests, prints the reason, and passes: CI runs the rest
 and is the verdict, and the box is shared. Whatever the selection, a change under
-`web/tests/` runs the rules over every test file's source first (`READS_TESTS` in
-`web/scripts/testmap.mjs`: `wait-caps`, `testmap-pure`), with plain `node --test`, no
-build, about 2 s (da-riuti). `--full` (or `MQ_FULL=1`) runs the
+`web/tests/` or `web/src/` first runs the rules over every test or source file that
+read it (`READS_TESTS` and `READS_SRC` in `web/scripts/testmap.mjs`: `wait-caps`,
+`initorder` and their kind), with plain `node --test`, no build, in seconds (da-riuti,
+da_r2vvn0r1). `--full` (or `MQ_FULL=1`) runs the
 closure's whole crates and the whole web suite, as the refinery's verdict always
 does (`*/alchemiter`); `--dry-run` prints what would run and runs no check. Do not
 run `cargo test --workspace` or `scripts/check.sh` for a localized change. CI on a PR runs the Rust tests

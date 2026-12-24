@@ -469,7 +469,7 @@ fn gate_with(repo: &Repo, then: &str, flags: &[&str]) -> (std::process::Child, P
     gate_on(repo, then, flags, None)
 }
 
-/// The gate, its `node` the one at `node` where given, a stub failing otherwise.
+/// The gate, its `node` the one at `node` where given, a stub printing nothing otherwise.
 fn gate_on(
     repo: &Repo,
     then: &str,
@@ -489,13 +489,13 @@ fn gate_on(
         repo.cmd("chmod").arg("+x").arg(&to).status().unwrap();
     }
     // Seen on PATH, or the gate's fallback puts the real pnpm ahead of these. The
-    // selection it fails is the dry runs' to test: the gate reads none and goes on.
+    // selection it leaves empty is the dry runs' to test: the gate reads none and goes on.
     let stub = stubs.join("node");
     let _ = std::fs::remove_file(&stub);
     match node {
         Some(real) => std::os::unix::fs::symlink(real, &stub).unwrap(),
         None => {
-            std::fs::write(&stub, "#!/bin/sh\nexit 1\n").unwrap();
+            std::fs::write(&stub, "#!/bin/sh\n").unwrap();
             repo.cmd("chmod").arg("+x").arg(&stub).status().unwrap();
         }
     }
@@ -691,13 +691,33 @@ fn a_test_file_changed_runs_the_rules_over_every_test_file_whatever_the_selectio
     repo.write("web/static/x.txt", "changed\n");
     repo.commit("a whole-suite change");
     let plan = repo.can_plan();
-    assert!(!plan.contains("rules over every test file"), "{plan}");
+    assert!(
+        !plan.contains("rules over every test or source file"),
+        "{plan}"
+    );
     repo.write("web/tests/support/x.mjs", "// a support module\n");
     repo.commit("and a support module");
     let plan = repo.can_plan();
     assert!(plan.contains("CI runs the rest"), "{plan}");
     assert!(
-        plan.contains("the rules over every test file run first, with no build: tests/testmap-pure.test.mjs tests/wait-caps.test.mjs"),
+        plan.contains(
+            "run first, with no build: tests/testmap-pure.test.mjs tests/wait-caps.test.mjs\n"
+        ),
+        "{plan}"
+    );
+}
+
+/// initorder reads every component, and was red in CI alone (da_r2vvn0r1).
+#[test]
+fn a_source_file_changed_runs_the_rules_that_read_it_whatever_the_selection() {
+    let repo = Repo::new("rules-src", 0);
+    repo.write("web/static/x.txt", "changed\n");
+    repo.write("web/src/a.svelte", "<p>changed</p>\n");
+    repo.commit("a whole-suite change and a component");
+    let plan = repo.can_plan();
+    assert!(plan.contains("CI runs the rest"), "{plan}");
+    assert!(
+        plan.contains("run first, with no build: tests/act-guard.test.mjs tests/initorder.test.mjs tests/pointer-lift.test.mjs tests/testmap-pure.test.mjs\n"),
         "{plan}"
     );
 }
@@ -736,7 +756,7 @@ fn a_bare_cap_fails_the_gate_on_the_whole_suite_answer_naming_its_line() {
         out()
     );
     assert!(
-        out().contains("the rules over every test file passed in "),
+        out().contains("the rules over every test or source file passed in "),
         "{}",
         out()
     );
@@ -750,7 +770,7 @@ fn a_bare_cap_fails_the_gate_on_the_whole_suite_answer_naming_its_line() {
     assert!(!child.wait().unwrap().success(), "{}", out());
     assert!(out().contains("capped.test.mjs:2: "), "{}", out());
     assert!(
-        !out().contains("rules over every test file passed"),
+        !out().contains("rules over every test or source file passed"),
         "{}",
         out()
     );

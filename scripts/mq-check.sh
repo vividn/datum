@@ -232,18 +232,20 @@ web_selection() {
     fi
   fi
   [ -e "$list" ] || : >"$list"
-  # The rules over every test file's source (READS_TESTS in web/scripts/testmap.mjs:
-  # wait-caps and its kind) are never the PR's own file, so the fallback above ran
-  # none of them, and #2236 and #2239 reached review with a cap only CI's wait-caps
-  # caught (da-riuti). So a test or support file changed runs them, whatever the
-  # selection, first: no browser and no build, about 2 s.
-  if [ -n "$(git diff --name-only --no-renames "$pr_base...HEAD" -- 'web/tests/*.mjs')" ]; then
-    # By env: in argv it would be testmap.mjs's own, which then runs as the CLI.
-    TESTMAP="$PWD/web/scripts/testmap.mjs" node --input-type=module \
-      -e 'const { READS_TESTS } = await import(process.env.TESTMAP); for (const t of READS_TESTS) console.log(t);' >"$sel/rules.tests" ||
-      { echo "mq-check: could not read READS_TESTS from web/scripts/testmap.mjs" >&2; return 1; }
-    echo "mq-check: web tests: a test file changed, so the rules over every test file run first, with no build: $(paste -sd' ' "$sel/rules.tests")"
-  fi
+  # The rules over every test or source file (READS_TESTS and READS_SRC in
+  # web/scripts/testmap.mjs: wait-caps, initorder and their kind) are never the PR's
+  # own file, so the fallback above ran none of them, and #2236 and #2239 reached
+  # review with a cap only CI's wait-caps caught (da-riuti). So a file they read
+  # changed runs them, whatever the selection, first: no browser and no build, seconds.
+  # By env: in argv it would be testmap.mjs's own, which then runs as the CLI.
+  git diff --name-only --no-renames "$pr_base...HEAD" -- web >"$sel/web.changed"
+  TESTMAP="$PWD/web/scripts/testmap.mjs" node --input-type=module -e '
+      import { readFileSync } from "node:fs";
+      const { rulesOver } = await import(process.env.TESTMAP);
+      for (const t of rulesOver(readFileSync(0, "utf8").split("\n"))) console.log(t);' <"$sel/web.changed" >"$sel/rules.tests" ||
+    { echo "mq-check: could not read the rules from web/scripts/testmap.mjs" >&2; return 1; }
+  [ ! -s "$sel/rules.tests" ] ||
+    echo "mq-check: web tests: the rules over every test or source file that read this change run first, with no build: $(paste -sd' ' "$sel/rules.tests")"
   # A use:act changed: the double-outline sweep's files, live (da-isvl4).
   [ -e "$sel/web/SWEEP" ] || : >"$sel/web/SWEEP"
   sort -u "$list" "$own" "$sel/web/SWEEP" >"$sel/web.tests"
@@ -368,7 +370,7 @@ if [ -n "$web" ] || { [ -n "$integration" ] && [ -n "$rust" ] && [ -z "$full" ];
         mapfile -t rules <"$sel/rules.tests"
         rules_start=$SECONDS
         (cd web && node --test "${rules[@]}")
-        echo "mq-check: the rules over every test file passed in $((SECONDS - rules_start))s"
+        echo "mq-check: the rules over every test or source file passed in $((SECONDS - rules_start))s"
       fi
       (cd web && pnpm run check)
       if [ -s "$sel/web.tests" ]; then

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import {
 	DOC_READERS,
 	MAX_BEHIND,
+	READS_SRC,
 	READS_TESTS,
 	READS_TREE,
 	SYNC_TESTS,
@@ -36,6 +37,7 @@ import {
 	narrowing,
 	ours,
 	readersOf,
+	rulesOver,
 	sourceAt,
 	toMapLines
 } from '../scripts/testmap.mjs';
@@ -247,7 +249,7 @@ test('a use:act line added or taken out runs the double-outline sweep, live; any
 	const sweep = ['tests/act-taps-desktop.test.mjs', 'tests/act-taps-dialogs-menu.test.mjs'];
 	const r = run(['web/src/lib/DayStrip.svelte'], { map, tests, acts: actLines(diff) });
 	assert.deepEqual(r.sweep, sweep);
-	assert.deepEqual(picked(r), [...sweep, 'tests/strip.test.mjs'].sort());
+	assert.deepEqual(picked(r), ['tests/act-guard.test.mjs', ...sweep, 'tests/strip.test.mjs'].sort());
 	assert.match(r.picked.get(sweep[0]), /use:act/);
 	// Beside the whole suite it is still named, so the run sets the sweep live.
 	assert.deepEqual(run(['web/src/lib/DayStrip.svelte'], { map, tests, behind: MAX_BEHIND + 1, acts: actLines(diff) }).sweep, sweep);
@@ -255,7 +257,7 @@ test('a use:act line added or taken out runs the double-outline sweep, live; any
 	// No use:act line changed: the sweep's files are not picked, and it stays skipped.
 	const none = run(['web/src/lib/DayStrip.svelte'], { map, tests });
 	assert.deepEqual(none.sweep, []);
-	assert.deepEqual(picked(none), ['tests/strip.test.mjs']);
+	assert.deepEqual(picked(none), ['tests/act-guard.test.mjs', 'tests/strip.test.mjs']);
 });
 
 test('the default layout or a sweep test changed runs the double-outline sweep too: #2707 and #2718 skipped it (da_enr04zvr)', () => {
@@ -281,10 +283,10 @@ test('a test or support file changed runs the rules over every test file too: #1
 	assert.deepEqual(picked(run(['web/tests/support/daystrip.mjs'], { map, tests })), ['tests/strip.test.mjs', ...READS_TESTS].sort());
 	// A deleted one too: a list the holders read may still name it.
 	assert.deepEqual(picked(run(['web/tests/gone.test.mjs'], { map, tests })), [...READS_TESTS].sort());
-	// A src file selects neither, unless the map links it.
-	assert.deepEqual(picked(run(['web/src/lib/DayStrip.svelte'], { map, tests })), ['tests/strip.test.mjs']);
+	// A src file selects no wait-caps, unless the map links it.
+	assert.deepEqual(picked(run(['web/src/lib/DayStrip.svelte'], { map, tests })), ['tests/strip.test.mjs', 'tests/testmap-pure.test.mjs']);
 	const linked = { ...map, files: { ...map.files, 'tests/wait-caps.test.mjs': ['src/lib/DayStrip.svelte'] } };
-	assert.deepEqual(picked(run(['web/src/lib/DayStrip.svelte'], { map: linked, tests })), ['tests/strip.test.mjs', 'tests/wait-caps.test.mjs']);
+	assert.deepEqual(picked(run(['web/src/lib/DayStrip.svelte'], { map: linked, tests })), ['tests/strip.test.mjs', 'tests/testmap-pure.test.mjs', 'tests/wait-caps.test.mjs']);
 });
 
 test('every test that lists its own directory is a rule over every test file, so a test changed runs it', () => {
@@ -293,6 +295,26 @@ test('every test that lists its own directory is a rule over every test file, so
 		.filter((f) => f.endsWith('.test.mjs') && /new URL\('\.\/?', import\.meta\.url\)/.test(readFileSync(new URL(f, dir), 'utf8')) && /\breaddir/.test(readFileSync(new URL(f, dir), 'utf8')))
 		.map((f) => `tests/${f}`);
 	assert.deepEqual(scanning.sort(), [...READS_TESTS].sort());
+});
+
+test('a source file changed runs the rules over every source file that read it (da_r2vvn0r1)', () => {
+	const [act, init, lift, self] = ['act-guard', 'initorder', 'pointer-lift', 'testmap-pure'].map((t) => `tests/${t}.test.mjs`);
+	assert.deepEqual(rulesOver(['web/src/lib/DayStrip.svelte']), [act, init, lift, self]);
+	assert.deepEqual(rulesOver(['web/src/lib/fields.ts']), [act, lift, self]);
+	assert.deepEqual(rulesOver(['web/src/app.css']), [act]);
+	assert.deepEqual(rulesOver(['web/src/app.html', 'web/static/x.txt', 'docs/a.md', '']), []);
+	const tests = [...TESTS, init];
+	const r = run(['web/src/lib/DayStrip.svelte'], { map: { ...MAP, files: { ...MAP.files, [init]: [] } }, tests });
+	assert.deepEqual(picked(r), [init, 'tests/strip.test.mjs']);
+	assert.equal(r.picked.get(init), 'web/src/lib/DayStrip.svelte: a rule over every source file reads it');
+});
+
+test('every test that lists src/ is a rule over every source file, calls-pure aside, which needs the wasm', () => {
+	const dir = new URL('.', import.meta.url);
+	const listing = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+		.filter((f) => f.endsWith('.test.mjs') && /\breaddir(Sync)?\(src, |\['src', 'tests\/support'\]\.flatMap/.test(readFileSync(new URL(f, dir), 'utf8')))
+		.map((f) => `tests/${f}`);
+	assert.deepEqual(listing.sort(), [...Object.keys(READS_SRC), 'tests/calls-pure.test.mjs'].sort());
 });
 
 test('a web/src file no test reached runs everything', () => {
@@ -573,23 +595,24 @@ test('a module imports what Vite resolves: .js to .ts, no extension, .svelte, an
 });
 
 test('the narrow rule runs a direct reader, one hop, and a reader of an importer, two hops, and not three (da-6akb0qt1)', () => {
+	const self = 'tests/testmap-pure.test.mjs'; // in READS_SRC, as every source file's reader
 	const r = near(['web/src/lib/a.ts']);
 	// far.test.mjs reaches a.ts through s.mjs and t.mjs, three hops: staging's.
-	assert.deepEqual(picked(r), ['tests/near.test.mjs', 'tests/tree.test.mjs']);
+	assert.deepEqual(picked(r), ['tests/near.test.mjs', self, 'tests/tree.test.mjs']);
 	const two = near(['web/src/lib/d.ts']);
-	assert.deepEqual(picked(two), ['tests/near.test.mjs', 'tests/tree.test.mjs']);
+	assert.deepEqual(picked(two), ['tests/near.test.mjs', self, 'tests/tree.test.mjs']);
 	assert.equal(two.picked.get('tests/near.test.mjs'), 'web/src/lib/d.ts: names src/lib/b.ts, which imports it (2 hops)');
-	assert.deepEqual(picked(near(['web/src/lib/e.svelte'])), ['tests/tree.test.mjs']);
+	assert.deepEqual(picked(near(['web/src/lib/e.svelte'])), [self, 'tests/tree.test.mjs']);
 	assert.equal(near(['web/tests/support/t.mjs']).picked.get('tests/far.test.mjs'), 'web/tests/support/t.mjs: names tests/support/s.mjs, which imports it (2 hops)');
 	// The nearest reason wins, and a hop beats a list's reason.
 	assert.equal(near(['web/src/lib/d.ts', 'web/src/lib/b.ts']).picked.get('tests/near.test.mjs'), 'web/src/lib/b.ts: names it (1 hop)');
 	assert.equal(r.picked.get('tests/near.test.mjs'), 'web/src/lib/a.ts: names it (1 hop)');
 	assert.equal(r.picked.get('tests/tree.test.mjs'), 'reads src/ or the build as data');
-	assert.deepEqual(picked(near(['web/src/lib/c.svelte'])), ['tests/reads.test.mjs', 'tests/tree.test.mjs']);
+	assert.deepEqual(picked(near(['web/src/lib/c.svelte'])), ['tests/reads.test.mjs', self, 'tests/tree.test.mjs']);
 	assert.deepEqual(picked(near(['web/tests/support/s.mjs'])), ['tests/far.test.mjs', ...READS_TESTS, 'tests/tree.test.mjs'].sort());
 	// One nothing names is a note, not the whole suite, and needs no map.
 	const none = near(['web/src/lib/layout/draft.ts']);
-	assert.deepEqual(picked(none), ['tests/tree.test.mjs']);
+	assert.deepEqual(picked(none), [self, 'tests/tree.test.mjs']);
 	assert.match(none.notes.join(), /draft\.ts: no test names it or a file importing it; there is no coverage map to ask; staging's full run tests it/);
 	// This file's fixtures make it no reader.
 	assert.equal(readersOf(['tests/testmap-pure.test.mjs'], () => "'src/lib/a.ts'").size, 0);
