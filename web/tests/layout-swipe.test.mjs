@@ -44,6 +44,7 @@ import {
 	titles,
 	widgetPane
 } from './support/layout.mjs';
+import { FRAME_MS, liftFinger, touchDrag } from './support/pans.mjs';
 import { until } from './support/until.mjs';
 import { unfold } from './support/bar.mjs';
 import { FIRST_TABS } from '../src/lib/layout/firstTabs.ts';
@@ -921,6 +922,124 @@ describe('a scroller keeps the gesture until its end', () => {
 				assert.deepEqual(app.errors, []);
 			},
 			JSON.stringify(threeTabs())
+		);
+	});
+});
+
+// vividn, 2026-12-24: «trying to select text or pan around in the cli often
+// switches tabs instead which is annoying» (da_7uxf3xht).
+describe('a sideways drag in the CLI widget is the CLI’s first', () => {
+	/** Run `act` on the wide CLI widget with `tail` the next root tab: one finger at mid-box, and where its body is. */
+	const onCli = (act) =>
+		withApp(
+			async (app) => {
+				const { page } = app;
+				const body = await wideRepl(app);
+				await body.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+				const box = await body.boundingBox();
+				const cdp = await page.context().newCDPSession(page);
+				const from = { x: box.x + box.width * 0.9, y: box.y + box.height / 2 };
+				const room = await body.evaluate((el) => el.scrollWidth - el.clientWidth);
+				const left = (at) => body.evaluate((el, at) => (el.scrollLeft = at), at);
+				await act({ page, body, cdp, from, room, left, at: () => body.evaluate((el) => el.scrollLeft) });
+				assert.deepEqual(app.errors, []);
+			},
+			{ ...PHONE, prepare: twoLayouts }
+		);
+	const root = (page) => page.locator('section.root > .content');
+
+	test('with room it pans the output and the tab stays; on past the edge it turns the tab', async () => {
+		await onCli(async ({ page, body, cdp, from, room, left, at }) => {
+			assert.ok(room > 150, `only ${room}px to scroll: this case needs a wider line`);
+			await scrollX(body, false);
+			await touchDrag(cdp, from, { x: -5, y: 0 }, 20);
+			await atRest(root(page));
+			assert.ok((await at()) > 40, 'the output did not pan');
+			assert.equal(await shown(page), 'main', 'a pan with room turned the tab');
+
+			await scrollX(body, true);
+			await left(room - 60);
+			await touchDrag(cdp, from, { x: -5, y: 0 }, 50);
+			await until(() => shown(page), (name) => name === 'tail');
+		});
+	});
+
+	test('past the edge and back again, the output has the drag again and the tab stays', async () => {
+		await onCli(async ({ page, body, cdp, from, room, left, at }) => {
+			await scrollX(body, true);
+			await left(room - 60);
+			await touchDrag(cdp, from, { x: -5, y: 0 }, 45, { lift: false });
+			await until(() => root(page).evaluate((el) => el.classList.contains('moving')), Boolean);
+			for (let x = from.x - 225; x <= from.x; x += 5) {
+				await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: from.y }] });
+				await page.waitForTimeout(FRAME_MS);
+			}
+			await liftFinger(cdp);
+			await atRest(root(page));
+			assert.equal(await shown(page), 'main');
+			assert.ok((await at()) < room - 1, 'the output did not pan back');
+		});
+	});
+
+	test('a drag from text a long press selected keeps the selection and the tab, at the edge too, and so does a later drag from it', async () => {
+		await onCli(async ({ page, body, cdp, room }) => {
+			await scrollX(body, true);
+			// The end of the longest line, in view with the body at its edge.
+			const word = await body.evaluate((el) => {
+				const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+				const box = el.getBoundingClientRect();
+				for (let n; (n = walk.nextNode()); ) {
+					const i = n.data.indexOf('xxxxxxxxxx');
+					if (i < 0) continue;
+					const range = document.createRange();
+					range.setStart(n, i);
+					range.setEnd(n, n.data.lastIndexOf('x') + 1);
+					const r = [...range.getClientRects()].at(-1);
+					const y = r.top + r.height / 2;
+					const x = Math.min(r.right, box.right) - 20;
+					if (el.contains(document.elementFromPoint(x, y))) return { x, y };
+				}
+			});
+			assert.ok(word && room > 0, 'no word of the output is in view');
+			const selected = () => page.evaluate(() => String(getSelection()));
+			const drag = async (hold) => {
+				await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [word] });
+				// The phone selects the word under a held finger; headless Chromium does not until the lift, so the test does.
+				if (hold)
+					await page.evaluate(({ x, y }) => {
+						const at = document.caretRangeFromPoint(x, y);
+						getSelection().setBaseAndExtent(at.startContainer, at.startOffset - 1, at.startContainer, at.startOffset + 1);
+					}, word);
+				for (let i = 1; i <= 24; i++) {
+					await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: word.x - 5 * i, y: word.y }] });
+					await page.waitForTimeout(FRAME_MS);
+				}
+				await liftFinger(cdp);
+				await atRest(root(page));
+				assert.equal(await shown(page), 'main', 'the drag turned the tab');
+				assert.match(await selected(), /x/, 'nothing is selected');
+			};
+			await drag(true);
+			await scrollX(body, true);
+			await drag(false);
+			// With nothing selected, the same drag is the tab's.
+			await page.evaluate(() => getSelection().removeAllRanges());
+			await scrollX(body, true);
+			await touchDrag(cdp, word, { x: -5, y: 0 }, 24);
+			await until(() => shown(page), (name) => name === 'tail');
+		});
+	});
+
+	test('with nothing to scroll, a sideways swipe turns the tab', async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				const body = pane(page, 'repl').locator('.body:not(.behind .body)');
+				assert.ok(await body.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the empty CLI widget scrolls');
+				await swipeOver(page, body, -120, 0, { x: 0.8, y: 0.5 });
+				await until(() => shown(page), (name) => name === 'tail');
+			},
+			{ ...PHONE, prepare: twoLayouts }
 		);
 	});
 });

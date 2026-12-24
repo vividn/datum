@@ -44,6 +44,26 @@ export function takes(el: HTMLElement, axis: 'x' | 'y', along: number): boolean 
 	return along > 0 ? at > 0 : at + box < whole - 1;
 }
 
+/** How far outside selected text a finger still has hold of it: iOS draws its handles there. */
+const HANDLE_PX = 24;
+
+/**
+ * Is there selected text under a finger at (x, y) on `target`? A long
+ * press's word is, by the time the finger drags (da_7uxf3xht). `target` is
+ * asked too, as a tab behind keeps its selection where the front one draws.
+ */
+export function selectedAt(target: EventTarget | null, x: number, y: number): boolean {
+	const selection = getSelection();
+	if (!selection || selection.isCollapsed) return false;
+	const range = selection.getRangeAt(0);
+	return (
+		range.intersectsNode(target as Node) &&
+		[...range.getClientRects()].some(
+			(r) => x >= r.left - HANDLE_PX && x <= r.right + HANDLE_PX && y >= r.top - HANDLE_PX && y <= r.bottom + HANDLE_PX
+		)
+	);
+}
+
 /**
  * A pull down begun in a pane never reaches the browser (da-q8n7f): iOS
  * Safari hands a drag nothing under the finger can scroll to the page,

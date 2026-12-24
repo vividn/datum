@@ -103,8 +103,12 @@
 	    band; a day strip's, but not at an end its `data-pan-stop` names) —
 	    keeps the gesture while it can still go that way. At its
 	    end it yields, which is vividn's rule: "when they reach the end then
-	    allow swiping". Read once, at the start: a scroll that runs out
-	    under the finger stays a scroll, and the NEXT swipe moves the tab.
+	    allow swiping". A sideways scroll that runs out under the finger
+	    yields there too, and the drag going on past the edge is the
+	    frame's (da_7uxf3xht). Up and down, or over a `data-pans`, it is
+	    read once, at the start, and the NEXT swipe moves the tab.
+	  - a drag from selected text, a long press's word included, extends the
+	    selection and never swipes, the window below included (da_7uxf3xht).
 	  - else the innermost frame with a tab in the finger's direction takes
 	    it and stops the event, so no frame above it moves too. A frame on
 	    its LAST tab lets it through — which is how a swipe over a tabbed
@@ -225,7 +229,7 @@
 	import { ask } from '#lib/confirm.ts';
 	import { swipeAxis } from '#lib/grip.ts';
 	import { holds } from '#lib/hold.ts';
-	import { pannersUnder, pinched, takes } from '#lib/pans.ts';
+	import { pannersUnder, pinched, selectedAt, takes } from '#lib/pans.ts';
 	import { syncNow, syncStates } from '#lib/sync.ts';
 	import { apply, editing, layout } from './current.js';
 	import { APPLY, RESET, accept, discard, enter } from './mode.js';
@@ -552,10 +556,10 @@
 	 * `panners` is the walk from the finger to this frame's content box,
 	 * done ONCE at the start — a computed style per ancestor is the cost,
 	 * and it does not change under the finger. `state` is decided at the
-	 * first move that commits an axis and never revisited: a scroll that
-	 * runs out mid-gesture stays the browser's, and the NEXT swipe moves
-	 * the tab. `fresh` is whether it started inside this frame's window
-	 * after a switch (`AGAIN_MS`), read at the start too.
+	 * first move that commits an axis, and revisited only while `held`: a
+	 * sideways scroller has it, until its edge (da_7uxf3xht). `fresh` is
+	 * whether it started inside this frame's window after a switch
+	 * (`AGAIN_MS`), read at the start too.
 	 */
 	type Swipe = {
 		x: number;
@@ -569,9 +573,14 @@
 		reach?: boolean;
 		/** No frame above takes along this axis what this one lets through. */
 		last: boolean;
-		state: 'pending' | 'ours' | 'theirs' | 'pull';
+		state: 'pending' | 'held' | 'ours' | 'theirs' | 'pull';
+		/** While `held`, how far the scrollers under the finger stood scrolled at the last move. */
+		scrolled: number;
+		/** The way the finger was going when a scroller's edge gave the gesture up. */
+		edge?: number;
 	};
 	let touch: Swipe | null = null;
+	const scrolledOf = (panners: HTMLElement[]) => panners.reduce((sum, el) => sum + el.scrollLeft, 0);
 	/** The finger's pointer id, for the cancel a window's claim sends what is under it. */
 	let finger = $state(-1);
 
@@ -746,7 +755,8 @@
 			fresh: switched?.frame === self && performance.now() < switched.until,
 			strip,
 			last: !frameAbove(),
-			state: event.touches.length > 1 || hidden(section) || (!strip && pinched()) ? 'theirs' : 'pending'
+			state: event.touches.length > 1 || hidden(section) || (!strip && pinched()) ? 'theirs' : 'pending',
+			scrolled: 0
 		};
 	}
 
@@ -786,7 +796,8 @@
 			strip: false,
 			reach: true,
 			last: !frameAbove(),
-			state: event.touches.length > 1 ? 'theirs' : 'pending'
+			state: event.touches.length > 1 ? 'theirs' : 'pending',
+			scrolled: 0
 		};
 	}
 
@@ -831,9 +842,18 @@
 	 */
 	function onTouchMove(event: TouchEvent, windowed = false) {
 		const was = touch;
-		if (!was || was.state === 'theirs' || (windowed && !was.fresh)) return;
+		if (!was || was.state === 'theirs' || (windowed && (!was.fresh || was.state === 'held'))) return;
 		if (event.touches.length > 1) return void cancel();
 		const t = event.touches[0];
+		if (was.state === 'held') {
+			// The swipe is measured from where the scroll ran out. Chrome sends few moves while it scrolls, so what
+			// was scrolled since the last one is taken off too.
+			const scrolled = scrolledOf(was.panners);
+			const room = was.panners.some((el) => takes(el, axis, t.clientX - was.x));
+			was.x = room ? t.clientX : was.x - (scrolled - was.scrolled);
+			if (room) was.y = t.clientY;
+			was.scrolled = scrolled;
+		}
 		const dx = t.clientX - was.x;
 		const dy = t.clientY - was.y;
 		const along = vertical ? dy : dx;
@@ -848,12 +868,21 @@
 			pulled = across > Math.abs(along) ? across : 0;
 			return;
 		}
-		if (was.state === 'pending') {
+		if (was.edge && along * was.edge <= 0) {
+			// Back over the edge: the scroller's again.
+			Object.assign(was, { state: 'held', edge: undefined, scrolled: scrolledOf(was.panners) });
+			gripped = false;
+			offset = 0;
+			peek = -1;
+			return;
+		}
+		if (was.state === 'pending' || was.state === 'held') {
 			if (Math.max(Math.abs(along), Math.abs(across)) < COMMIT_PX) return;
 			// In the reach, up or down is the output's only once it has left the rough patch's height: a page zoomed out
 			// makes a thumb's first wobble many CSS px, which opened the output on a swipe across (da_2q12legr). And only
 			// clearly up or down (`swipeAxis`): one that leans is nobody's until it goes across (da_esg5w8hb).
 			if (was.reach && Math.abs(across) >= Math.abs(along) && (swipeAxis(dx, dy) !== 'bar' || Math.abs(across) < (stripEl?.offsetHeight ?? 0))) return;
+			if (was.state === 'pending' && !was.strip && selectedAt(was.target, was.x, was.y)) return void (was.state = 'theirs');
 			// A widget that has already taken the move for a gesture of its
 			// own — a day strip's scrub or range at the whole day, which is
 			// at both ends — keeps it (da-xg1vi, da-w6yft).
@@ -865,15 +894,22 @@
 			// tab: the run is over, and the next swipe is asked as ever (da-bgve9).
 			if (windowed && !toward) return void (switched = null);
 			const mine = windowed || (lengthwise && (toward || was.last) && !event.defaultPrevented && !was.panners.some((el) => takes(el, axis, along)));
-			was.state = mine ? 'ours' : 'theirs';
-			if (!mine) return;
+			if (!mine) {
+				const scrolls = lengthwise && !vertical && !event.defaultPrevented && was.panners.some((el) => takes(el, axis, along));
+				const declared = was.panners.some((el) => el.dataset.pans?.includes(axis));
+				was.state = was.state === 'held' || (scrolls && !declared) ? 'held' : 'theirs';
+				was.scrolled = scrolledOf(was.panners);
+				return;
+			}
+			if (was.state === 'held') was.edge = Math.sign(along);
+			was.state = 'ours';
 			// A widget panning by pointer had the first moves: it is told the
 			// gesture is gone, as the browser tells it when it takes a pan.
 			if (windowed)
 				was.target?.dispatchEvent(new PointerEvent('pointercancel', { pointerId: finger, pointerType: 'touch', bubbles: true }));
 		}
 		event.stopPropagation();
-		event.preventDefault();
+		if (event.cancelable) event.preventDefault();
 		if (still()) return;
 		gripped = true;
 		// The strip waits out the first SWIPE_PX, then follows from there,
