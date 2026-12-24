@@ -29,11 +29,13 @@ fn text(v: &JsValue, key: &str) -> String {
 /// The CLI, as the worker hands it over: `run(argv, stdin)` resolves to a
 /// process's `{code, stdout, stderr}`; `progress(done, of)` hears an
 /// apply's, and `serving(peer, on, dialed)` a served session begin and end,
-/// or with `dialed` one it dialed past its handshake (da-6boja).
+/// or with `dialed` one it dialed past its handshake (da-6boja);
+/// `tried(addr, label, error)` a redeem's dial fail (da_darmwrph).
 struct Cli {
     run: Function,
     progress: Function,
     serving: Function,
+    tried: Function,
     /// The endpoint its node is bound as.
     id: String,
     /// What its Hello says it is: a join's name from then on (da-uyyyg).
@@ -327,6 +329,16 @@ impl Store for Cli {
         }
     }
 
+    fn tried(&self, addr: &EndpointAddr, label: Option<&str>, e: &anyhow::Error) {
+        let addr = serde_json::to_string(addr).unwrap_or_default();
+        let _ = self.tried.call3(
+            &JsValue::NULL,
+            &addr.into(),
+            &label.into(),
+            &format!("{e:#}").into(),
+        );
+    }
+
     fn preparing(&self, n: usize, _signed: usize) {
         let (_, got, applied, of) = self.at.get();
         self.at.set(match n {
@@ -570,6 +582,7 @@ impl Node {
         run: Function,
         progress: Function,
         serving: Function,
+        tried: Function,
     ) -> Result<Node, JsError> {
         let secret = secret_of(&key)?;
         IDLE_S.store(idle.unwrap_or(0).into(), Relaxed);
@@ -580,6 +593,7 @@ impl Node {
                 run,
                 progress,
                 serving,
+                tried,
                 id: ep.id().to_string(),
                 label: label.into(),
                 version: Version {

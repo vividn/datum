@@ -259,10 +259,10 @@ export function syncs(r: RunResult): boolean {
 }
 
 /** What a pending join says, in words: waiting for its first sync, or why it was refused and what to do. */
-export function pendingWords(p: PendingJoin): string {
+export function pendingWords(p: PendingJoin, lastTry?: string): string {
 	const from = p.from ?? 'the inviting device';
 	if (p.refused) return `Could not join ${from}’s sync chain: ${p.refused}. Ask ${from} for a new link.`;
-	return `This device is waiting for its first sync: it starts when ${from} or another device in the chain is online.`;
+	return `This device is waiting for its first sync: it starts when ${from} or another device in the chain is online.${lastTry ? ` Last try: ${lastTry}` : ''}`;
 }
 
 async function must(argv: string[], stdin?: string): Promise<string> {
@@ -309,6 +309,8 @@ function syncWorker(): Worker {
 			const leader = led.get(data.serving);
 			if (data.dialed) leader?.carrying(data.peer, data.on);
 			else leader?.serving(data.peer, data.on);
+		} else if ('tried' in data) {
+			led.get(data.tried)?.tries.push(data);
 		} else if ('progress' in data) {
 			led.get(data.progress)?.progress(data.done < data.of ? data : undefined);
 		} else {
@@ -399,6 +401,12 @@ function failInjected(): void {
  * (da-eqjri). Whole, as the wire counts them.
  */
 /**
+ * Whether a dial that failed as `m` is an alarm: a member not reached is offline, as most are most of the time,
+ * and one busy or in a session with this copy already syncs it there (da-yts41).
+ */
+const alarming = (m: string): boolean => !m.startsWith('could not reach ') && !m.endsWith(CARRIED) && !m.includes('is busy applying');
+
+/**
  * The members in the order a page dials them, one session at a time
  * (da-612uv): the one seen or synced most recently first, and one whose last
  * try never reached it last. An always-on machine leads by this alone.
@@ -461,6 +469,9 @@ export class Leader {
 	admitting = false;
 	/** A join kept until a member admits it, which `redeem` tries (da-4qpwf). */
 	pendingJoin?: PendingJoin;
+	/** The dials of the join under way that failed, and the last one's words. */
+	tries: Extract<SyncEvent, { tried: string }>[] = [];
+	lastTry?: string;
 	/** A redeem under way, and what it answers: a session's report once a member admitted this copy. */
 	redeeming?: Promise<SyncReport | null>;
 	/** A person's join under way, which a background redeem leaves alone. */
@@ -635,10 +646,8 @@ export class Leader {
 		} catch (e) {
 			this.errors.set(p.endpoint, (e as Error).message);
 			this.erred.set(p.endpoint, Date.now());
-			// A member not reached is offline, as most are most of the time, and one busy or in a
-			// session with this copy already syncs it there: no alarm (da-yts41).
 			const m = (e as Error).message;
-			const alarm = !m.startsWith('could not reach ') && !m.endsWith(CARRIED) && !m.includes('is busy applying');
+			const alarm = alarming(m);
 			if (alarm) this.failed = `last sync with ${p.label} failed: ${m}`;
 			// The address tried, so a member never reached says where it was looked for (da_0qytjlc9).
 			this.note(`last sync with ${p.label} failed: ${m} (tried ${tried(p.addr)})`, alarm, 'session');
@@ -709,7 +718,7 @@ export class Leader {
 		// A join kept: tried now, and said as it stands (da-4qpwf).
 		if (this.pendingJoin) {
 			await this.redeem();
-			if (this.pendingJoin) return { lines: [pendingWords(this.pendingJoin)], ok: !this.pendingJoin.refused };
+			if (this.pendingJoin) return { lines: [pendingWords(this.pendingJoin, this.lastTry)], ok: !this.pendingJoin.refused };
 		}
 		if (!this.peers.length) return { lines: ['no sync peers: `sync chain invite` makes an invite'], ok: true };
 		const since = Date.now();
@@ -735,7 +744,8 @@ export class Leader {
 		if (!this.endpoint || !this.pendingJoin || this.pendingJoin.refused || this.paused || this.redeeming || this.connecting) return Promise.resolve(null);
 		return (this.redeeming = (async () => {
 			try {
-				const report = await ask<SyncReport | null>(this.db, { op: 'redeem' }).catch(() => null);
+				const report = await ask<SyncReport | null>(this.db, { op: 'redeem' }).catch((e: Error) => (this.joinFailed(e.message), null));
+				this.joinFailed();
 				if (report) this.done(report.id, report);
 				else await this.refresh();
 				return report;
@@ -744,6 +754,21 @@ export class Leader {
 				this.progress();
 			}
 		})());
+	}
+
+	/** Log the dials of a join that failed, one line a round, or `why` where it dialed no one (da_darmwrph). */
+	joinFailed(why?: string): void {
+		const words = this.tries.splice(0).map(({ addr, label, error }) => {
+			const id = (JSON.parse(addr) as { id: string }).id;
+			const name = this.pendingJoin?.devices?.find((d) => d.id === id)?.label ?? label;
+			const at = addr.includes('"Relay"') ? tried(addr) : `${tried(addr)}, no relay`;
+			return { text: `${name ? `${name} ` : ''}${id.slice(0, 10)}: ${error} (tried ${at})`, error };
+		});
+		if (!words.length && why) words.push({ text: why, error: why });
+		if (!words.length) return;
+		this.lastTry = words.at(-1)!.text;
+		// A join refused as busy tries again and again: each answer once.
+		this.note(`could not join: ${[...new Set(words.map((w) => w.text))].join('; ')}`, words.some((w) => alarming(w.error)), 'session');
 	}
 
 	/** A line for the logs: the same line again only moves its time, so a peer offline at every push is one line. */
@@ -850,7 +875,7 @@ export class Leader {
 				// The admit records the name it joins as, so the inviter holds it at once.
 				const label = c.label ?? suggestedLabel(this.db);
 				const joined = about?.chain && about.chain === kept ? redeemed : null;
-				const report = joined ?? (await ask<SyncReport>(this.db, { op: 'connect', ticket: c.ticket, label }).finally(() => this.progress()));
+				const report = joined ?? (await ask<SyncReport>(this.db, { op: 'connect', ticket: c.ticket, label }).finally(() => (this.joinFailed(), this.progress())));
 				// No member answered: the join is kept, and redeemed once one does (da-4qpwf).
 				if (report.pending) {
 					await this.refresh();

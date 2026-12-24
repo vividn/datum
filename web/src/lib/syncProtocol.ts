@@ -97,4 +97,6 @@ export type SyncEvent =
 	 * A session `peer` dialed begins (`on`) or ends: the peer is online while it lasts (da-eglw0).
 	 * `dialed`: one this endpoint dialed, past its handshake (da-6boja).
 	 */
-	| { serving: string; peer: string; on: boolean; dialed?: boolean };
+	| { serving: string; peer: string; on: boolean; dialed?: boolean }
+	/** A redeem of `tried`'s pending join dialed `addr` and failed; `label` is the inviter's, where it is the one dialed (da_darmwrph). */
+	| { tried: string; addr: string; label?: string; error: string };

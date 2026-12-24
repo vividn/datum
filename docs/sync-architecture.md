@@ -736,6 +736,10 @@ before it closed, dials the ticket's addresses plainly first: the mark is the jo
 gives way once on demand. Refused, `sync status` says «could not
 join …: ask <inviter> for a new link». `sync status` and `chain list --json` show it as
 `pending_join`, never its ticket; the hidden `sync pending-join` is the page's store for it.
+On datum.day each redeem that fails is one line of the sync log, whom it dialed, the addresses
+tried («no relay» where one names none) and why it failed (`Store::tried`), and a bare `sync`
+says the last (da_darmwrph). A member the account record names on n0's relays is an id alone,
+found by discovery, whose relay the page dials with no trailing dot (`Undotted`), as WebKit needs.
 A bare `chain invite` and datum.day's links last 7 days by default.
 
 Redeeming another chain's invite leaves on its own only a copy holding nothing

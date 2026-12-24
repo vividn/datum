@@ -116,13 +116,19 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use data_encoding::BASE32_NOPAD;
 use futures_util::future::{select, Either};
+use iroh::address_lookup::{
+    AddressLookup, AddressLookupBuilder, AddressLookupBuilderError, Error as LookupError, Item,
+    PkarrPublisher, PkarrResolver,
+};
 use iroh::endpoint::{
     presets, Connection, ConnectionError, Incoming, ReadError, ReadExactError, RecvStream,
     SendStream, TransportErrorCode, VarInt, WriteError,
 };
 pub use iroh::{Endpoint, EndpointAddr};
-use iroh::{RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher};
+use iroh::{EndpointId, RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher};
+use n0_future::boxed::BoxStream;
 use n0_future::time::{sleep, timeout, Instant};
+use n0_future::StreamExt as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -346,6 +352,9 @@ pub trait Store {
     /// which may carry that session. Until then its dial gives way to the
     /// peer's crossing it (da-jr2gp).
     fn reached(&self, _conn: &Connection, _kept: bool) {}
+    /// A redeem's dial to `addr` failed with `e`: `label` is the inviter's,
+    /// where it is the one dialed (da_darmwrph).
+    fn tried(&self, _addr: &EndpointAddr, _label: Option<&str>, _e: &anyhow::Error) {}
     /// The session's ops are all applied, and its verify begins.
     fn verifying(&self) {}
     /// The state hash, over what a session with `peer` shares: summed, or
@@ -2987,6 +2996,10 @@ pub async fn redeem(
         // inviter offline must leave a member the time to answer.
         let reach = asked.then(Asked::now);
         rep = dial(store, ep, addr.clone(), Some(&invite), reach.as_ref()).await;
+        if let Err(e) = &rep {
+            let from = ticket.about.from.as_deref();
+            store.tried(addr, from.filter(|_| Some(addr.id) == maker), e);
+        }
         // Unreachable, or a member not yet holding the invite: the next
         // address may admit. Any other refusal stops here, a paused inviter
         // too, and so does another protocol: going on would report whatever
@@ -3217,12 +3230,46 @@ fn undotted_addr(addr: EndpointAddr) -> EndpointAddr {
     EndpointAddr::from_parts(addr.id, addrs)
 }
 
+/// A lookup whose every relay is undotted: a native copy publishes its own as
+/// iroh spells it, so a member known by its id alone, as the account record
+/// lists them, was never reached from WebKit (da_darmwrph).
+#[derive(Debug)]
+struct Undotted<T>(T);
+
+impl<T: AddressLookup> AddressLookup for Undotted<T> {
+    fn resolve(&self, id: EndpointId) -> Option<BoxStream<Result<Item, LookupError>>> {
+        let found = self.0.resolve(id)?.map(|item| {
+            item.map(|i| {
+                let (from, at) = (i.provenance(), i.last_updated());
+                Item::new(undotted_addr(i.into_endpoint_addr()).into(), from, at)
+            })
+        });
+        Some(Box::pin(found))
+    }
+}
+
+/// n0's resolver, [`Undotted`].
+#[derive(Debug)]
+struct UndottedN0;
+
+impl AddressLookupBuilder for UndottedN0 {
+    fn into_address_lookup(
+        self,
+        ep: &Endpoint,
+    ) -> Result<impl AddressLookup, AddressLookupBuilderError> {
+        let n0 = PkarrResolver::n0_dns().into_address_lookup(ep)?;
+        Ok(Undotted(n0))
+    }
+}
+
 /// The endpoint whose key is `secret`, serving `alpns`.
 async fn bind_for(secret: [u8; 32], net: &Net, alpns: Vec<Vec<u8>>) -> Result<Endpoint> {
     let builder = match net {
-        Net::N0 if BROWSER => {
-            Endpoint::builder(presets::N0).relay_mode(RelayMode::custom(n0_relays()))
-        }
+        Net::N0 if BROWSER => Endpoint::builder(presets::N0)
+            .relay_mode(RelayMode::custom(n0_relays()))
+            .clear_address_lookup()
+            .address_lookup(PkarrPublisher::n0_dns())
+            .address_lookup(UndottedN0),
         Net::N0 => Endpoint::builder(presets::N0),
         Net::Relay(url) => {
             let url: RelayUrl = url.parse().context("not a relay URL")?;

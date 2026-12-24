@@ -1122,6 +1122,47 @@ describe('signing in to sync with a passkey', () => {
 		);
 	});
 
+	test('a join whose every address names no relay says so in the sync log and in `sync`; one whose first member is offline joins through the next, by the relay (da_darmwrph)', async () => {
+		const native = await nativeCopy(relay);
+		try {
+			assert.equal((await native.run(['occur', 'tea', '-y', '-t', '10:00'])).code, 0);
+			const made = await native.run(['sync', 'new-invite'], undefined, { DATUM_ACCOUNT: PRF });
+			assert.equal(made.code, 0, made.stderr);
+			const { chain } = JSON.parse((await native.run(['sync', 'chain', 'list', '--json'])).stdout);
+			const online = JSON.parse((await native.run(['sync', 'status', '--json'])).stdout).this.endpoint;
+			// A copy that never runs: a member's id, answered by no one.
+			const other = await nativeCopy(relay);
+			assert.equal((await other.run(['occur', 'tea', '-y', '-t', '10:00'])).code, 0);
+			const offline = await other.run(['sync', 'status', '--json']).then((r) => JSON.parse(r.stdout).this.endpoint);
+			await other.close();
+			native.spawn(['sync', 'run']);
+			await withWallClock(
+				async (app) => {
+					assert.equal(await signIn(app, PRF), KEY);
+					const join = (members) =>
+						app.page.evaluate(([c, m, p]) => window.datum.sync.accountJoin('datum', c, m, p), [chain, members.map((m) => JSON.stringify(m)), PRF]);
+					const logged = () => app.page.evaluate(() => window.datum.sync.states().datum.log.map((l) => l.text).filter((t) => t.startsWith('could not join')));
+
+					assert.equal((await join([{ id: online, addrs: [] }])).pending, true);
+					const [bare] = await until(logged, (l) => l.length);
+					assert.ok(bare.includes(online.slice(0, 10)) && bare.includes('no relay'), bare);
+					await app.submit('sync');
+					assert.match((await app.stdouts()).at(-1), /Last try: .*no relay/s);
+
+					const at = [{ Relay: relay.url }];
+					const report = await join([{ id: offline, addrs: at }, { id: online, addrs: at }]);
+					assert.ok(!report.pending, JSON.stringify(report));
+					assert.equal(await countOf(app, 'tea'), 1);
+					const last = (await logged()).at(-1);
+					assert.ok(last.includes(offline.slice(0, 10)) && last.includes(relay.url), last);
+				},
+				{ prepare: relayed(relay) }
+			);
+		} finally {
+			await native.close();
+		}
+	});
+
 	test('signing in to a chain whose member holds a long history: the members and this copy’s admission are held before any data applies, the widget says it waits to be admitted, and a rename then is its name once admitted (da_baqj2fba)', async () => {
 		const N = 900;
 		const native = await nativeCopy(relay);

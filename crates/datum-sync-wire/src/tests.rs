@@ -653,6 +653,23 @@ fn the_browser_names_n0_relays_without_the_dot() {
     assert_eq!(undotted(&pathy).to_string(), want);
 }
 
+/// A member known by its id alone is found where a native copy published
+/// itself, its relay dotted: the browser dials it undotted (da_darmwrph).
+#[tokio::test]
+async fn a_relay_found_by_discovery_is_undotted() {
+    let id = SecretKey::from_bytes(&[1; 32]).public();
+    let dotted = "https://euc1-1.relay.n0.iroh.link./".parse().unwrap();
+    let published = iroh::address_lookup::MemoryLookup::new();
+    published.add_endpoint_info(EndpointAddr::new(id).with_relay_url(dotted));
+    let mut found = Undotted(published).resolve(id).unwrap();
+    let addr = found.next().await.unwrap().unwrap().into_endpoint_addr();
+    let relays: Vec<_> = addr.relay_urls().map(|u| u.to_string()).collect();
+    assert_eq!(
+        (addr.id, relays),
+        (id, vec!["https://euc1-1.relay.n0.iroh.link/".into()])
+    );
+}
+
 /// The parenthesis names every kind it counts, entries too, and is left
 /// out where all of it is entries (da_bde7c0bb).
 #[test]
