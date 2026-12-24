@@ -342,6 +342,9 @@
 	$effect(() => {
 		void nowAt;
 		void visible;
+		void height;
+		void slack;
+		void $selected;
 		untrack(see);
 	});
 
@@ -390,18 +393,35 @@
 		return !scroller || (top !== null && Math.abs(scroller.scrollTop - top) <= 2);
 	}
 
+	let tools: HTMLDivElement | undefined = $state();
 	/** Which way now's line is from the reader's view, '' while it is in it: the now button's arrow. */
 	let nowOff = $state<'' | '↑' | '↓'>('');
+	/** Now's line, down from the button column's top, where it meets the now button at the column's foot; null where it is over it. */
+	let join = $state<number | null>(null);
+	/** The room over rows too few to fill the body: they stand at its bottom (vividn, 2026-12-24). */
+	let slack = $state(0);
 
 	function see(): void {
+		nowOff = off();
 		const trs = tbody?.rows;
-		if (!scroller || !trs?.length || !visible.length) return void (nowOff = '');
+		const col = tools?.firstElementChild?.getBoundingClientRect();
+		if (!scroller || !trs?.length || !thead || !col) return void ([slack, join] = [0, null]);
+		const held = trs[trs.length - 1].getBoundingClientRect().bottom - trs[0].getBoundingClientRect().top;
+		slack = Math.max(0, Math.floor(scroller.clientHeight - thead.getBoundingClientRect().height - held));
+		const home = tools?.querySelector('.home')?.getBoundingClientRect();
+		const y = nowAt < 0 || nowOff ? -Infinity : nowY(trs) - (nowAt === trs.length ? 1 : 0);
+		join = home && y >= home.top ? y - col.top : null;
+	}
+
+	function off(): '' | '↑' | '↓' {
+		const trs = tbody?.rows;
+		if (!scroller || !trs?.length || !visible.length) return '';
 		// Now is not among the rows held: every row held is after it and the
 		// older ones are not held, or every one is before it and the newer not.
-		if (nowAt < 0) return void (nowOff = at(visible[0]) > +$now ? '↑' : '↓');
+		if (nowAt < 0) return at(visible[0]) > +$now ? '↑' : '↓';
 		const y = nowY(trs);
 		const top = scroller.getBoundingClientRect().top + scroller.clientTop;
-		nowOff = y < top + covered() - 1 ? '↑' : y > top + scroller.clientHeight + 1 ? '↓' : '';
+		return y < top + covered() - 1 ? '↑' : y > top + scroller.clientHeight + 1 ? '↓' : '';
 	}
 	/**
 	 * The last listing asked for, and what it asked with. A resize that
@@ -1262,11 +1282,10 @@
 	onDestroy(unpress);
 	onDestroy(() => clearTimeout(settling));
 
-	/** Off is the same icon struck through, in the same quiet color: nothing lights up (vividn, 2026-12-14). */
+	/** Off is the same icon struck through, in the same color: nothing lights up (vividn, 2026-12-14). */
 	const SLASH = 'M3 3l18 18';
 	/** The fields to pick a pill from, open beside the column. */
 	let picking = $state(false);
-	let tools: HTMLDivElement | undefined = $state();
 	/** The time listed by, and the one a tap lists by next (da_kxl8p21r). */
 	const metricAt = $derived(Math.max(0, TAIL_METRICS.findIndex((m) => m.value === metric)));
 	const nextMetric = $derived(TAIL_METRICS[(metricAt + 1) % TAIL_METRICS.length]);
@@ -1320,7 +1339,7 @@
 <!-- The column (da_1xef1n3k): no height of its own, stuck to the body's top,
      beside the table in the room the body's padding keeps for it. -->
 <div class="tools" bind:this={tools} style:--body="{height}px">
-	<div class="column">
+	<div class="column" class:joined={join !== null} style:--join="{join}px">
 		{#if $selected.length}
 			{#each acts as a (a.key)}
 				<button type="button" class="tool" use:act={a.key === 'delete' ? 'run' : 'open'} data-command={a.key} aria-label={a.key} title={a.key} onclick={a.run}
@@ -1354,7 +1373,7 @@
 				onclick={() => onchange?.({ metric: nextMetric.value })}
 				>{#if metricAt}<span>{metric[0]}</span><small>{metric}</small>{:else}at{/if}</button
 			>
-			<!-- Yellow is now, and the arrow points to it (vividn, 2026-12-24); at now it inverts, as the nowview's word does. -->
+			<!-- Yellow is now, and the arrow points to it (vividn, 2026-12-24); at now it is the now line's own dashes, dimmed: it does nothing there. -->
 			<button type="button" class="tool home" disabled={!nowOff} title={nowOff ? 'back to now' : 'at now'} onclick={jump}>now{nowOff && ` ${nowOff}`}</button>
 		{/if}
 	</div>
@@ -1403,6 +1422,7 @@
 			aria-busy={paging || laying !== -1}
 			onpointerover={titled}
 			class:springs={!dragging}
+			style:--slack="{slack}px"
 			style:transform={stretched ? `translateY(${stretched}px)` : null}
 		>
 			{#each visible as row, i (row.hid)}
@@ -1623,6 +1643,13 @@
 		--now-mark: linear-gradient(to right, #ffcc00 50%, transparent 0) 3px calc(100% - 1px) / 6px 1px repeat-x;
 	}
 
+	/* Too few rows for the body stand at its bottom. */
+	tbody::before {
+		content: '';
+		display: table-row;
+		height: var(--slack);
+	}
+
 	/* Past an end of the log (da-c3oqn): the rows give, and spring back. */
 	tbody.springs {
 		transition: transform 200ms cubic-bezier(0.215, 0.61, 0.355, 1);
@@ -1674,6 +1701,17 @@
 		gap: 4px;
 	}
 
+	/* The now line, on from the rows into the now button's outline. */
+	.column.joined::before {
+		content: '';
+		position: absolute;
+		right: 100%;
+		top: var(--join);
+		width: 0.3rem;
+		height: 1px;
+		background: linear-gradient(to right, #ffcc00 50%, transparent 0) 3px 0 / 6px 1px repeat-x;
+	}
+
 	.tool {
 		width: var(--tools);
 		/* No floor: four of one would outgrow a short body and scroll it past its rows (da_x3z7ji82). */
@@ -1687,7 +1725,7 @@
 		border: 1px solid var(--rule);
 		border-radius: 4px;
 		background: var(--ground);
-		color: var(--quiet);
+		color: var(--ink-bright);
 		font: inherit;
 		font-size: min(0.9rem, var(--tools) / 2);
 		line-height: 1;
@@ -1728,7 +1766,7 @@
 	}
 
 	/* Now off the screen: filled with the now yellow, as the nowview's «now»
-	   button (`.nowview-now`); at now, inverted. */
+	   button (`.nowview-now`); at now, the now line's dashes around it, dim. */
 	.tool.home {
 		border-color: #ffcc00;
 		background: #ffcc00;
@@ -1737,8 +1775,10 @@
 	}
 
 	.tool.home:disabled {
-		background: var(--ground);
+		border-style: dashed;
+		background: none;
 		color: #ffcc00;
+		opacity: 0.6;
 		cursor: default;
 	}
 

@@ -112,7 +112,63 @@ const scrollBody = (page, to) =>
 		body.scrollTop = to === 'bottom' ? body.scrollHeight : to;
 	}, to);
 
+/** The now button and the column it stands in, beside the now line. */
+const tools = (page) =>
+	page.evaluate((sel) => {
+		const body = document.querySelector(sel);
+		const home = body.querySelector('button.home');
+		const [b, col] = [home, body.querySelector('.tools .column')].map((el) => el.getBoundingClientRect());
+		const row = body.querySelector('tr.now, tr.now-under');
+		const r = row?.getBoundingClientRect();
+		const { borderTopStyle, backgroundColor, opacity } = getComputedStyle(home);
+		const probe = body.appendChild(document.createElement('i'));
+		probe.style.color = 'var(--ink-bright)';
+		const bright = getComputedStyle(probe).color;
+		probe.remove();
+		const others = [...body.querySelectorAll('.tools .tool:not(.home)')];
+		return {
+			line: r && (row.matches('.now') ? r.top : r.bottom),
+			joined: body.querySelector('.tools .column').matches('.joined'),
+			top: b.top,
+			bottom: b.bottom,
+			column: { top: col.top, bottom: col.bottom },
+			look: { borderTopStyle, backgroundColor, opacity: Number(opacity) },
+			others: others.map((o) => ({ top: o.getBoundingClientRect().top, bottom: o.getBoundingClientRect().bottom, bright: getComputedStyle(o).color === bright }))
+		};
+	}, BODY);
+
 describe('the tail pane at now', () => {
+	for (const future of [0, 2, 5]) {
+		test(`${future} rows after now: the now button is at the bottom, dashed and dim, joined by the line that reaches it, the others bright`, async () => {
+			await APP.solo(async (app) => {
+				const { page } = app;
+				await seed(app, 40, future);
+				await atHome(page, future ? 40 : 0, future);
+				const b = await until(() => tools(page), (b) => Math.abs(b.bottom - b.column.bottom) <= 1);
+				assert.equal(b.joined, b.line >= b.top, 'the line joins the button where it does not reach it, or not where it does');
+				assert.equal(b.look.borderTopStyle, 'dashed');
+				assert.ok(b.look.opacity < 1, 'the button is not dimmed');
+				assert.ok(b.others.length === 3 && b.others.every((o) => o.bright), 'a tool is not the bright ink');
+
+				await scrollBody(page, 0);
+				const away = await until(() => tools(page), (b) => b.look.borderTopStyle === 'solid' && Math.abs(b.bottom - b.column.bottom) <= 1);
+				assert.deepEqual(away.look, { borderTopStyle: 'solid', backgroundColor: 'rgb(255, 204, 0)', opacity: 1 });
+			});
+		});
+	}
+
+	test('one entry: it stands at the body’s bottom, the header at its top', async () => {
+		await APP.solo(async (app) => {
+			const { page } = app;
+			await seed(app, 1, 0);
+			const t = await atHome(page, 0, 0);
+			assert.ok(t.rows[0].top - t.head > 50, 'the row is under the header');
+			assert.ok(await page.locator(BODY).evaluate((b) => b.scrollHeight <= b.clientHeight), 'the body scrolls');
+			const b = await tools(page);
+			assert.ok(Math.abs(b.line - b.bottom) <= 2 && b.joined, `the line does not meet the button: ${JSON.stringify(b)}`);
+		});
+	});
+
 	test('every row past: the line under the last, which ends at the body’s bottom edge', async () => {
 		await APP.solo(async (app) => {
 			const { page } = app;
