@@ -30,7 +30,7 @@
 	load and on coming back to the foreground). A drag pans those sideways,
 	gliding on after a swipe, stretching past either end and springing back
 	(da-3bo6b), and up and down scrolls the page (da-tsomc);
-	the strip and the time section stay, and the active section pans with
+	the strip and the kind buttons stay, and the active section pans with
 	the rest at any width (da-shhtd, vividn, 2026-12-01: «the now and time
 	sections should definitely remain frozen on the collect widget when you
 	pan. Only the fields should scroll»). A field
@@ -65,13 +65,7 @@
 	opposite the strip (CollectDrawer.svelte, da-igqs2), closed unless the
 	field has a required key or it is dragged open: a tap putting `key=` on
 	the line, with `+ data` taking the caret there. Its time and
-	length are the TIME AND DURATION SECTION's (CollectWhen.svelte, da-us1n1),
-	a column between the now strip and the rows, at rest, beside a field's
-	view and beside the entries selected alike (where a time chosen is
-	`retime`'s, beside the hid pill, da-awikb), a clock alone on the strip's edge until it is tapped open
-	(da-iunoo, da-s2hht, the session's
-	`timeOpen`): `time −1m −5m · dur 1m 5m`, summing into the page's selection
-	(#lib/cursor.ts), so they are the nowview's own pills. A state tapped LOGS AT ONCE with them (vividn, 16:07: one
+	length are the bar's (TimeBubble.svelte, DurBubble.svelte). A state tapped LOGS AT ONCE with them (vividn, 16:07: one
 	click); any other field runs from the commands, which take the pills.
 	In 1-click mode, the default, a field that needs nothing more is not
 	opened at all (da-gra0z, `pressKind`): a tap on a moment logs it, on a
@@ -121,6 +115,12 @@
 	that command can be spent on, and a press MEANS that command and runs at once.
 	Which fields, and what a press then runs, are `fieldsUnder` and `pendingPress` in commands.ts.
 
+	FIVE KIND BUTTONS (da_21lg42cw, vividn, 2026-12-24: «remove the time section … use that space to put
+	5 buttons, one for each of the kinds of fields … they filter the list for that particular kind»), a column
+	between the now strip and the rows at rest: a tap shows that kind alone, the lit one's tap clears it, and a
+	hold adds a kind or takes it out. In «the standard accent color», since a kind holds fields of many colors.
+	None on a widget held to one field (`kindFilter`), nor aligned to the picture, which has no strip.
+
 	A SELECTION talks to it too (da-qu16). A length pill (`25m`) on the bar leaves
 	the fields a length can be spent on — on/off and change — `-m` the moment ones (da_soo21fn6), and composes with a
 	pending command, both filters applying. A field open stays open whatever
@@ -156,7 +156,8 @@
 	import ButtonRows from './ButtonRows.svelte';
 	import FieldChip from './FieldChip.svelte';
 	import CollectDrawer from './CollectDrawer.svelte';
-	import CollectWhen, { GLIDE_MS, MOMENT_ID, setMoment } from './CollectWhen.svelte';
+	import { GLIDE_MS, MOMENT_ID, setMoment } from './when.js';
+	import { VERBS, verbOfKind, type VerbChoice } from './track.js';
 	import { CLICK_SLOP } from './inspect.js';
 	import NowStrip from './NowStrip.svelte';
 	import PillChip from './Pill.svelte';
@@ -298,10 +299,8 @@
 		modifying = false,
 		/** A control of modify mode moved: the settings it left, for the layout. */
 		onmodify,
-		/** The time and duration section open, or its clock alone (da-iunoo); the session's, as the zoom is. */
-		timeOpen = false,
-		/** The section's clock tapped: whether it is open now, for the session to keep. */
-		ontime,
+		/** Whether the five kind buttons stand by the strip (da_21lg42cw). */
+		kindFilter = true,
 		/** Run a press's line: settled once it has run, where it runs. */
 		onrun,
 		/** Put a press's line in the command line, unrun, for the rest to be typed. */
@@ -328,8 +327,7 @@
 		nowWidth?: number;
 		modifying?: boolean;
 		onmodify?: (moved: { zoom?: number; rows?: number; side?: 'left' | 'right'; nowWidth?: number }) => void;
-		timeOpen?: boolean;
-		ontime?: (open: boolean) => void;
+		kindFilter?: boolean;
 		onrun: (argv: string[]) => Promise<unknown> | void;
 		onfill: (argv: string[]) => void;
 	} = $props();
@@ -429,11 +427,22 @@
 	/** The widget's own size, which the strip is measured by: the room narrows beside it while a field is open. */
 	let boxW = $state(0);
 	let boxH = $state(0);
+	/** The kind buttons lit (da_21lg42cw), and those that filter: none where the buttons are not drawn. */
+	let kinds: VerbChoice[] = $state.raw([]);
+	const lit = $derived(kindFilter && align !== 'picture' ? kinds : []);
+	/** Light `next`, the rows back at their start: another list is another width. */
+	const light = (next: VerbChoice[]) => ((kinds = next), (pan = null));
+	const without = (kind: VerbChoice) => kinds.filter((k) => k !== kind);
+	/** A hold adds a kind to those lit, or takes it out. */
+	function holdKind(on: HTMLElement) {
+		const kind = verbOfKind(on.dataset.kind!)!;
+		light(kinds.includes(kind) ? without(kind) : [...kinds, kind]);
+	}
 	const buttons = $derived(
 		fieldsUnder(
 			fieldsTaking(
 				// A FINISHED field is left out even then: no entry after its finish is taken (da-5n7zh).
-				fields.filter((w) => (showIgnored ? !w.finished : !w.ignored)),
+				fields.filter((w) => (showIgnored ? !w.finished : !w.ignored) && (!lit.length || lit.includes(verbOfKind(w.shape.kind)!))),
 				$lengthAsked
 			),
 			pending
@@ -472,8 +481,8 @@
 		const [row] = fieldRows(buttons, 1, standings);
 		return [...row.filter((b) => first.includes(b.field)), ...row.filter((b) => !first.includes(b.field))];
 	});
-	/** Whether the fields stand in collect's rows at rest (`atRest`). */
-	const resting = $derived(clustered.length > 0);
+	/** Whether the fields stand in collect's rows at rest (`atRest`), or none do for the kinds lit. */
+	const resting = $derived(clustered.length > 0 || lit.length > 0);
 	/** The fields in the order they claim their places: most recently used at the last sort first. */
 	const placing = $derived(
 		[...buttons]
@@ -529,18 +538,19 @@
 	 * that the now section has consistent margins around it»).
 	 */
 	const PICTURE_GAP = 10;
-	/** The time and duration section's width past the strip (da-us1n1), its clock's far half while closed (da-s2hht); a field's view and the cards stand past both. */
-	let whenW = $state(0);
-	const edge = $derived(strip + whenW);
-	/** Where the section's far line ends past the strip: the strip's own edge while closed. */
-	let whenReach = $state(0);
 	/**
-	 * The rows stand as far past the line as the picture stands short of it,
-	 * the line lying on the strip's last pixel (da-tpcw9, vividn, 2026-11-15:
-	 * «the margin on the clock line should be symmetric between now section
-	 * and fields section»): closed, the clock lies over both alike.
+	 * What stands past the strip stands as far past its line, on the strip's
+	 * last pixel, as the picture stands short of it (da-tpcw9, vividn,
+	 * 2026-11-15: «the margin … should be symmetric between now section and
+	 * fields section»): a field's view and the cards, and the kind buttons,
+	 * with the rows as far past those.
 	 */
-	const rowsFrom = $derived(strip + whenReach + PICTURE_GAP - 1 - GAP);
+	const edge = $derived(strip + PICTURE_GAP - 1 - GAP);
+	/** The kind buttons' width, their own margin from the line in it; none drawn, 0. Kept while an open field or entry hides them, so closing it moves no row. */
+	let kindsW = $state(0);
+	/** One column of kind buttons, or in a short pane as many as fit them at 24px and a 4px gap, but two on a phone's width: the rows keep theirs. */
+	const kindCols = $derived(Math.min(Math.ceil(VERBS.length / Math.max(1, Math.floor((boxH + 4) / 28))), Math.max(2, Math.floor(boxW / 160))));
+	const rowsFrom = $derived(edge + (kindFilter ? kindsW : 0));
 	/** Where each field stands at rest, and the active section's outline. */
 	/** A row's height at rest: its tallest button's. */
 	const rowH = $derived.by(() => {
@@ -714,7 +724,7 @@
 
 	// ---- the PILLS a field's view makes (da-w6437) ----------------------
 	//
-	// Its time and length are the section's (CollectWhen.svelte); a state is
+	// Its time and length are the bar's; a state is
 	// a pill of its own.
 
 	const STATE_ID = 'state';
@@ -1620,7 +1630,7 @@
 	maxRows={Infinity}
 	center={!picture && buttons.length > 0}
 	key={keyOf}
-	class={picking || card ? 'picking' : clustered.length ? 'clustered' : ''}
+	class={picking || card ? 'picking' : resting ? 'clustered' : ''}
 	bind:bar
 >
 	<!-- Given a line colour, or `var(--line)` voids its border and the rows
@@ -1695,7 +1705,7 @@
 				{/each}
 			</div>
 		</div>
-	{:else if picking || clustered.length}
+	{:else if picking || resting}
 		{@const here = picking}
 		<!-- The fields' place (da-w6437): at rest the fields in their rows
 		     (da-lw7ue); a field tapped, its name at the top, its states in the
@@ -1832,6 +1842,8 @@
 						>
 							{@render fieldButton(button)}
 						</div>
+					{:else}
+						<p class="hint none" style:margin-inline={side === 'right' ? `0 ${rowsFrom + GAP}px` : `${rowsFrom + GAP}px 0`}>no {lit.map((k) => k.label).join(' or ')} fields here</p>
 					{/each}
 				{/if}
 			</div>
@@ -1885,9 +1897,31 @@
 			{#key here.field}<CollectDrawer keys={here.keys} {disabled} edge={side === 'right' ? 'left' : 'right'} onkey={putKey} onmore={() => focusLine(true)} />{/key}
 		{/if}
 	{/if}
-	<!-- After the rows, the view or the cards, so a field or an entry comes first in the Tab order; it stands between them and the strip.
-	     Beside the cards too (da-awikb), so a time chosen there goes on the bar beside the hid pill for `retime`. -->
-	{#if resting || card}<CollectWhen {disabled} {side} offset={strip} noLength={picking?.shape.kind === 'moment'} shown={timeOpen} onshown={ontime} bind:width={whenW} bind:reach={whenReach} />{/if}
+	{#if kindFilter && resting && !picking && !card}
+		<!-- After the rows, so a field comes first in the Tab order; it stands between them and the strip. -->
+		<div
+			class="kinds"
+			class:right={side === 'right'}
+			style:--cols={kindCols}
+			role="group"
+			aria-label="show only"
+			style:left={side === 'left' ? `${strip}px` : null}
+			style:right={side === 'right' ? `${strip}px` : null}
+			bind:clientWidth={kindsW}
+			use:holds={{ within: '[data-kind]', run: disabled ? undefined : holdKind }}
+		>
+			{#each VERBS as kind (kind.verb)}
+				<button
+					data-kind={kind.verb}
+					use:act={'show'}
+					aria-pressed={kinds.includes(kind)}
+					{disabled}
+					title="show only {kind.label} fields, or all again; hold to add or remove the kind"
+					onclick={() => light(kinds.includes(kind) ? without(kind) : [kind])}>{kind.label}</button
+				>
+			{/each}
+		</div>
+	{/if}
 	{/snippet}
 </ButtonRows>
 {#if modifying}
@@ -2321,7 +2355,7 @@
 		flex-direction: column;
 		align-items: center;
 		gap: 6px;
-		z-index: 4; /* over the now strip and the when rail (CollectWhen's 3), under modify mode's cover */
+		z-index: 4; /* over the now strip and the kind buttons (3), under modify mode's cover */
 	}
 
 	.acts.left {
@@ -2386,7 +2420,7 @@
 		top: 0;
 	}
 
-	/* At rest (da-lw7ue): the strip and the time section stand over the
+	/* At rest (da-lw7ue): the strip and the kind buttons stand over the
 	   rows, the active section's among them, which pan under them
 	   (da-shhtd, vividn, 2026-12-01: «remove the freeze frame of active
 	   states in the collect widget it feels off, and unintuitive»). A
@@ -2403,6 +2437,45 @@
 
 	.backing path {
 		pointer-events: auto;
+	}
+
+	/* The five kinds (da_21lg42cw): a column of finger-sized buttons, none under 24px, in
+	   `kindCols` columns, scrolled where those do not fit. */
+	.kinds {
+		position: absolute;
+		top: 50%;
+		translate: 0 -50%;
+		z-index: 3;
+		box-sizing: border-box;
+		height: min(100%, 14rem);
+		padding-inline: 9px 0;
+		display: grid;
+		grid-template-columns: repeat(var(--cols), 1fr);
+		grid-auto-rows: minmax(24px, 1fr);
+		gap: 4px;
+		overflow: hidden auto;
+		scrollbar-width: none;
+	}
+
+	.kinds.right {
+		padding-inline: 0 9px;
+	}
+
+	.kinds button {
+		padding: 0 0.3rem;
+		border: 1px solid var(--accent);
+		border-radius: 999px;
+		background: var(--ground);
+		color: var(--accent);
+		font: inherit;
+		font-size: 0.65rem;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.kinds button[aria-pressed='true'] {
+		background: var(--accent);
+		color: var(--ground);
 	}
 
 	.present {

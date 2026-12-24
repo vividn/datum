@@ -65,21 +65,12 @@ test('no button draws the browser default background, or white, in the shell, th
 			await page.locator('button.contents').waitFor();
 			await look('the docs, on basics.md');
 
-			// Collect at rest, its time section open, and each of its options out.
+			// Collect at rest, its kind buttons beside the strip.
 			await rootTab(page, 'collect').click();
 			// The docs place stays on the bar once left, behind (da_1519fev6).
 			await page.locator('.tab-body.behind article.doc').waitFor({ state: 'attached' });
-			const when = page.locator('section.pane[data-title="collect"] [data-when]');
-			await page.locator('section.pane[data-title="collect"] [data-when-clock]').waitFor();
+			await page.locator('section.pane[data-title="collect"] .kinds').waitFor();
 			await look('collect, at rest');
-			await page.locator('section.pane[data-title="collect"] [data-when-clock]').click();
-			for (const kind of ['time', 'dur']) {
-				await when.locator(`[data-part="${kind}"]`).first().click();
-				await when.locator(`[data-when-more~="${kind}"]`).waitFor();
-				await look(`collect, its ${kind} options out`);
-				await when.locator(`[data-part="${kind}"]`).first().click();
-				await when.locator(`[data-when-more~="${kind}"]`).waitFor({ state: 'detached' });
-			}
 
 			// The menus: the open root tab's, and a pane's name.
 			await page.locator('.root-bar [role="tab"][aria-selected="true"]').click();

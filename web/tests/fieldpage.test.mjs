@@ -1,5 +1,5 @@
 // A field's own page (da_27n2qu6u), laid out by da_8g2p3r0q: the tail alone, no time section; under it the
-// field's log buttons, its kind's word and «+» (Collect on the field, its time section open), «analyze», and one
+// field's log buttons, its kind's word and «+» (Collect on the field), «analyze», and one
 // button per alias of the person's that logs to it; with a tail row selected, the entry's commands instead; at
 // the foot Appearance, Data and Aliases, each opening in the widget in the page's place (da_pdggtk45). The default log button is the primary one (da_aehsgw3w).
 
@@ -77,11 +77,11 @@ test("a field's page: the tail, its log, alias and entry buttons, «moment+», a
 			await page.locator(`${W} [data-alias="cof"] button`).click();
 			await until(coffees, (n) => n === before + 2);
 
-			// «moment+»: a sheet holding Collect on coffee alone, its time section open.
+			// «moment+»: a sheet holding Collect on coffee alone, with no kind to filter by.
 			await page.locator(`${W} [data-log-more] button`).click();
 			const sheet = page.locator('dialog[data-log-sheet="coffee"]');
-			await sheet.locator('[data-when]').first().waitFor();
-			await sheet.locator('[data-when-more], [data-earlier]').first().waitFor();
+			await sheet.locator('[data-open-field="coffee"]').waitFor();
+			assert.equal(await sheet.locator('.kinds').count(), 0);
 			await sheet.locator('.close').first().click();
 			await until(() => sheet.count(), (n) => n === 0);
 

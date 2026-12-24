@@ -156,7 +156,7 @@ export async function begin(): Promise<void> {
 	tour.set(
 		[
 			button.matches(openedOf(field))
-				? { at: openedOf(field), say: `This is ${field}, open: set its time and data here, then log it. A tap on its name goes back to all your fields.` }
+				? { at: openedOf(field), say: `This is ${field}, open: set its data here and its time on the bar, then log it. A tap on its name goes back to all your fields.` }
 				: { at: buttonOf(field), say: tapSays(button, field, shape) },
 			{ at: NOWVIEW, say: 'Your recent history appears here. Tap a time to enter something that happened then but you forgot to record.' },
 			{ at: DAYVIEW, say: 'Longer history lives here. Scroll up to see earlier days. You can select times here too.' }

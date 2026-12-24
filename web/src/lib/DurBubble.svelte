@@ -9,7 +9,7 @@
 	import Bubble from './Bubble.svelte';
 	import LengthArrow from './LengthArrow.svelte';
 	import { pills, removePill } from './bar.js';
-	import { MOMENT_ID, setMoment } from './CollectWhen.svelte';
+	import { MOMENT_ID, setMoment } from './when.js';
 	import { argumentsOf, isLength } from './commands.js';
 	import { cursor, lengthArg } from './cursor.js';
 	import { fields } from './layout/engine.js';

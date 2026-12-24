@@ -805,11 +805,9 @@ Hold the widget's maximize, or right-click it, and collect shows its own control
 
 With a time chosen in another widget, the buttons show how each field stood then, and a moment logged at that instant is tinted: a tap on it deletes it.
 
-## Time and duration
+## The kinds
 
-Between the now strip and the rows, at rest and beside an open field, stands a small **clock**. Tap it to open the time and duration section there, **time −1m −5m** and **dur 1m 5m** (a column, or a row in a short pane), with the clock between them; tap it again to hide them. Each press adds up: −1m and then −5m log six minutes back, shown as a **−6m** pill, and 1m and then 5m a length of six minutes; the nowview and the day pictures show it as any chosen time. **time** and **dur** wear two small triangles: drag either sideways, or its pill, to move it a minute at a time, **time** from now and **dur** from no length; a pill's × takes it away.
-
-A tap on **time** opens more ways to say it: a time typed as \`-t\` takes it (9:15am, yesterday 10am), **-y** goes a day back, **-d** to a date, and **-D** logs the whole day. A tap on **dur** opens a length typed (1h30m, 1.5h) and **-m**, a moment with no length. Drag them back toward the strip to close them.
+Between the now strip and the rows stand five buttons, **MOMENT**, **ON/OFF**, **CHANGE**, **RECORD** and **ALLDAY**. Tap one to see only the fields of that kind; tap it again to see them all. Hold one to add its kind to those shown, or to take it out.
 
 ## A tap, and a hold
 
@@ -822,7 +820,7 @@ A hold, a right click or a shift click does what a tap does in the other mode. W
 
 ## An open field
 
-An open field shows its name, then its states, its time and length being the section's beside it (a moment field has no length to give):
+An open field shows its name, then its states, its time and length being the bar's:
 
 - A state logs the change at once (in 2-click mode, it is chosen, and the commands' larger button logs it).
 - Its data is a drawer on the far edge, away from the strip, closed unless the field has a key you must give: tap or drag its **data** handle to open or close it. In it, **key=** puts that key on the bar for you to type; **+ data** goes to the bar.
@@ -839,13 +837,12 @@ An open field shows its name, then its states, its time and length being the sec
 
 With an entry selected in a list (the CLI widget, the tail), it shows that entry instead: its field, state, time and data, **−A** for all of it, and **back**.
 
-Each tap runs a command, said the shortest way the field's aliases allow: \`F\` for \`moment F\` or \`on F\`, \`Fe\` for \`off F\`, \`S\` for \`change F S\`.`,		props: ({ align, switchLabel, showIgnored, clicks, side, zoom, rows, nowWidth, timeOpen, fields }) => ({
+Each tap runs a command, said the shortest way the field's aliases allow: \`F\` for \`moment F\` or \`on F\`, \`Fe\` for \`off F\`, \`S\` for \`change F S\`.`,		props: ({ align, switchLabel, showIgnored, clicks, side, zoom, rows, nowWidth, fields }) => ({
 			nowWidth: typeof nowWidth === 'number' ? nowWidth : undefined,
 			only: Array.isArray(fields) ? fields.filter((f): f is string => typeof f === 'string') : [],
 			align: align === 'picture' ? 'picture' : 'rows',
 			zoom: typeof zoom === 'number' ? zoom : undefined,
 			rows: typeof rows === 'number' ? rows : undefined,
-			timeOpen: timeOpen === true,
 			clicks: clicks === 'two' ? 'two' : 'one',
 			side: side === 'right' ? 'right' : 'left',
 			switchLabel: switchLabel === 'state' ? 'state' : 'field',
@@ -856,8 +853,7 @@ Each tap runs a command, said the shortest way the field's aliases allow: \`F\` 
 		// `side`, + and − `rows` (the zoom unset, so the rows fit, da-je8ju), and
 		// a pinch `zoom` (da-l1z6h): written into the layout (`modifies`), so ✓
 		// keeps them and ↺ takes them back. None is among the defaults, as the
-		// strip's day height is not, so `Reset widget` is the way back. The time
-		// section's clock (da-iunoo) moves `timeOpen`, this session's.
+		// strip's day height is not, so `Reset widget` is the way back.
 		modifies: true,
 		onChange: (settings, moved) => ({ ...settings, ...(moved as Record<string, unknown>) }),
 		demos: {
@@ -877,11 +873,10 @@ Each tap runs a command, said the shortest way the field's aliases allow: \`F\` 
 			{ at: WHOLE, say: 'Every field you log, a button each.' },
 			{ at: '.room button.widget', say: 'A tap on a field logs it: a moment at once, an on/off field turned on or off; a change field opens its states.' },
 			{ at: '.room', say: 'Drag the rows sideways to see more; pinch, or ctrl and the wheel, to zoom.' },
+			// Before the hold, whose open field takes the kind buttons' room.
+			{ at: '.kinds', say: 'One button a kind: tap it to see only its fields, tap it again to see them all, hold another to add it.' },
 			// A hold opens the field and logs nothing: a tour asks for no entry that did not happen.
 			{ at: '.room button.widget', say: 'Hold a field to open it: its states, its time and its data, and nothing logged until you choose.', do: 'hold' },
-			// One step: a tour keeps only the steps whose element is drawn as it starts, and the section is closed at rest;
-			// after the hold, since it opens wider and moves the rows (da-iunoo).
-			{ at: '.when [data-when-clock]', say: 'Tap the clock: the time and duration section opens. There −1m logs what you log next a minute back, and each press adds up; the clock again hides it.', do: 'tap' },
 			{ at: WHOLE, say: 'What you log lands in the nowview, at now.', with: 'nowview' },
 			{ at: WHOLE, say: "And in today's band of the dayview.", with: 'daystrip' }
 		],

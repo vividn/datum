@@ -130,13 +130,13 @@ const scaleOf = (page) => page.locator(ROOM).evaluate((el) => Number(getComputed
 const firstX = (page) => page.locator(`${ROOM} .spot.shelf`).first().evaluate((el) => el.getBoundingClientRect().x);
 
 /**
- * The room's part the rows stand in: past the time and duration section beside
- * the strip (da-us1n1), and a finger's width clear of it, which a touch landing
+ * The room's part the rows stand in: past the kind buttons beside
+ * the strip, and a finger's width clear of it, which a touch landing
  * nearer is snapped onto (the browser's touch adjustment).
  */
 async function rowsBox(page) {
 	const room = await page.locator(ROOM).boundingBox();
-	const when = await page.locator('section.pane[data-title="collect"] .bar [data-when]').boundingBox();
+	const when = await page.locator('section.pane[data-title="collect"] .kinds').boundingBox();
 	const x = when.x + when.width + 16;
 	return { ...room, x, width: room.x + room.width - x };
 }

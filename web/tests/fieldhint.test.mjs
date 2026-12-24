@@ -188,9 +188,7 @@ describe('a field pill’s hint at now stands in the now section', () => {
 					// Last, as its time stays on the bar. «if you have a time in the past selected, then the now section of collect shows the exact moment of something happening, in which case it would only be the right half».
 					await t.test('a switch at a selected past time: across the right half of collect’s strip, from its middle', async () => {
 						await hinting(page, 'mood', async () => {
-							const clock = page.locator(`${COLLECT} [data-when-clock][aria-expanded="false"]`);
-							if (await clock.count()) await clock.click();
-							await page.locator(`${COLLECT} [data-earlier="5"]`).click();
+							await page.evaluate(() => window.datum.cursor.point({ rel: 5 }));
 							const { tag, hint, section } = await until(() => read(page, 'collect'), (r) => r && r.hint.a0 > r.section.a0 + 2);
 							assert.equal(tag, 'rect');
 							near(hint.a0, middle(section), 1, 'from the middle');

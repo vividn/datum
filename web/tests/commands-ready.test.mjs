@@ -169,13 +169,8 @@ for (const [device, options] of [
 // chooses it, its pill placed for the ready command at the bottom to log.
 describe('collect: 1-click and 2-click', () => {
 	const VIEW = 'main section.pane[data-pane="bar"] .collect';
-	const WHEN = 'main section.pane[data-pane="bar"] [data-when]';
-	/** −5m pressed, the time section opened by its clock first where it is closed (da-iunoo). */
-	const earlier = async (page) => {
-		const clock = page.locator(`${WHEN} [data-when-clock][aria-expanded="false"]`);
-		if ((await clock.count()) > 0) await clock.click();
-		await page.locator(`${WHEN} [data-earlier="5"]`).click();
-	};
+	/** Five minutes back chosen. */
+	const earlier = (page) => page.evaluate(() => window.datum.cursor.point({ rel: 5 }));
 	const open = (page, name) => page.locator(`${VIEW} [data-field="${name}"]`).click();
 	const chip = (page, state) => page.locator(`${VIEW} [data-state="${state}"]`);
 	const kinds = (page) => page.evaluate(() => window.datum.bar.pills().map((p) => `${p.kind}:${p.text}`));

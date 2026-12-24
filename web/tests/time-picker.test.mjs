@@ -1,6 +1,5 @@
 // A tap on the plain clock opens the time picker (da_k9wo9i8o), vividn, 2026-12-22: «tapping the clock bubble should
-// open a nice time picker, which let's you quickly choose a time». Its face and its typed box from collect's `time`
-// are collect-when-pills.test.mjs's too. On a phone, by touch, the clock held at 15:00.
+// open a nice time picker, which let's you quickly choose a time». On a phone, by touch, the clock held at 15:00.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';

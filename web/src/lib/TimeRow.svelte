@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { dateLabel, localTime, now } from '#lib/clock.ts';
-	import { dayOf, jog, showDate } from '#lib/CollectWhen.svelte';
+	import { dayOf, jog, showDate } from '#lib/when.js';
 	import { chooseDay, dragDay, pointed, wholeDay } from '#lib/cursor.ts';
 	import DurBubble from '#lib/DurBubble.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';

@@ -8,7 +8,7 @@
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 	import { act } from './act.js';
 	import { toggleLockPill, type Pill } from './bar.js';
-	import { jog } from './CollectWhen.svelte';
+	import { jog } from './when.js';
 
 	interface Props extends HTMLButtonAttributes {
 		which: 'time' | 'dur';

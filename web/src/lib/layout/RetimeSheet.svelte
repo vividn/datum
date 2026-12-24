@@ -23,7 +23,7 @@
 	import { untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import Sheet from '#lib/Sheet.svelte';
-	import { earlier, jog } from '#lib/CollectWhen.svelte';
+	import { earlier, jog } from '#lib/when.ts';
 	import { act } from '#lib/act.ts';
 	import { entryTimesArgv } from '#lib/calls.ts';
 	import { cursor, dateLabel, lengthArg, pointAt, pointed, timeArg, type Cursor } from '#lib/cursor.ts';

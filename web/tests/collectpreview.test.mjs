@@ -11,23 +11,17 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, todayAt } from './support/app.mjs';
 import { pickOption } from './support/layout.mjs';
+import { until } from './support/until.mjs';
 
 before(startApp);
 after(stopApp);
 
 const COLLECT = 'section.pane[data-title="collect"] .bar .collect';
-/** The time and duration section beside it (da-us1n1), and its pill of `kind`. */
-const WHEN = 'section.pane[data-title="collect"] .bar [data-when]';
-const EARLIER = `${WHEN} [data-earlier="5"]`;
-const LONGER = `${WHEN} [data-longer="5"]`;
-const pillOf = (kind) => `${WHEN} .pill[data-pill="${kind}"] .said`;
-/** The time section opened by its clock, where it is closed, as a reader would (da-iunoo). */
-const openWhen = async (page, when = WHEN) => {
-	const clock = page.locator(`${when} [data-when-clock][aria-expanded="false"]`);
-	if ((await clock.count()) > 0) await clock.click();
-};
-/** A button of the section pressed, the section opened first. */
-const press = async (page, at) => (await openWhen(page), page.locator(at).click());
+/** The time and length chosen, in minutes, back from now. */
+const point = (page, rel, span) => page.evaluate((to) => window.datum.cursor.point(to), { rel, span });
+/** The time's digits and the length's bubble, which drag. */
+const TIME = '[data-time-bubble] .clock';
+const DUR = '[data-dur-bubble]';
 const NOWVIEW = 'section.pane[data-title="nowview"]';
 const PREVIEW = `${NOWVIEW} svg.svg .preview`;
 
@@ -120,8 +114,7 @@ async function settled(page, minutes, { atHead = false, before = Infinity, toNow
 describe('collect previews on the nowview', () => {
 	test('−qq and ←10m: a white dotted block in the lane for the ten minutes ending at −qq, the pills on the relative axis', async () => {
 		await opened('mood', async ({ page }) => {
-			for (const at of [EARLIER, EARLIER, LONGER, LONGER]) await press(page, at);
-			// Each press draws a picture of its own: read the one of ten minutes, all in one frame (da-yozs7).
+			await point(page, 10, 10);
 			const seen = await settled(page, 10, { atHead: true });
 			assert.ok(seen, 'a preview drawn');
 			const shown = await page.locator(PREVIEW).evaluate((el) => ({ tag: el.tagName, stroke: el.getAttribute('stroke'), dash: el.getAttribute('stroke-dasharray') }));
@@ -144,32 +137,32 @@ describe('collect previews on the nowview', () => {
 	test('a length longer than the window zooms the window out to hold it', async () => {
 		await opened('mood', async ({ page }) => {
 			// The default window is 30m: 45m does not fit it.
-			for (let i = 0; i < 9; i++) await press(page, LONGER);
-			await page.waitForFunction((s) => document.querySelector(s)?.innerText === '45m', pillOf('dur'));
+			await point(page, 0, 45);
 			// At now, the block runs on through the now section to its middle (da-gifvw): forty-five minutes to now.
 			const seen = await settled(page, 45, { toNow: true });
 			// The picture is drawn past the window either side: the window is the band on screen.
-			const band = await box(page, `${NOWVIEW} .nowview-band`);
 			assert.ok(seen, 'a preview drawn');
 			near(seen.sinceNow, 45, 0.3, 'forty-five minutes back from now');
-			assert.ok(seen.left > band.left + 1, `the block starts inside the window: ${seen.left} past ${band.left}`);
+			// The block is as long before the window has done zooming out to it: waited for.
+			await until(
+				async () => ({ block: (await settled(page, 45, { toNow: true }))?.left, band: (await box(page, `${NOWVIEW} .nowview-band`))?.left }),
+				({ block, band }) => block > band + 1
+			);
 		});
 	});
 
-	test('−qq dragged in collect turns into an absolute −t pill on the clock axis, and the block moves with it', async () => {
+	test('−qq dragged on the clock turns into an absolute −t pill on the clock axis, and the block moves with it', async () => {
 		await opened('mood', async ({ page }) => {
-			for (const at of [EARLIER, EARLIER, LONGER]) await press(page, at);
+			await point(page, 10, 5);
 			const before = await settled(page, 5, { atHead: true });
-			const pill = await box(page, pillOf('time'));
+			const pill = await box(page, TIME);
 			const [x, y] = [(pill.left + pill.right) / 2, (pill.top + pill.bottom) / 2];
 			await page.mouse.move(x, y);
 			await page.mouse.down();
 			for (let dx = 4; dx <= 24; dx += 4) await page.mouse.move(x - dx, y);
 			await page.mouse.up();
 
-			const said = await page.locator(pillOf('time')).innerText();
-			assert.match(said, /^\d\d:\d\d$/, 'plain: an absolute time');
-			assert.ok((await page.locator('[data-time-bubble].set').innerText()).includes(said), 'the clock says it');
+			assert.equal(await page.evaluate(() => window.datum.cursor.of().rel), undefined, 'an absolute time');
 			// Earlier, on the clock's axis now, over the line it names.
 			const after = await settled(page, 5, { atHead: true, before: before.right - 2 });
 			assert.ok(after.right < before.right - 2, `earlier: ${after.right} left of ${before.right}`);
@@ -178,7 +171,7 @@ describe('collect previews on the nowview', () => {
 			near(after.pill.x, after.right, 1.5, 'at its line');
 
 			// The length dragged left grows.
-			const length = pillOf('dur');
+			const length = DUR;
 			const grip = await box(page, length);
 			const [lx, ly] = [(grip.left + grip.right) / 2, (grip.top + grip.bottom) / 2];
 			await page.mouse.move(lx, ly);
@@ -193,7 +186,7 @@ describe('collect previews on the nowview', () => {
 
 	test('the block is what the CLI says, a length the spec assigns included', async () => {
 		await opened('run', async ({ page }) => {
-			await press(page, EARLIER);
+			await point(page, 5);
 			// `start run -q`, and run's spec assigns dur=20m: twenty minutes, though collect set no length.
 			const seen = await settled(page, 20, { atHead: true });
 			assert.ok(seen, 'the block and the selection on one picture');
@@ -204,7 +197,7 @@ describe('collect previews on the nowview', () => {
 
 	test('back takes the preview away', async () => {
 		await opened('mood', async ({ page }) => {
-			await press(page, EARLIER);
+			await point(page, 5);
 			await page.waitForFunction((s) => document.querySelector(s), PREVIEW);
 			await page.locator(`${COLLECT} [data-back]`).click();
 			await page.waitForFunction((s) => !document.querySelector(s), PREVIEW);
@@ -230,7 +223,7 @@ describe('collect previews on the nowview', () => {
 		await opened(
 			'calm',
 			async ({ page }) => {
-				for (let i = 0; i < 4; i++) await press(page, EARLIER);
+				await point(page, 20);
 				// 14:40: the hint runs ten minutes, to the end at 14:50, as far past 14:40 as the 14:30 end is before it.
 				assert.ok(await hinted(page, 4));
 			},
@@ -242,7 +235,7 @@ describe('collect previews on the nowview', () => {
 		await opened(
 			'calm',
 			async ({ page }) => {
-				await press(page, EARLIER);
+				await point(page, 5);
 				// 14:55: five minutes to now, a fifth of the twenty-five back to 14:30.
 				assert.ok(await hinted(page, 1));
 			},

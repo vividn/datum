@@ -60,25 +60,17 @@ const back = (page, w) =>
 		(now) => Math.abs(now.from - w.from) < (w.to - w.from) / 30 && Math.abs(now.to - w.to) < (w.to - w.from) / 30
 	);
 
-const WHEN = 'section.pane[data-title="collect"] .bar [data-when]';
-
-/** A field on, which collect's time section waits for: it stands at rest beside one (`resting`). */
+/** A field on. */
 async function oneOn(app) {
 	const logged = await app.run(['switch', 'mood', 'bad', '-t', '2026-09-10T14:00:00+00:00']);
 	assert.equal(logged.code, 0, logged.stderr);
 	await app.redraw();
 }
 
-/** Collect's `time` dragged `dx` px sideways, its section opened first, as a reader would: the instant it then points at. */
+/** The clock dragged `dx` px sideways from its minutes: the instant it then points at. */
 async function dragTime(app, dx) {
 	const { page } = app;
-	const clock = page.locator(`${WHEN} [data-when-clock][aria-expanded="false"]`);
-	if ((await clock.count()) > 0) await clock.click();
-	// Done opening (da-qjq60): a press while it glides lands where `time` was.
-	await page.locator(WHEN).evaluate(async (w) => {
-		for (let a; (a = w.getAnimations({ subtree: true })).length; ) await Promise.allSettled(a.map((x) => x.finished));
-	});
-	const r = await page.locator(`${WHEN} [data-part="time"]`).first().boundingBox();
+	const r = await page.locator('[data-time-bubble] .clock').boundingBox();
 	const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
 	await page.mouse.move(x, y);
 	await page.mouse.down();

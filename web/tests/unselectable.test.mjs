@@ -4,7 +4,7 @@
 // … the sane default of almost everything should be not to allow selecting
 // text. Only text input boxes, or longer text widgets (like welcome screen, or
 // text widgets) should have selectable text». So: a long press on a collect
-// field and a drag over the time section's buttons select nothing, while the
+// field and a drag over the kind buttons select nothing, while the
 // welcome's words and an input's text still select, and an input still types
 // on the iPhone (iOS Safari has refused typing under an unselectable ancestor).
 
@@ -20,7 +20,7 @@ after(stopApp);
 
 const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } };
 const WIDGET = 'section.pane[data-title="collect"]';
-const WHEN = `${WIDGET} [data-when]`;
+const KINDS = `${WIDGET} .kinds`;
 const INPUT = `${BAR} input`;
 
 const selected = (page) => page.evaluate(() => String(getSelection()));
@@ -43,7 +43,7 @@ async function longPress(page, locator) {
 }
 
 describe('what selects', () => {
-	test('a collect field and the time section select nothing, a long press on the field included', async () => {
+	test('a collect field and the kind buttons select nothing, a long press on the field included', async () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
@@ -55,10 +55,9 @@ describe('what selects', () => {
 				await longPress(page, field);
 				assert.equal(await selected(page), '', 'the long press selected text');
 
-				const clock = page.locator(`${WHEN} [data-when-clock][aria-expanded="false"]`);
-				if ((await clock.count()) > 0) await clock.click();
-				assert.ok((await page.locator(`${WHEN} button[data-part]`).count()) > 1, 'the time section is open');
-				assert.equal(await taken(page.locator(WHEN)), '', 'the time section');
+				await page.evaluate(() => window.datum.bar.setPills([]));
+				await page.locator(KINDS).waitFor();
+				assert.equal(await taken(page.locator(KINDS)), '', 'the kind buttons');
 				assert.deepEqual(app.errors, []);
 			},
 			{ ...PHONE, home: ON_COLLECT }

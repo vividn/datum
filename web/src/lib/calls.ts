@@ -148,16 +148,11 @@ export function stepArgv(hids: string[]): string[] {
 }
 
 /**
- * A time as `-t` reads it, and a length as `dur=` does, read by the CLI with no
- * database: the nowview's empty overlay, whose `--json` says the instant
- * (`at_ms`) and the window's length (`history_minutes`). Collect's time
- * section types them (da-us1n1).
+ * A time as `-t` reads it, read by the CLI with no database: the nowview's
+ * empty overlay, whose `--json` says the instant (`at_ms`).
  */
 export function timeReadArgv(time: string): string[] {
 	return ['nowview', '--overlay', '--json', '-t', time];
-}
-export function lengthReadArgv(length: string): string[] {
-	return ['nowview', '--overlay', '--json', '--context', length];
 }
 
 /** A field's states, its spec's in its order then every other it has used, each with when it was last used: a field opened in collect (da-r48y9). */
@@ -764,8 +759,7 @@ export interface Reads {
 	kitsArgv: { rows: KitRow[] };
 	kitWidgetArgv: KitWidgetRow[];
 	layoutHistoryArgv: LayoutVersion[];
-	/** The instant `-t` names, and the length a duration reads as (collect's time section, da-us1n1). */
+	/** The instant `-t` names. */
 	timeReadArgv: { at_ms: number | null; now_ms: number };
 	statesArgv: { field: string; states: StateUse[] };
-	lengthReadArgv: { history_minutes: number };
 }

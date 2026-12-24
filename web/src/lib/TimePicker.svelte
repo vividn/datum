@@ -18,7 +18,7 @@
 	import { stepped } from '#lib/back.ts';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { dayOf, pointTo, showDate } from './CollectWhen.svelte';
+	import { dayOf, pointTo, showDate } from './when.js';
 	import { act } from './act.js';
 	import { entryTimesArgv } from './calls.js';
 	import { dateLabel, localTime } from './clock.js';

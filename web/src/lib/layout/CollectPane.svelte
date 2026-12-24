@@ -94,8 +94,6 @@
 		nowWidth,
 		/** Modify mode is on this widget (da-xi4up): its own controls are drawn, and it is otherwise still. */
 		modifying = false,
-		/** The time and duration section open, or its clock alone (da-iunoo); `onchange` hands it to the session. */
-		timeOpen = false,
 		/** The fields shown, or every field where empty (da-gfy7w). */
 		only = [],
 		epoch = 0,
@@ -111,10 +109,9 @@
 		rows?: number;
 		nowWidth?: number;
 		modifying?: boolean;
-		timeOpen?: boolean;
 		epoch?: number;
-		/** What the widget moved itself: its time section open, for the session; in modify mode its zoom, rows, side and now width, for the layout. */
-		onchange?: (moved: { zoom?: number; rows?: number; side?: 'left' | 'right'; nowWidth?: number; timeOpen?: boolean }) => void;
+		/** What the widget moved itself in modify mode: its zoom, rows, side and now width, for the layout. */
+		onchange?: (moved: { zoom?: number; rows?: number; side?: 'left' | 'right'; nowWidth?: number }) => void;
 	} = $props();
 
 	/** The selected instant, or null at now: a length ending now selects no time. */
@@ -250,8 +247,7 @@
 		{nowWidth}
 		{modifying}
 		onmodify={(moved) => onchange?.(moved)}
-		{timeOpen}
-		ontime={(timeOpen) => onchange?.({ timeOpen })}
+		kindFilter={only.length !== 1}
 		nowDoc={doc}
 		nowAt={at}
 		nowSpan={span}

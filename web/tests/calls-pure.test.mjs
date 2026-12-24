@@ -218,7 +218,6 @@ const SAMPLES = {
 	entrySpanArgv: [[HID]],
 	entryTimesArgv: [[[HID, HID]]],
 	timeReadArgv: [['9:15am'], ['yesterday 10am']],
-	lengthReadArgv: [['1.5h'], ['1:30']],
 	entriesHistoryArgv: [[[HID]], [[HID, HID]]],
 	stepArgv: [[[HID]]],
 	specDiffArgv: [['mood', 1, 1]],

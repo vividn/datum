@@ -44,7 +44,7 @@
 
 	/**
 	 * A press on the drawer, followed on the window until it lifts wherever it
-	 * lifts (CollectWhen's `closeDown`): past the slop sideways it is a drag,
+	 * lifts: past the slop sideways it is a drag,
 	 * the drawer under the finger, and it rests open past halfway.
 	 */
 	function press(down: PointerEvent) {

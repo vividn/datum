@@ -19,8 +19,8 @@ after(stopApp);
 
 const NOW = todayAt(15);
 const MINUTE = 60_000;
-const WHEN = 'section.pane[data-title="collect"] [data-when]';
-const CLOCK = `${WHEN} [data-when-clock]`;
+/** The clock's digits: a drag from their middle, the minutes, goes by one. */
+const CLOCK = '[data-time-bubble] .clock';
 const NOWVIEW = 'section.pane[data-title="nowview"]';
 const SEED = ['setup mood --verb switch --states good,bad,meh', 'switch mood bad -t 13:00'];
 
@@ -70,10 +70,8 @@ const cursorAt = async (page) => {
 	return c ? Date.parse(c.at) : null;
 };
 
-const PART = `${WHEN} [data-part="time"]`;
-
 /**
- * The time part's box once it has stopped moving (the section glides open),
+ * The clock's box once it has stopped moving,
  * and what a press at its middle meets: the element there and the pointer
  * events the window has heard since, said when the time never comes (da-w4rrn:
  * only CI's load has failed it, every press reading no time).
@@ -103,12 +101,11 @@ const aimed = (page) =>
 		const [x, y, w, h] = was;
 		const met = document.elementFromPoint(x + w / 2, y + h / 2);
 		const part = document.querySelector(sel);
-		const how = `${part.disabled ? 'disabled, ' : ''}aria-expanded ${part.getAttribute('aria-expanded')}`;
-		return { x: x + w / 2, y: y + h / 2, met: `${say(met)} ${part.contains(met) ? 'in' : 'outside'} the part, at ${was.join(',')} (${how})` };
-	}, PART);
+		return { x: x + w / 2, y: y + h / 2, met: `${say(met)} ${part.contains(met) ? 'in' : 'outside'} the clock, at ${was.join(',')}` };
+	}, CLOCK);
 
 /**
- * Press collect's `time` and drag it right until the cursor reaches `want`,
+ * Press the clock and drag it right until the cursor reaches `want`,
  * lifting and pressing again where the screen's edge stops the finger: the
  * last press is still down when it returns, with the point it is at.
  */
@@ -128,7 +125,7 @@ async function jogTo(page, want) {
 		const heard = await page.evaluate(() => window.__jogSaid());
 		told.push(`pressed at ${Math.round(x)},${Math.round(y)} of ${width}px on ${met}, read ${at === null ? 'no time' : new Date(at).toISOString()}; heard ${heard}`);
 	}
-	assert.fail(`collect's time never reached ${new Date(want).toISOString()}: ${told.join('; ')}`);
+	assert.fail(`the clock's time never reached ${new Date(want).toISOString()}: ${told.join('; ')}`);
 }
 
 /** From a press at `p`, drag left until the cursor is at `want` or before it, still pressed. */
@@ -138,7 +135,7 @@ async function jogBack(page, p, want) {
 		const at = await cursorAt(page);
 		if (at !== null && at <= want) return at;
 	}
-	assert.fail(`collect's time never came back to ${new Date(want).toISOString()}`);
+	assert.fail(`the clock's time never came back to ${new Date(want).toISOString()}`);
 }
 
 /** Wait for the window to show `at`. */
@@ -177,11 +174,10 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 		);
 
 	describe(`the now view's future, ${screen}`, () => {
-		test('it follows collect’s time past now before the lift, and is on now again once the time comes back or is cleared', async () => {
+		test('it follows the clock’s time past now before the lift, and is on now again once the time comes back or is cleared', async () => {
 			await at(async ({ page }) => {
 				const was = await shown(page);
 				assert.ok(Math.abs(was.to - NOW) < MINUTE, `the window was not on now: it ends at ${new Date(was.to).toISOString()}`);
-				if ((await page.locator(`${CLOCK}[aria-expanded="false"]`).count()) > 0) await page.locator(CLOCK).click();
 
 				const p = await jogTo(page, NOW + 120 * MINUTE);
 				await holding(page, await cursorAt(page));
@@ -193,18 +189,17 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				await jogTo(page, NOW + 120 * MINUTE);
 				await page.mouse.up();
 				await holding(page, await cursorAt(page));
-				await page.locator(`${WHEN} [data-when-clear]`).click();
-				assert.equal(await cursorAt(page), null, 'the × left a time');
+				await page.locator(CLOCK).click();
+				assert.equal(await cursorAt(page), null, 'the tap left a time');
 				await home(page, was);
 			});
 		});
 
-		test('dragged past now, the window glides after collect’s time, each step over several frames, and comes to rest on it', async () => {
+		test('dragged past now, the window glides after the clock’s time, each step over several frames, and comes to rest on it', async () => {
 			// da-8d5rq, vividn, 2026-12-03: «can we make the animation smoother in the nowview, when you pan into a
 			// future time (by dragging right on the time adjuster in the collect widget). Right now it's quite jumpy».
 			await at(async (app) => {
 				const { page } = app;
-				if ((await page.locator(`${CLOCK}[aria-expanded="false"]`).count()) > 0) await page.locator(CLOCK).click();
 				// Each frame, where the band draws ten minutes before now: one instant, whichever picture is on screen.
 				await page.evaluate(
 					([sel, t]) => {
@@ -254,7 +249,7 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 						break;
 					}
 					await page.mouse.up();
-					assert.ok(tries < 8, `no press on collect's time took: heard ${await page.evaluate(() => window.__jogSaid())}`);
+					assert.ok(tries < 8, `no press on the clock's time took: heard ${await page.evaluate(() => window.__jogSaid())}`);
 				}
 				for (let d = 16; d <= 80; d += 8) {
 					await page.mouse.move(x + d, y);
@@ -271,10 +266,10 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				const end = await still();
 				const fast = { d: 160, xs: await slice(mark, end) };
 				const back = Math.max(0, ...fast.xs.slice(1).map((v, i) => v - fast.xs[i]));
-				assert.ok(fast.xs.at(-1) < fast.xs[0] - 40, `the fast moves took the window nowhere, collect's time at ${new Date(await cursorAt(page)).toISOString()}: ${fast.xs.map(Math.round).join(' ')}`);
+				assert.ok(fast.xs.at(-1) < fast.xs[0] - 40, `the fast moves took the window nowhere, the clock's time at ${new Date(await cursorAt(page)).toISOString()}: ${fast.xs.map(Math.round).join(' ')}`);
 				// A lag counted twice came back 7-12 px, a frame dated before the step 0.6-5 px.
 				assert.ok(back <= 0.5, `dragged on, the band came back ${back.toFixed(2)}px in one frame: ${fast.xs.map((v) => v.toFixed(1)).join(' ')}`);
-				assert.ok((await cursorAt(page)) > NOW + 20 * MINUTE, 'the drag never took collect’s time past now');
+				assert.ok((await cursorAt(page)) > NOW + 20 * MINUTE, 'the drag never took the clock’s time past now');
 				const said = (m) => `at +${m.d}px: ${m.xs.map(Math.round).join(' ')}`;
 				for (const m of moves) assert.ok(m.xs.every(Number.isFinite), `ten minutes before now left the picture, ${said(m)}`);
 				const steps = moves.map((m) => ({ ...m, by: Math.abs(m.xs.at(-1) - m.xs[0]), most: Math.max(0, ...m.xs.slice(1).map((v, i) => Math.abs(v - m.xs[i]))) }));
@@ -282,7 +277,7 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				assert.ok(steps.some((s) => s.by > 40), `no move took the window far: ${steps.map(said).join('; ')}`);
 				for (const s of steps.filter((s) => s.by >= 8)) assert.ok(s.most <= s.by / 2, `a move's ${Math.round(s.by)}px came ${Math.round(s.most)}px in one frame, ${said(s)}`);
 
-				// At rest where the window goes with no glide: under reduced motion, collect's time pointed away and back.
+				// At rest where the window goes with no glide: under reduced motion, the clock's time pointed away and back.
 				await page.mouse.up();
 				await still();
 				const t = await cursorAt(page);
@@ -351,7 +346,7 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				const hinted = await look('.preview', (all) => all.length === 2);
 				const [hbox, harrow] = ['rect', 'path'].map((tag) => hinted.m.find((h) => h.tag === tag));
 				const at12 = xOf(hinted.w, NOW + 12 * MINUTE);
-				assert.ok(Math.abs(hbox.left - at12) <= 2, `the hint does not start at collect's time: ${Math.round(hbox.left)}px against ${Math.round(at12)}px`);
+				assert.ok(Math.abs(hbox.left - at12) <= 2, `the hint does not start at the clock's time: ${Math.round(hbox.left)}px against ${Math.round(at12)}px`);
 				assert.ok(hbox.right - hbox.left <= 10, `the hint runs ${Math.round(hbox.right - hbox.left)}px, not a box`);
 				assert.ok(Math.abs(harrow.left - hbox.right) <= 2 && harrow.right - harrow.left > 4, `no arrow out of the hint: ${JSON.stringify(hinted.m)}`);
 			});

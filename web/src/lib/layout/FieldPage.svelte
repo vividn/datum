@@ -7,7 +7,7 @@
 	in the tail, then the action buttons change to be relevant for entries», «beneath all that, have 3 large
 	buttons: Appearance … Data … Aliases», and «any defined aliases should appear in the action button section».
 	So: the tail, filtered by the field pill; under it the field's log buttons, its kind's word and «+» (vividn, 20:31: «for now it could be moment+», no ›: a sheet
-	holding Collect on this field alone, its time section open), and a button for each alias of the person's
+	holding Collect on this field alone), and a button for each alias of the person's
 	that logs to it; with an entry selected, that entry's commands (#lib/entryActs.ts) instead. Every one is the
 	commands widget's circle (`button.command.round`). At the foot, setup on the field at a tab.
 
@@ -110,9 +110,8 @@
 		return aliases.filter((a) => a.source === 'user' && fieldOf(a) === field);
 	});
 
-	/** «moment+»: Collect on this field alone, its time section open. */
+	/** «moment+»: Collect on this field alone. */
 	let more = $state(false);
-	let timeOpen = $state(true);
 
 	$effect(() => void ($selected.length && knowReadOnly()));
 	let entryOpen = $state(false);
@@ -232,7 +231,7 @@
 
 {#if more}
 	<Sheet title="{word} {field}" bind:open={more} widget beside data-log-sheet={field}>
-		<CollectPane only={[field]} {timeOpen} {epoch} onchange={(m) => m.timeOpen !== undefined && (timeOpen = m.timeOpen)} />
+		<CollectPane only={[field]} {epoch} />
 	</Sheet>
 {/if}
 {#if changing}

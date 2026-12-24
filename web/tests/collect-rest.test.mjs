@@ -25,18 +25,8 @@ const ROOM = 'section.pane[data-title="collect"] .bar .collect .room';
 /** The now strip: one for the fields, a field's view and the entries', beside the room and not in it (da-rh5oa). */
 const STRIP = 'section.pane[data-title="collect"] .bar > [data-strip]';
 
-/**
- * What the time and duration section (da-us1n1) takes past the strip, as a
- * box: closed, its clock's far half, the clock standing on the strip's edge
- * (da-qjq60); open, the section.
- */
-const beside = (page, side) =>
-	page.locator('section.pane[data-title="collect"] .bar [data-when]').evaluate((when, side) => {
-		const [w, c] = [when, when.querySelector('[data-when-clock]')].map((e) => e.getBoundingClientRect());
-		const strip = when.closest('section.pane').querySelector('[data-strip]').getBoundingClientRect();
-		const [from, to] = side === 'right' ? [Math.min(w.left, c.left), strip.left] : [strip.right, Math.max(w.right, c.right)];
-		return { x: from, width: to - from };
-	}, side);
+/** The kind buttons' box, which stand past the strip. */
+const beside = (page) => page.locator('section.pane[data-title="collect"] .kinds').boundingBox();
 
 /** A phone on collect, its main tab, tall enough for rows. */
 const AT_REST = { ...PHONE, home: ON_COLLECT, clock: todayAt(15) };
@@ -206,8 +196,8 @@ describe('collect at rest', () => {
 				const near = (s) => (side === 'left' ? s.left : -s.right);
 				const far = (s) => (side === 'left' ? s.right : -s.left);
 				const room = await page.locator(ROOM).boundingBox();
-				// On its side: past the time and duration section beside the strip (da-us1n1).
-				const by = await beside(page, side);
+				// On its side: past the kind buttons beside the strip.
+				const by = await beside(page);
 				const spots = await until(
 					() => settled(page),
 					(spots) => {
@@ -221,7 +211,7 @@ describe('collect at rest', () => {
 				assert.ok(far(work) < wide, `work's row is the narrower: ${far(work)} against ${wide}`);
 				assert.ok(near(next) - far(work) <= 2 * 6 + 1, `${next.field} ${near(next) - far(work)}px past work, the widest row ending at ${wide}`);
 				// Drawn, not under the backing the panned rows go under: each in the room, read among them (walk
-				// past the room's edge since the time and duration section, da-us1n1, stands beside the strip).
+				// past the room's edge since the kind buttons stand beside the strip).
 				const shown = spots.filter((s) => s.section === 'recent' && s.left >= room.x && s.right <= room.x + room.width);
 				assert.ok(shown.some((s) => s.field === 'read'), JSON.stringify(shown));
 				for (const s of shown) {
@@ -741,10 +731,10 @@ describe('collect at rest: the active fields pan with their rows', () => {
 	/** A few active fields, one a row so the section is narrow (the parent froze it under half the widget), and more in the middle row than any room holds. */
 	const MANY = Array.from({ length: 20 }, (_, i) => at(`field_${String(i).padStart(2, '0')}`, 'occur', 0.5));
 	const ACTIVE = [at('mood', 'switch', 0.5, { allowed_states: ['good'] }), at('work', 'start', 0.9), at('tea', 'start', 0.1)];
-	const STAY = ['section.pane[data-title="collect"] [data-strip]', 'section.pane[data-title="collect"] [data-when]'];
+	const STAY = ['section.pane[data-title="collect"] [data-strip]', 'section.pane[data-title="collect"] .kinds'];
 
 	for (const [name, screen] of Object.entries(SCREENS))
-		test(`${name}: a pan moves every field the same, the active ones too; the strip and the time section stay`, async () => {
+		test(`${name}: a pan moves every field the same, the active ones too; the strip and the kind buttons stay`, async () => {
 			await withApp(async (app) => {
 				await seeded(app, [...ACTIVE, ...MANY, 'switch mood good', 'start work', 'start tea']);
 				const { page } = app;
@@ -766,7 +756,7 @@ describe('collect at rest: the active fields pan with their rows', () => {
 				const moved = Object.fromEntries(after.map((s) => [s.field, s.left - before.find((b) => b.field === s.field).left]));
 				assert.ok(Math.abs(moved.field_00 + 80) <= 2, `the rows panned ${moved.field_00}px of 80`);
 				for (const f of ['mood', 'work', 'tea']) assert.ok(Math.abs(moved[f] - moved.field_00) <= 1, `${f} panned ${moved[f]}px, the rows ${moved.field_00}px`);
-				assert.deepEqual(await stay(), stood, 'the strip or the time section moved');
+				assert.deepEqual(await stay(), stood, 'the strip or the kind buttons moved');
 			}, screen);
 		});
 });
