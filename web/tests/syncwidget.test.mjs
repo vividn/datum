@@ -130,6 +130,8 @@ const links = (page) =>
 		.evaluateAll((lis) => lis.map((li) => [li.className, li.textContent.replace(/\s+/g, ' ').trim(), [...li.querySelectorAll('.dot')].at(-1)?.dataset.on]));
 const relayDot = (page) => page.locator(`${WIDGET} .links li.relay .dot`).first().getAttribute('data-on');
 
+const relayLabel = (page) => page.locator(`${WIDGET} .links li.relay .dot`).first().getAttribute('aria-label');
+
 /** Each device's row in `db`'s column as `[label, mark]`, top to bottom. */
 const lines = (page, db = 'home') =>
 	page.locator(ROWS).evaluateAll((trs, db) => trs.map((tr) => [tr.querySelector('th').textContent, tr.querySelector(`td[data-db="${db}"]`)?.dataset.mark]), db);
@@ -570,6 +572,27 @@ describe('the sync widget', () => {
 		}, DESKTOP);
 	});
 
+	test('the relay’s dot says what the leader found, though the pane’s own read finds no chain (da_ss3f61sh)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			await app.goto('/sync');
+			await rowsDrawn(page, 1);
+			// The page's own leader may post too: said again until the dot reads it.
+			const said = (state, want) =>
+				until(
+					async () => {
+						await page.evaluate((state) => new BroadcastChannel('datum-sync').postMessage({ state }), { db: 'datum', endpoint: 'here', peers: {}, ...state });
+						return relayLabel(page);
+					},
+					(label) => want.test(label)
+				);
+			await said({ relayed: true }, /^relay connected/);
+			assert.equal(await relayDot(page), 'true');
+			await said({ relayed: false, unrelayed: 'refused by the relay' }, /^relay off: refused by the relay/);
+			assert.equal(await relayDot(page), 'false');
+		}, DESKTOP);
+	});
+
 	test('the syncing mark follows the worker’s broadcast, and a device not reachable is grey', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
@@ -603,15 +626,17 @@ describe('the sync widget', () => {
 				until(
 					async () => {
 						const peers = { [phone]: { label: 'phone', reach: reach[0] }, [tablet]: { label: 'tablet', reach: reach[1] } };
-						await page.evaluate((state) => new BroadcastChannel('datum-sync').postMessage({ state }), { db: 'home', relayed, peers });
+						await page.evaluate((state) => new BroadcastChannel('datum-sync').postMessage({ state }), { db: 'home', endpoint: 'here', relayed, unrelayed: relayed ? undefined : 'refused by the relay', relayAt: new Date(2020, 0, 1, 12, 13, 33).getTime(), peers });
 						return (await links(page))[0];
 					},
 					([, text]) => text === want
 				);
-			assert.equal((await said(false, ['offline', 'offline'], '⤷ relay → 0 online devices'))[2], 'false');
+			assert.equal((await said(false, ['offline', 'offline'], '⤷ relay off → 0 online devices'))[2], 'false');
+			assert.match(await relayLabel(page), /^relay off: refused by the relay \(at \d\d:13:33\)$/);
 			assert.equal(await relayDot(page), 'false', 'not connected: a red dot');
 			assert.equal((await said(true, ['online', 'reachable'], '⤷ relay → 2 online devices'))[2], 'true');
 			assert.equal(await relayDot(page), 'true', 'connected: a green dot');
+			assert.match(await relayLabel(page), /^relay connected \(at \d\d:13:33\)$/);
 			assert.equal((await said(true, ['online', 'offline'], '⤷ relay → 1 online device'))[2], 'true');
 			// A browser's iroh is relay-only: none direct. No vault, so no sync relay line.
 			assert.deepEqual((await links(page)).slice(1), [['direct', '⤷ 0 devices (direct connection)', 'false']]);

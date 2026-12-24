@@ -135,6 +135,8 @@ export interface SyncState {
 	relayed?: boolean;
 	/** Why it holds none, in words, while it does not (da_r50fo0he). */
 	unrelayed?: string;
+	/** When it was last asked, ms since the epoch. */
+	relayAt?: number;
 	/** Why its setup or endpoint could not start, while it cannot (da_r50fo0he). */
 	broken?: string;
 	/** How its last session failed, or what it refused or left waiting, in a sentence, until one ends well (da_r50fo0he). */
@@ -488,6 +490,7 @@ export class Leader {
 	/** Its endpoint held its relay connection when last asked (da-aw109), and why not when it did not (da_r50fo0he). */
 	relayed = false;
 	unrelayed?: string;
+	relayAt?: number;
 	/** Why the last read of its setup, or its endpoint's bind, failed. */
 	broken?: string;
 	/** How the last session failed, with whom. */
@@ -560,6 +563,8 @@ export class Leader {
 		this.notices = status?.notices ?? [];
 		this.peers = likeliest((status?.members ?? []).filter((p): p is Peer => !p.revoked && !!p.addr));
 		if (listed) await this.start();
+		// Left its chain: the endpoint it was bound with is no longer its own, nor is that one's relay.
+		else (this.endpoint = this.unrelayed = this.relayAt = undefined), (this.relayed = false);
 		// It joined as the name its admit records: one it was told stays, the
 		// suggestion goes for the assembled label, as after a join not cut short.
 		const named = this.label === suggestedLabel(this.db) ? unsetRenameArgv() : renameArgv(this.label);
@@ -588,6 +593,7 @@ export class Leader {
 		if ((why ?? undefined) !== this.unrelayed || this.relayed !== (why === null)) this.note(why === null ? 'relay connected' : `relay: ${why}`, why !== null, 'relay');
 		this.relayed = why === null;
 		this.unrelayed = why ?? undefined;
+		this.relayAt = Date.now();
 		this.post();
 	}
 
@@ -899,8 +905,8 @@ export class Leader {
 			const trying = !open && this.busy.has(p.endpoint) ? true : undefined;
 			peers[p.endpoint] = { label: p.label, reach, lastSeen, trying, error: this.errors.get(p.endpoint), waiting: this.waits.get(p.endpoint) };
 		}
-		const { db, endpoint, paused, vaulted, applying, notices, relayed, unrelayed, broken, failed, log } = this;
-		return { db, endpoint, paused, vaulted, applying, notices, relayed, unrelayed, broken, failed, log, peers };
+		const { db, endpoint, paused, vaulted, applying, notices, relayed, unrelayed, relayAt, broken, failed, log } = this;
+		return { db, endpoint, paused, vaulted, applying, notices, relayed, unrelayed, relayAt, broken, failed, log, peers };
 	}
 
 	post(): void {

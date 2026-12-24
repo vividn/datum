@@ -329,7 +329,13 @@
 	 * information is unnecessarily alarming».
 	 */
 	const ours = $derived($syncStates[db]);
-	const relayIs = $derived(!cur.chain ? 'off' : cur.paused ? 'paused' : ours?.relayed ? 'connected' : 'not connected');
+	/** As the leader last found it (`checkRelay`), as the logs say it: never this pane's own read of the chain (da_ss3f61sh). */
+	const relayIs = $derived(cur.paused ? 'paused' : ours?.endpoint && ours.relayed ? 'connected' : 'off');
+	const relaySaid = $derived.by(() => {
+		if (relayIs === 'paused') return 'relay paused';
+		const why = relayIs === 'off' ? `: ${ours?.endpoint ? (ours.unrelayed ?? 'connecting') : (ours?.broken ?? 'not syncing')}` : '';
+		return `relay ${relayIs}${why}${ours?.endpoint && ours.relayAt ? ` (at ${clockSecondsLabel(new Date(ours.relayAt))})` : ''}`;
+	});
 	/** The sync logs open in place of the widget, and an error in them under 15 minutes old (da_xjct6cm1). */
 	let logsOpen = $state(false);
 	const alarm = $derived(!!ours?.log?.some((l) => l.error && +$now - l.at < 15 * 60_000));
@@ -1260,8 +1266,8 @@
 		</header>
 		<ul class="links selectable" data-db={db}>
 			<li class="relay" data-relay={relayIs}>
-				<!-- Green connected, red not, grey paused or off (da_xjct6cm1); why it is not is in the sync logs. -->
-				⤷ <span class="dot" role="img" aria-label="relay {relayIs}" title="relay {relayIs}" data-on={relayIs === 'connected' ? 'true' : relayIs === 'not connected' ? 'false' : 'idle'}></span>relay{relayIs === 'paused' || relayIs === 'off' ? ` ${relayIs}` : ''} →
+				<!-- Green connected, red not, grey paused or with no endpoint (da_xjct6cm1); its label says why, and when that was found. -->
+				⤷ <span class="dot" role="img" aria-label={relaySaid} title={relaySaid} data-on={relayIs === 'connected' ? 'true' : relayIs === 'off' && ours?.endpoint ? 'false' : 'idle'}></span>relay{relayIs === 'connected' ? '' : ` ${relayIs}`} →
 				<span class="dot" data-on={onlineNow > 0}></span>{plural(onlineNow, 'online device')}
 			</li>
 			<li class="direct">⤷ <span class="dot" data-on={DIRECT > 0}></span>{plural(DIRECT, 'device')} (direct connection)</li>

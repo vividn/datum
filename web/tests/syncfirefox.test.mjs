@@ -88,7 +88,7 @@ for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
 					await back(app);
 
 					await own.stop();
-					await app.page.locator(`${PANE} .links li.relay[data-relay="not connected"]`).waitFor({ timeout: 60_000 });
+					await app.page.locator(`${PANE} .links li.relay[data-relay="off"]`).waitFor({ timeout: 60_000 });
 					const relayLine = await trouble(app, 'relay');
 					await relayLine.waitFor({ timeout: 60_000 });
 					const said = await relayLine.innerText();
