@@ -638,6 +638,8 @@ fn the_chain_list_goes_to_both_relays_and_either_one_serves() {
     let renew = |ours: &str, n0: &str| {
         let out = a
             .cmd(&["sync", "account", "--renew"])
+            // The date it prints is the reader's, and is taken from a UTC one below.
+            .env("TZ", "UTC")
             .env("DATUM_SYNC_PKARR", format!("{ours}#365,{n0}"))
             .env("DATUM_ACCOUNT", PRF)
             .stdin(Stdio::null())
