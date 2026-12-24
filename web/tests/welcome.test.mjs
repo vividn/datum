@@ -29,7 +29,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, manage, more, rootMenuButton, pane, rootTab, settled, titledPane, titles } from './support/layout.mjs';
+import { DESKTOP, PHONE, manage, more, rootMenuButton, pane, rootTab, settled, titledPane, titles } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { BAR, fold, unfold } from './support/bar.mjs';
 import { relayed, startRelay, withWallClock } from './support/sync.mjs';
@@ -282,6 +282,38 @@ describe('a first visit', () => {
 				FRESH_DESKTOP
 			);
 		});
+
+	// It flies over the tabs, and a tab pressed just then was the name's (temptab.test.mjs, red on a slow runner; da_929e0508).
+	test('the flying name takes no press from the tabs it passes over', async () => {
+		await withApp(async ({ page }) => {
+			await home(page).waitFor();
+			const { flew, taken } = await page.evaluate(async () => {
+				const menu = document.querySelector('.root-bar .brand').closest('.brand-menu');
+				void window.datum.shell.open('collect');
+				const taken = new Set();
+				let flew = 0;
+				for (let still = 0; still < 60 && !(flew && !menu.getAnimations().length); still++) {
+					await new Promise(requestAnimationFrame);
+					const [flight] = menu.getAnimations();
+					if (!flight) continue;
+					// Its whole way, however few frames a slow runner draws.
+					flight.pause();
+					for (let t = 0; t < 320; t += 10, flew++) {
+						flight.currentTime = t;
+						for (const tab of document.querySelectorAll('.root-bar [role="tab"]')) {
+							const r = tab.getBoundingClientRect();
+							for (const y of [0.2, 0.5, 0.8])
+								if (menu.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height * y))) taken.add(tab.dataset.layout);
+						}
+					}
+					flight.finish();
+				}
+				return { flew, taken: [...taken] };
+			});
+			assert.ok(flew > 0, 'no flight was seen');
+			assert.deepEqual(taken, []);
+		}, { ...PHONE, home: { names: ['welcome', 'fieldlist', 'collect'], active: 0, temp: null } });
+	});
 
 	// Help has its own front page (da_2gugwb0d): Home's sections are Home's alone.
 	test("Help's front page is its own line and what datum is, none of Home's sections", async () => {

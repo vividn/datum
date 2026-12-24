@@ -117,6 +117,7 @@ laid out the same way.
   under the input bar, a rail down a wide screen's left. The tabs are ONE ordered list, on
   PAGES a swipe, a dot or PageUp/PageDown turns (da_3bm7lfg2); a page shows (da_i6mpb36b): `BAR_TABS`, six, all level at a phone's foot, the database's name (Brand.svelte)
   at the left under them and the pages' dots and arrows in the middle of its row (da_wf1dkjjt), and down the rail as many as fit, the name at its foot and the clock and the dur bubble before the input bar's `❯` (da_3ly03xq7).
+  A swipe's pages follow the finger side by side, and a lift goes on at its speed: past half the bar, where its momentum would carry it, is the next page, else it springs back (`off`, da_929e0508).
   A resize changes only how many. In the middle of the page shown, whichever it is, stands the one TEMPORARY tab (`Tab.temp`, da_t8tn2xum), smaller
   and dotted: whatever opens a layout from elsewhere opens it there (`swapIn`, shell.ts), in place of the one before it. It closes
   20 s after it is left, a hand sweeping once round behind it (`.sweep`, da_q7v3vjf7; back on it, the sweep is off), or at a reload, and dropped among the others by a hold and a drag it is one of them (`placeTab`). The last entry, after the last tab on whatever page that falls, is a «+» (da_18rftrrl): a pick from its chooser is a tab in that place, and the

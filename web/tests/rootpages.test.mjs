@@ -53,6 +53,103 @@ test('a swipe on the bar turns its page, each with the «⋯» in its middle', (
 		{ ...PHONE, home: HOME }
 	));
 
+/** A finger on the bar: `to(dx, ms)` moves it to `dx` px from where it went down, `ms` later; `up(ms)` lifts it. */
+async function finger(page) {
+	const cdp = await page.context().newCDPSession(page);
+	const box = await page.locator('nav.root-bar').boundingBox();
+	const [x, y] = [box.x + box.width * 0.7, box.y + 20];
+	let timestamp = Date.now() / 1000;
+	const send = (type, touchPoints, ms) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints, timestamp: (timestamp += ms / 1000) });
+	await send('touchStart', [{ x, y }], 0);
+	return { to: (dx, ms) => send('touchMove', [{ x: x + dx, y }], ms), up: (ms) => send('touchEnd', [], ms) };
+}
+
+/** Where a tab or a passing page's first tab is, across the screen. */
+const leftOf = (page, selector) => page.locator(`nav.root-bar ${selector}`).first().evaluate((el) => el.getBoundingClientRect().left);
+
+// da_929e0508, vividn, 2026-12-24: «add nice swiping animation between pages of the tab bar», «follow and have momentum».
+test('the tabs follow the finger, the next page beside them; a slow short swipe springs back, a fast one goes a page on', () =>
+	withApp(
+		async ({ page, errors }) => {
+			await until(() => bar(page), (b) => b.join() === FIRST.join());
+			const tab = '[data-layout="welcome"]';
+			const home = await leftOf(page, tab);
+			const width = await page.locator('nav.root-bar').evaluate((nav) => nav.clientWidth);
+			const on = (n) => page.locator(`nav.root-bar .dot.on[aria-label="page ${n} of 2"]`).waitFor();
+			const near = (a, b) => assert.ok(Math.abs(a - b) < 1, `${a} is not ${b}`);
+
+			let touch = await finger(page);
+			await touch.to(-10, 100);
+			await until(() => leftOf(page, tab), (x) => Math.abs(x - (home - 10)) < 1);
+			await touch.to(-90, 400);
+			await until(() => leftOf(page, tab), (x) => Math.abs(x - (home - 90)) < 1);
+			near(await leftOf(page, '.passing .tab'), home - 90 + width);
+			if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/rootpages-midswipe.png` });
+			await touch.up(300);
+			await until(() => page.locator('nav.root-bar.sliding').count(), (n) => n === 0);
+			await on(1);
+			near(await leftOf(page, tab), home);
+
+			// As far, and fast.
+			touch = await finger(page);
+			for (const dx of [-30, -60, -90]) await touch.to(dx, 16);
+			await touch.up(8);
+			await on(2);
+			await until(() => bar(page), (b) => b.join() === LAST.join());
+			near(await leftOf(page, '[data-layout="cli"]'), home);
+
+			// No page that way: it gives, less than the finger goes, and comes back.
+			touch = await finger(page);
+			await touch.to(-150, 100);
+			const given = await until(() => leftOf(page, '[data-layout="cli"]'), (x) => x < home - 1);
+			assert.ok(given > home - 100, `it went ${home - given}`);
+			await touch.up(8);
+			await until(() => page.locator('nav.root-bar.sliding').count(), (n) => n === 0);
+			await on(2);
+			near(await leftOf(page, '[data-layout="cli"]'), home);
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, home: HOME }
+	));
+
+test('a tab lifted by a second finger mid-swipe ends the swipe, the tabs back in their places', () =>
+	withApp(
+		async ({ page }) => {
+			await until(() => bar(page), (b) => b.join() === FIRST.join());
+			const cdp = await page.context().newCDPSession(page);
+			const send = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+			const box = await page.locator('nav.root-bar').boundingBox();
+			const one = (dx) => ({ id: 1, x: box.x + box.width * 0.7 + dx, y: box.y + 20 });
+			await send('touchStart', one(0));
+			await send('touchMove', one(-60));
+			await page.locator('nav.root-bar.sliding').waitFor();
+			const tab = await page.locator('nav.root-bar [data-layout="collect"]').boundingBox();
+			const two = { id: 2, x: tab.x + tab.width / 2, y: tab.y + 20 };
+			await send('touchStart', one(-60), two);
+			await page.locator('nav.root-bar [data-dragging]').waitFor();
+			await send('touchMove', one(-70), two);
+			await until(() => page.locator('nav.root-bar.sliding').count(), (n) => n === 0);
+			await send('touchEnd');
+		},
+		{ ...PHONE, home: HOME }
+	));
+
+test('under reduced motion a swipe turns the page and moves no tab', () =>
+	withApp(
+		async ({ page }) => {
+			await page.emulateMedia({ reducedMotion: 'reduce' });
+			await until(() => bar(page), (b) => b.join() === FIRST.join());
+			const home = await leftOf(page, '[data-layout="welcome"]');
+			const touch = await finger(page);
+			for (const dx of [-30, -60, -90]) await touch.to(dx, 16);
+			await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+			assert.equal(await leftOf(page, '[data-layout="welcome"]'), home);
+			await touch.up(8);
+			await until(() => bar(page), (b) => b.join() === LAST.join());
+		},
+		{ ...PHONE, home: HOME }
+	));
+
 test('PageDown and PageUp turn the page; a pick from the «+» joins the tabs', () =>
 	withApp(
 		async ({ page }) => {

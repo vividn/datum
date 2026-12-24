@@ -41,7 +41,9 @@ layout.subscribe((l) => {
 		const dx = from.left + from.width / 2 - (to.left + to.width / 2);
 		const dy = from.top + from.height / 2 - (to.top + to.height / 2);
 		// One scale for both axes: the same name in the same face at both ends keeps its aspect.
-		el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${from.height / to.height})` }, { transform: 'none' }], {
+		// On its way it takes no press: it passes over the root tabs.
+		const pointerEvents = 'none';
+		el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${from.height / to.height})`, pointerEvents }, { transform: 'none', pointerEvents }], {
 			duration: FLIGHT_MS,
 			easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 		});

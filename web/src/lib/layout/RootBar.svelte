@@ -14,8 +14,8 @@
 	leaving the number dynamic based on screen size is a good idea in general»). The tabs are one ordered list, and
 	the bar shows it in PAGES (da_3bm7lfg2), `places` a page: on a phone `BAR_TABS`, half either side of the middle;
 	on a wide screen the rail, as many as fit. A sideways swipe on the bar, a dot, a triangle beside the dots, or
-	PageUp/PageDown on a tab turns the page, round the ends where `wrapTabs` says. A resize changes only how many
-	show. THE LAST ENTRY IS A «+» (da_18rftrrl), vividn, 2026-12-22: «the final entry in the tab bar list should be a +
+	PageUp/PageDown on a tab turns the page, a swipe's following the finger (da_929e0508),
+	round the ends where `wrapTabs` says. A resize changes only how many show. THE LAST ENTRY IS A «+» (da_18rftrrl), vividn, 2026-12-22: «the final entry in the tab bar list should be a +
 	which let's you select a layout to go there … It should animate smoothly over the tab curve». It stands in the
 	place after the last tab, on a page of its own where the last is full, and opens the chooser: every layout not on
 	the bar, and «+ New layout». The pick is a tab in that place, the «+» sliding one on, its page turning with it.
@@ -91,6 +91,8 @@
 	import { BAR_TABS, activate, chooseInto, close, holdsWidget, keepTab, modified, openBlank, placeTab, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions, wrapTabs } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { swallowTail } from '#lib/hold.ts';
+	import { TAU } from '#lib/detent.ts';
+	import { speedOver, tracked, type Sample } from '#lib/grip.ts';
 	import { addEdge, setRootKey, setTall } from './tree.js';
 	import type { BarEdge, Tab } from './types.js';
 	import { isSplit } from './types.js';
@@ -160,11 +162,12 @@
 		watch.observe(el);
 		return () => watch.disconnect();
 	});
-	/** The tabs this page shows, each by its index in the list and where it stands, the temporary one in the middle. */
-	const bar = $derived.by(() => {
-		const on = own.slice(page * places, (page + 1) * places).map((b, p) => ({ ...b, at: stand(p) }));
+	/** The tabs page `k` shows, each by its index in the list and where it stands, the temporary one in the middle. */
+	const shownOn = (k: number) => {
+		const on = own.slice(k * places, (k + 1) * places).map((b, p) => ({ ...b, at: stand(p) }));
 		return temp ? on.toSpliced(half, 0, { ...temp, at: half }) : on;
-	});
+	};
+	const bar = $derived(shownOn(page));
 	/**
 	 * How many places wide the middle is, slightly smaller than a tab, with a temporary tab or its «⋯» alike, so no
 	 * other tab moves for one (da_q7v3vjf7). A row, down the rail.
@@ -194,25 +197,87 @@
 		wide.current
 			? `grid-area: ${Math.round(at) + 1} / 1; translate: 0 calc(${at - Math.round(at)} * (100% + 2px))`
 			: `grid-area: 1 / 1; inline-size: ${(100 * size) / of}%; translate: ${(100 * at) / size}% ${-6 * up}px; scale: ${1 + 0.14 * up}`;
-	/** How far a touch goes sideways, and mostly sideways, to turn the page. */
+	/**
+	 * THE TABS FOLLOW THE FINGER (da_929e0508), vividn, 2026-12-24: «add nice swiping animation between pages of the tab
+	 * bar», «follow and have momentum». The pages stand side by side, each the bar's width: `off` is how far, in px, the
+	 * page shown is from its place. A lift that turns the page counts `off` from the new one at once, and a spring
+	 * brings it to 0 from the finger's speed. Under reduced motion `off` stays 0.
+	 */
+	let off = $state(0);
+	/** The bar's width, as a swipe begins. */
+	let span = $state(1);
+	/** The page `by` from the one shown; below 0, there is none. */
+	const beside = (by: number) => {
+		const k = page + by;
+		return pages > 1 && $wrapTabs ? ((k % pages) + pages) % pages : k < pages ? k : -1;
+	};
+	/** `off` as drawn: stretched, toward a side with no page. */
+	const slid = $derived(beside(-Math.sign(off)) < 0 ? off / (2 + Math.abs(off) / 100) : off);
+	/** The other pages in sight, by how many pages from the one shown. */
+	const passing = $derived(slid ? [0, 1].map((n) => Math.floor(-slid / span) + n).filter((by) => by && beside(by) >= 0) : []);
+	/** How far a touch goes sideways, and mostly sideways, before the tabs move with it, and before its lift can turn the page. */
+	const SLOP = 6;
 	const SWIPE = 40;
-	/** A touch's start on the bar: a sideways swipe turns the page. */
-	let swipe: { id: number; x: number; y: number } | null = null;
+	/** The spring's time constant, in ms, critically damped: most of the way in 200. */
+	const SPRING = 50;
+	/** A touch on the bar, and, once it is a swipe, the `off` it began from. */
+	let swipe: { id: number; x: number; y: number; from?: number; track: Sample[] } | null = null;
+	let frame = 0;
+	$effect(() => () => cancelAnimationFrame(frame));
 	function swipeDown(e: PointerEvent) {
 		// Not from a dot or the middle's «⋯», a small target, where a turn would be a surprise.
-		if ((e.target as Element).closest('.dots, .opener')) return;
-		if (e.pointerType === 'touch' && !swipe) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+		if ((e.target as Element).closest('.dots, .opener') || $picking || $editing) return;
+		if (e.pointerType === 'touch' && !swipe) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, track: tracked([], e.clientX, e.timeStamp) };
+	}
+	function swipeMove(e: PointerEvent) {
+		if (!swipe || e.pointerId !== swipe.id) return;
+		// A tab that is up is being moved, and turns no page.
+		if (strip?.querySelector('[data-dragging]')) {
+			// Lifted by a second finger, this one's swipe under way.
+			if (swipe.from !== undefined) settle(0);
+			swipe = null;
+			return;
+		}
+		swipe.track = tracked(swipe.track, e.clientX, e.timeStamp);
+		const dx = e.clientX - swipe.x;
+		if (swipe.from === undefined) {
+			if (Math.abs(dx) <= SLOP || Math.abs(dx) < 1.5 * Math.abs(e.clientY - swipe.y)) return;
+			// Caught where a glide has it.
+			cancelAnimationFrame(frame);
+			swipe.from = off;
+			span = nav!.clientWidth;
+		}
+		if (!prefersReducedMotion.current) off = swipe.from + dx;
 	}
 	function swipeUp(e: PointerEvent) {
 		if (!swipe || e.pointerId !== swipe.id) return;
-		const dx = e.clientX - swipe.x;
-		const dy = e.clientY - swipe.y;
+		const { x, from, track } = swipe;
 		swipe = null;
-		// A tab that is up is being moved, and turns no page.
-		if (strip?.querySelector('[data-dragging]')) return;
-		if (Math.abs(dx) < SWIPE || Math.abs(dx) < 1.5 * Math.abs(dy) || $picking) return;
-		swallowTail();
-		turn(page + (dx < 0 ? 1 : -1));
+		if (from === undefined) return;
+		const lifted = e.type === 'pointerup';
+		const dx = e.clientX - x;
+		const speed = lifted ? speedOver(track, e.clientX, e.timeStamp) : 0;
+		// Where its momentum would carry it: past half the bar, the way it went, is the next page.
+		if (lifted && Math.abs(dx) >= SWIPE && Math.sign(dx) * (dx + speed * TAU) > span / 2) {
+			swallowTail();
+			const by = -Math.sign(dx);
+			if (beside(by) >= 0) {
+				turn(page + by);
+				if (!prefersReducedMotion.current) off += by * span;
+			}
+		}
+		if (off) settle(speed);
+	}
+	/** `off` to 0, going on from `speed` px/ms. */
+	function settle(speed: number) {
+		const [from, began] = [off, performance.now()];
+		const step = (now: number) => {
+			const t = Math.max(0, now - began);
+			off = (from + (speed + from / SPRING) * t) * Math.exp(-t / SPRING);
+			if (t < SPRING || Math.abs(off) > 0.5) frame = requestAnimationFrame(step);
+			else off = 0;
+		};
+		frame = requestAnimationFrame(step);
 	}
 	const active = $derived(tabs[$layout.root.active] as Tab | undefined);
 	const name = $derived(active?.layout);
@@ -622,7 +687,7 @@
 </script>
 
 <!-- A swipe's lift is heard wherever it lands (pointer-lift.test.mjs). -->
-<svelte:window onkeydown={onModeKey} onpointerup={swipeUp} onpointercancel={(e) => e.pointerId === swipe?.id && (swipe = null)} />
+<svelte:window onkeydown={onModeKey} onpointerup={swipeUp} onpointercancel={swipeUp} />
 
 <header class="top-bar">
 	<span class="brand" title="{__DATUM_VERSION__} · {__DATUM_COMMIT__}"
@@ -693,11 +758,14 @@
 	class:narrow={narrow.current && !wide.current}
 	class:clocked={wide.current && inputless}
 	class:modified={dirty}
+	class:sliding={slid !== 0}
 	style:--pages={pages}
+	style:--slid="{slid}px"
 	aria-busy={!ready}
 	aria-label="layouts"
 	data-layout-mode={$editing ? '' : undefined}
 	onpointerdown={swipeDown}
+	onpointermove={swipeMove}
 >
 	<!-- THE BRAND (da_3ly03xq7): under the tabs, at the left on a phone (da_wf1dkjjt, vividn's design session of
 	     2026-12-23), and at the rail's foot on a wide screen, where the clock stands before the prompt's `❯` (PromptBar). -->
@@ -783,7 +851,7 @@
 		<PaneMenu items={chooser(tabs.length, follow)} look="tab" above onshow={readSaved} busy={reading} label="layouts for a new tab" aria-label="new tab" title="new tab" class="plus" disabled={!!$editing}
 			style={seat(plus.current)}
 			data-help="A new tab here: choose any layout not on the bar, or make a new one. The + moves one place on."
-			><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg></PaneMenu
+			>{@render cross()}</PaneMenu
 		>
 	{/if}
 	<!-- No temporary tab: the middle opens one (da_t8tn2xum). -->
@@ -794,6 +862,17 @@
 		><span>⋯</span></PaneMenu
 	>
 	{/if}
+	<!-- The pages a swipe brings past (da_929e0508): pictures, gone once the bar is at rest. -->
+	{#each passing as by (by)}
+		{@const k = beside(by)}
+		<div class="tabs passing" aria-hidden="true" inert style:--slid="{slid + by * span}px">
+			{#each shownOn(k) as { tab, i, at } (tab.id)}
+				<span class="control tab {marks(tab, $modified, $previews)}" class:temp={tab.temp} class:front={i === $layout.root.active} style={seat(at, 0, tab.temp ? middle : 1)}>{@render face(tab)}</span>
+			{/each}
+			{#if k === pages - 1}<span class="control tab plus" style={seat(spot)}>{@render cross()}</span>{/if}
+			{#if !temp}<span class="opener" style={seat(half, 0, middle)}><span>⋯</span></span>{/if}
+		</div>
+	{/each}
 	{#if pages > 1}
 		<!-- Which page (da_3bm7lfg2): quiet dots, each a button to its page. -->
 		<div class="dots" role="group" aria-label="pages">
@@ -853,6 +932,10 @@
 
 {#snippet icon(name: string)}
 	<svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={ICONS[name]} /></svg>
+{/snippet}
+
+{#snippet cross()}
+	<svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg>
 {/snippet}
 
 {#snippet face(tab: Tab)}
@@ -1065,6 +1148,15 @@
 		display: contents;
 	}
 
+	/* A swipe's pages (da_929e0508), by `transform`: a tab's `translate` is its place (`seat`). */
+	.root-bar.sliding {
+		overflow-x: clip;
+	}
+
+	.root-bar.sliding :global(:is(.tab, .opener)) {
+		transform: translateX(var(--slid));
+	}
+
 	/* At a phone's foot (da_wf1dkjjt): the tabs, every one level, between two lines, and the brand's row under them,
 	   `--nav-room` together (routes/+layout.svelte): change them together. */
 	.root-bar:not(.rail) {
@@ -1140,7 +1232,7 @@
 	}
 
 	/* The tab in front says so, its icon on a tint of the accent. */
-	.root-bar :global(.tab[aria-selected='true']) {
+	.root-bar :global(.tab:is([aria-selected='true'], .front)) {
 		color: var(--accent);
 		background: color-mix(in srgb, var(--accent) 16%, transparent);
 	}
@@ -1167,7 +1259,7 @@
 		font-size: 0.55rem;
 	}
 
-	.root-bar :global(.temp[aria-selected='true']) {
+	.root-bar :global(.temp:is([aria-selected='true'], .front)) {
 		background: none;
 	}
 
@@ -1185,7 +1277,7 @@
 		inset: 3px 6px;
 	}
 
-	.root-bar :global(.temp[aria-selected='true'])::after {
+	.root-bar :global(.temp:is([aria-selected='true'], .front))::after {
 		background: color-mix(in srgb, var(--accent) 16%, transparent);
 	}
 
