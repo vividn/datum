@@ -52,11 +52,17 @@ test('a failure says what failed, with whom, and what happens next; a refusal, w
 	assert.equal(servedWords(undefined, 'disk full', false, AGAIN).text, 'a device: sync failed\nretrying within 30 s\ndisk full');
 	assert.deepEqual(servedWords(undefined, 'refused old (phone) (0123456789): not a member', false, AGAIN), { text: 'old (phone): refused\nnot a member', failure: true });
 	const l = leader();
-	l.serving('p', true);
-	l.serving('p', false);
-	l.served({ served: 'datum', error: 'disk full' });
+	l.served({ served: 'datum', error: 'disk full', peer: 'p' });
 	assert.equal(l.log.at(-1).text, 'phone: sync failed\nretrying within 30 s\ndisk full');
 	assert.deepEqual([l.log.at(-1).level, l.log.at(-1).trouble], ['ERROR', 'session']);
+});
+
+test('two served sessions that end together each name their own device', () => {
+	const l = leader();
+	l.peers.push({ endpoint: 'q', label: 'laptop', addr: '{}' });
+	for (const on of [true, false]) for (const peer of ['p', 'q']) l.serving(peer, on);
+	for (const peer of ['p', 'q']) l.served({ served: 'datum', error: 'disk full', peer });
+	assert.deepEqual(l.log.map((x) => x.text.split(':')[0]), ['phone', 'laptop']);
 });
 
 test('a session that ended well leads with what moved, and says only what is out of the ordinary', () => {

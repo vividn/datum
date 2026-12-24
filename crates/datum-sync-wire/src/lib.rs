@@ -2603,12 +2603,19 @@ async fn accepted(incoming: Incoming) -> Result<Connection> {
 }
 
 /// Answer one session [`accept`] gave: a peer, or the redemption of an
-/// invite.
-pub async fn serve(store: &impl Store, ep: &Endpoint, arriving: Arriving) -> Result<Report> {
+/// invite. `peer` is set to who dialed, once its connection is up: an error
+/// names no one.
+pub async fn serve(
+    store: &impl Store,
+    ep: &Endpoint,
+    arriving: Arriving,
+    peer: &mut Option<String>,
+) -> Result<Report> {
     let (conn, kept) = match arriving {
         Arriving::Dialed(incoming) => (accepted(*incoming).await?, None),
         Arriving::Kept(using, s, r) => (using.conn.clone(), Some((using, s, r))),
     };
+    *peer = Some(conn.remote_id().to_string());
     let fresh = kept.is_none();
     let rep = answer(store, ep, &conn, kept).await;
     // No-op where a path already closed it, or the peer did.

@@ -479,8 +479,6 @@ export class Leader {
 	log: SyncLogLine[] = [];
 	/** Where its sessions' time goes, noted a round at a time (da_1s22oxyu). */
 	readonly times = new SyncTimes((text, level) => this.note(document.hidden ? `${text}\npage hidden` : text, level));
-	/** Who dialed the session that ended last, until `served` says how. */
-	ended?: string;
 	/** The peers whose last session failed: their next is logged, quiet or not. */
 	failedLast = new Set<string>();
 	/** The relay `sync relay` set for this copy, as last read (da-yts41); and the one its endpoint is bound through. */
@@ -799,7 +797,6 @@ export class Leader {
 		if (n > 0) this.serves.set(peer, n);
 		else {
 			this.serves.delete(peer);
-			this.ended = peer;
 			this.unserved.get(peer)?.forEach((r) => r());
 			this.unserved.delete(peer);
 		}
@@ -820,8 +817,6 @@ export class Leader {
 	}
 
 	served(e: Extract<SyncEvent, { served: string }>): void {
-		const from = this.named(this.ended);
-		this.ended = undefined;
 		// `serving` said it ended, a `sync diff` too; the push reads the
 		// vector before it compares, after `done` below has kept this one's.
 		if (this.held.size) {
@@ -840,7 +835,7 @@ export class Leader {
 		// the join's count until its next chunk (da-dwm2y). One refused as busy
 		// is no failure: `failed` keeps what stopped the session it waits on (da_immyclv1).
 		else {
-			this.noteEnd(servedWords(from, e.error, !!e.busy, AGAIN), e.error);
+			this.noteEnd(servedWords(this.named(e.peer), e.error, !!e.busy, AGAIN), e.error);
 			// One that failed before its handshake names no peer: every peer's next is logged.
 			for (const p of this.peers) this.failedLast.add(p.endpoint);
 			void this.refresh().catch(() => {});

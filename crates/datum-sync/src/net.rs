@@ -788,7 +788,7 @@ pub fn offer(db: &Db, secret: &str, expires: Duration, expires_at: &str, qr: boo
                     sessions.push(async move {
                         let told = Told::new(String::new());
                         let store = DbStore(db, Some(&told), Cell::new(None), (None, None), Default::default());
-                        telling(&told, serve(&store, ep, incoming)).await
+                        telling(&told, serve(&store, ep, incoming, &mut None)).await
                     });
                 }
                 Some(served) = sessions.next() => match served {
@@ -1767,7 +1767,7 @@ pub fn run(db: &Db, up: impl Fn(String), stop: impl Fn() -> Result<()>) -> Resul
                 Some(incoming) = accept(&ep) => {
                     let ep = &ep;
                     sessions.push(Box::pin(async move {
-                        (None, serve(store, ep, incoming).await)
+                        (None, serve(store, ep, incoming, &mut None).await)
                     }));
                 }
                 Some((peer, rep)) = sessions.next() => {

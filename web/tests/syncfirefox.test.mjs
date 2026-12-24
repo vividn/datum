@@ -92,7 +92,8 @@ for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
 					const runs = await at('DEBUG');
 					for (const step of ['handshake', 'ops', 'verify', 'record-session']) assert.ok(runs.some((t) => t.startsWith(`run ${step} `)), `${step}: ${runs.join('\n')}`);
 					const failures = await at('ERROR');
-					assert.ok(failures.length && failures.every((t) => t.includes('sync failed')), failures.join('\n'));
+					// Each names the copy, a session the page served too (da_ecdf3nw4).
+					assert.ok(failures.length && failures.every((t) => t.includes('sync failed') && !t.startsWith('a device')), failures.join('\n'));
 					const info = await at('INFO');
 					assert.deepEqual(info.filter((t) => t.startsWith('run ')), []);
 					assert.ok(info.some((t) => t.endsWith(': connected')) && /: (caught up|synced)/.test(info.at(-1)), info.join('\n'));

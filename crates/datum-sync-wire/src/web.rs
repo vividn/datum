@@ -667,9 +667,14 @@ impl Node {
     }
 
     /// Serve `pending`; its report, as JSON. A session refused as busy
-    /// fails with `busy` set on its error: no failure (da_immyclv1).
+    /// fails with `busy` set on its error: no failure (da_immyclv1). An
+    /// error's `peer` is who dialed, where it connected: sessions served
+    /// overlap, so the page can't tell from `serving` (da_ecdf3nw4).
     pub async fn serve(&self, pending: Pending) -> Result<String, JsValue> {
-        report_busy(serve(&self.cli, &self.ep, pending.0).await)
+        let mut peer = None;
+        report_busy(serve(&self.cli, &self.ep, pending.0, &mut peer).await).inspect_err(|e| {
+            let _ = Reflect::set(e, &"peer".into(), &peer.into());
+        })
     }
 
     /// Sync with the peer at `addr` (the JSON `sync_peers` keeps); the
