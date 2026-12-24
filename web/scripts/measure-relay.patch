@@ -1,0 +1,64 @@
+diff --git a/crates/datum-sync-wire/src/lib.rs b/crates/datum-sync-wire/src/lib.rs
+index 784f98f97..8e835c22d 100644
+--- a/crates/datum-sync-wire/src/lib.rs
++++ b/crates/datum-sync-wire/src/lib.rs
+@@ -1409,6 +1409,7 @@ async fn exchange(
+         let (id, waits) = (&rep.id, rep.waits);
+         let (sent, specs, records) = (&mut rep.sent, &mut rep.sent_specs, &mut rep.sent_records);
+         let theirs = &round.1;
++        let (wire, mut first) = (n0_future::time::Instant::now(), None);
+         let send = async {
+             store.preparing(n, 0);
+             let ops_since = store.ops_since(id, &theirs.vector, &theirs.provisional, out);
+@@ -1449,12 +1450,15 @@ async fn exchange(
+                     return Ok::<_, anyhow::Error>(lines);
+                 }
+                 if f != BUSY {
++                    first.get_or_insert(wire.elapsed().as_millis());
+                     lines.push(String::from_utf8(f)?);
+                     store.got(lines.len());
+                 }
+             }
+         };
+         let (ops, lines) = futures_util::future::try_join(send, recv).await?;
++        let (ms, b) = (wire.elapsed().as_millis(), lines.iter().map(|l| l.len() + 4).sum::<usize>());
++        eprintln!("WIRE round {n}: sent {ops} got {} bytes {b} first {} ms {ms}", lines.len(), first.unwrap_or(0));
+         // Both sides read the same two counts against the same two caps. A
+         // copy before da-ymgiv says round 0 and counts every round: so must
+         // this side, or the two end the session at different rounds.
+@@ -2162,7 +2166,9 @@ async fn session(
+         if invite.is_some() && leads {
+             lead(store, &mut s, &mut r, true).await?;
+         }
+-        exchange(store, &mut s, &mut r, true, &mut rep).await
++        let x = exchange(store, &mut s, &mut r, true, &mut rep).await;
++        for p in conn.paths().iter() { eprintln!("PATH {:?} {:?}", p.remote_addr(), p.stats()); }
++        x
+     }
+     .await;
+     let gave = done.as_ref().is_err_and(|e| store.gives_way(e));
+@@ -2780,7 +2786,9 @@ async fn answer(
+         if redeemed && hello.leads {
+             lead(store, &mut s, &mut r, false).await?;
+         }
+-        exchange(store, &mut s, &mut r, false, &mut rep).await
++        let x = exchange(store, &mut s, &mut r, false, &mut rep).await;
++        for p in conn.paths().iter() { eprintln!("PATH {:?} {:?}", p.remote_addr(), p.stats()); }
++        x
+     };
+     let done = match led.await {
+         Ok(()) => {
+@@ -3174,11 +3182,11 @@ async fn bind_for(secret: [u8; 32], net: &Net, alpns: Vec<Vec<u8>>) -> Result<En
+         Net::N0 if BROWSER => {
+             Endpoint::builder(presets::N0).relay_mode(RelayMode::custom(n0_relays()))
+         }
+-        Net::N0 => Endpoint::builder(presets::N0),
++        Net::N0 => Endpoint::builder(presets::N0).clear_ip_transports(),
+         Net::Relay(url) => {
+             let url: RelayUrl = url.parse().context("not a relay URL")?;
+             let url = if BROWSER { undotted(&url) } else { url };
+-            Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom([url]))
++            Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom([url])).clear_ip_transports()
+         }
+         #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+         Net::Local(addr) => Endpoint::builder(presets::Minimal)
