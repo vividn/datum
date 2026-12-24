@@ -155,7 +155,7 @@ body {
    a pill or a picture selects nothing and raises no iOS callout, and what
    is read opts back in with `.selectable`: the welcome, a text widget, the
    docs, help and the tutorial's prose, the CLI's output and history, the
-   tail table. A field to type in says `text` itself, not by inheriting it:
+   tail table's rows. A field to type in says `text` itself, not by inheriting it:
    iOS Safari has refused typing into an input under an unselectable
    ancestor. A button stays unselectable inside a selectable region: it is
    pressed and held, never read, so a hold in the output takes no word of it.

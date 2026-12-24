@@ -1516,6 +1516,11 @@
 	thead {
 		position: sticky;
 		top: 0;
+		/* Labels, not data: the table's `.selectable` is for its rows, and a
+		   drag across them carries no column name (da_hnb1qvs5). */
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
 	}
 
 	th {

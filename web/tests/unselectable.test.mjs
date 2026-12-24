@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
 import { BAR } from './support/bar.mjs';
 import { IPHONE, noWebkit } from './support/iphone.mjs';
-import { rootTab } from './support/layout.mjs';
+import { rootTab, titledPane, widgetPane } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -63,6 +63,51 @@ describe('what selects', () => {
 			{ ...PHONE, home: ON_COLLECT }
 		);
 	});
+
+	// da_hnb1qvs5. vividn, 2026-12-24: «don't allow selecting text in the header of the tail widget».
+	const TAIL_ALONE = JSON.stringify({ version: 1, name: 'main', root: widgetPane('only', 'tail') });
+	for (const [name, options] of [
+		['a fine pointer', {}],
+		['a coarse pointer', PHONE],
+		['the iPhone', { ...IPHONE, skip: noWebkit }]
+	])
+		test(`the tail's header and title bar never select: ${name}`, { skip: options.skip }, async () => {
+			const { skip: _, ...open } = options;
+			await withApp(
+				async (app) => {
+					const { page } = app;
+					for (const field of ['coffee', 'tea']) assert.equal((await app.run(['moment', field, '-y', '-t', '10:00'])).code, 0);
+					await app.redraw();
+					const tail = titledPane(page, 'tail');
+					const row = tail.locator('tbody tr[data-hid]').last();
+					await row.waitFor();
+					const heads = tail.locator('thead th');
+					// The prefixed one: WebKit inherits it alone, and says `auto` for the other on a cell.
+					const styles = await heads.evaluateAll((ths) => ths.map((th) => getComputedStyle(th).webkitUserSelect));
+					assert.ok(styles.length > 0);
+					assert.deepEqual([...new Set(styles)], ['none']);
+					assert.equal(await taken(tail.locator('> .titlebar')), '', 'the title bar');
+					if (!open.device) assert.notEqual(await taken(row), '', 'a row still selects with a mouse');
+
+					const words = (await heads.allTextContents()).map((w) => w.trim()).filter(Boolean);
+					assert.ok(words.includes('field'), `header: ${words}`);
+					const head = tail.locator('thead th[data-key="field"]');
+					const cell = row.locator('td[data-key="field"]');
+					for (const [from, to] of [[head, cell], [cell, head]]) {
+						await page.evaluate(() => getSelection().removeAllRanges());
+						const [a, b] = [await from.boundingBox(), await to.boundingBox()];
+						await page.mouse.move(a.x + a.width - 2, a.y + a.height / 2);
+						await page.mouse.down();
+						await page.mouse.move(b.x + 1, b.y + b.height / 2, { steps: 8 });
+						await page.mouse.up();
+						const text = await selected(page);
+						assert.deepEqual(words.filter((w) => text.split(/\s+/).includes(w)), [], `the drag took ${JSON.stringify(text)}`);
+					}
+					assert.deepEqual(app.errors, []);
+				},
+				{ ...open, home: TAIL_ALONE }
+			);
+		});
 
 	test("the welcome's words and an input's text still select", async () => {
 		await withApp(
