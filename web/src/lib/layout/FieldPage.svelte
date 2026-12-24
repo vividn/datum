@@ -6,16 +6,19 @@
 	the tail / remove the time section too. Instead, put action buttons below the tail», «if you select something
 	in the tail, then the action buttons change to be relevant for entries», «beneath all that, have 3 large
 	buttons: Appearance … Data … Aliases», and «any defined aliases should appear in the action button section».
-	So: the tail, filtered by the field pill; under it the field's log buttons, its kind's word and «+» (vividn, 20:31: «for now it could be moment+», no ›: a sheet
-	holding Collect on this field alone), and a button for each alias of the person's
+	So: the tail, filtered by the field pill; under it the field's log buttons, and a button for each alias of the person's
 	that logs to it; with an entry selected, that entry's commands (#lib/entryActs.ts) instead. Every one is the
 	commands widget's circle (`button.command.round`). At the foot, setup on the field at a tab.
 
 	da_aehsgw3w, vividn, 2026-12-17: «remove the "entries" button, and move the Appearance data and aliases button to
 	the bottom / make the action/command buttons much bigger, especially the default one, that should be the primary
 	thing». So the circles are larger here than the commands widget's, and the one a press of the field's button in
-	Collect logs (`pressArgv`: a moment's moment, on/off's toggle) is larger still, filled, on a row of its own. A
-	change's is «change», which opens its list of states (ChangeList.svelte, da_b3t3m5cp).
+	Collect logs (`pressArgv`: a moment's moment, on/off's toggle) is larger still, filled. A change's opens its list of states (ChangeList.svelte, da_b3t3m5cp).
+
+	da_pa0neew3, vividn, 2026-12-24: «put the primary action button over to the left … show the icon of the field for
+	moment, or show what will happen. instead of "moment" written below the button write "<field> now" … "<field> at
+	<time>" or "<field> 5m ago"», and to its right «a nice (-5m) button for time and a (5m) button for dur». Each step
+	button's pill, the bar's own, stands under it: a tap takes it off. Analyze is a full-width button of the foot.
 
 	Its field is the bar's field pill (da_69ufnlrt): the pill set anywhere opens it, and taken away closes it.
 	The pill filters the tail and is what Analyze opens on. A press logs with the bar's pills, as a collect press does (`pressWithPills`).
@@ -28,12 +31,15 @@
 	import CliPane from '#lib/CliPane.svelte';
 	import EntrySheet from '#lib/EntrySheet.svelte';
 	import Mark from '#lib/Mark.svelte';
+	import Pill from '#lib/Pill.svelte';
 	import Sheet from '#lib/Sheet.svelte';
 	import { act, type ActKind } from '#lib/act.ts';
 	import { fieldInk, ICON, inkOn } from '#lib/ansi.ts';
 	import { pills, selected, setFieldPill } from '#lib/bar.ts';
 	import { aliasesArgv } from '#lib/calls.ts';
+	import { now as clockNow } from '#lib/clock.ts';
 	import { ICONS, type Alias } from '#lib/commands.ts';
+	import { dayWord, lengthArg, pointed, when, wholeDay } from '#lib/cursor.ts';
 	import { entryActs } from '#lib/entryActs.ts';
 	import { pressArgv, type FieldButton } from '#lib/fields.ts';
 	import { TAIL } from '#lib/panes.ts';
@@ -43,8 +49,8 @@
 	import { knowReadOnly, readOnly } from '#lib/readonly.ts';
 	import { run } from '#lib/run.ts';
 	import { shellSplit } from '#lib/shellSplit.ts';
+	import { earlier, longer } from '#lib/when.ts';
 	import ChangeList from './ChangeList.svelte';
-	import CollectPane from './CollectPane.svelte';
 	import { fields, pressWithPills, unrenamed } from './engine.js';
 	import { openPlace } from './shell.js';
 
@@ -62,21 +68,26 @@
 	let view = $state<'square' | 'basics' | 'data' | 'aliases' | null>(null);
 
 	const now = $derived(button.current === true ? 'on' : (button.current ?? (kind === 'moment' ? '' : 'off')));
-	/** The kind's word, as its command is typed. */
-	const word = $derived(kind === 'on/off' ? 'on/off' : kind);
-
 	/** A change's list of states, open. */
 	let changing = $state(false);
-	/** What each button logs: a moment's moment, on and off; a change's opens its list. */
-	const logs = $derived.by((): { label: string; argv: string[]; icon: string; primary?: boolean }[] => {
-		if (kind === 'on/off')
-			return [
-				{ label: 'on', argv: ['on', field], icon: ICONS.on, primary: !button.current },
-				{ label: 'off', argv: ['off', field], icon: ICONS.off, primary: !!button.current }
-			];
-		if (button.shape.kind === 'change')
-			return [{ label: 'change', argv: [], icon: ICONS.change, primary: true }];
-		return [{ label: word, argv: pressArgv(button), primary: true, icon: kind === 'moment' ? (button.glyph?.length === 1 ? button.glyph : ICONS.moment) : (ICONS[kind] ?? '') }];
+	/** The large button: what a press logs, its face the field's own symbol or the state it goes to; a change's opens its list. */
+	const primary = $derived.by((): { label: string; argv: string[]; icon: string } => {
+		if (kind === 'moment') return { label: kind, argv: pressArgv(button), icon: button.glyph || shape.glyph };
+		const label = kind === 'on/off' ? pressArgv(button)[0] : kind;
+		return { label, argv: kind === 'change' ? [] : pressArgv(button), icon: ICONS[label] ?? '' };
+	});
+	/** An on/off's other command. */
+	const other = $derived(kind === 'on/off' ? (button.current ? 'on' : 'off') : null);
+
+	/** A record or a whole day is logged at no clock time, so it has no time controls. */
+	const timed = $derived(kind === 'moment' || kind === 'on/off' || kind === 'change');
+	/** When a press logs, after the field's name: now, or the time chosen. */
+	const said = $derived.by(() => {
+		if ($wholeDay) return dayWord($wholeDay, $clockNow);
+		if (!$pointed || $pointed.rel === 0) return 'now';
+		const { at, rel } = $pointed;
+		if (rel === undefined) return `at ${when(at.toISOString())}`;
+		return rel > 0 ? `${lengthArg(rel)} ago` : `in ${lengthArg(-rel)}`;
 	});
 
 	/**
@@ -110,9 +121,6 @@
 		return aliases.filter((a) => a.source === 'user' && fieldOf(a) === field);
 	});
 
-	/** «moment+»: Collect on this field alone. */
-	let more = $state(false);
-
 	$effect(() => void ($selected.length && knowReadOnly()));
 	let entryOpen = $state(false);
 	let entryHids = $state.raw<string[]>([]);
@@ -140,20 +148,18 @@
 	{#if icon.length > 1}<svg viewBox="0 0 16 16" aria-hidden="true"><path d={icon} /></svg>{/if}<span class="name">{name}</span>
 {/snippet}
 
-{#snippet round(label: string, icon: string, run: () => void, kind: ActKind = 'run', color?: string, primary = false)}
-	<button
-		type="button"
-		class="command round"
-		class:primary
-		use:act={kind}
-		data-glyph={icon.length === 1 ? icon : undefined}
-		style:color={color}
-		style:--fill={primary ? button.color : undefined}
-		style:--edge={primary ? mark : undefined}
-		style:--on={primary ? inkOn(button.color) : undefined}
-		aria-label={label}
-		onclick={run}>{@render face(icon, label)}</button
+{#snippet round(label: string, icon: string, run: () => void, kind: ActKind = 'run', color?: string)}
+	<button type="button" class="command round" use:act={kind} data-glyph={icon.length === 1 ? icon : undefined} style:color={color} aria-label={label} onclick={run}
+		>{@render face(icon, label)}</button
 	>
+{/snippet}
+
+<!-- A step button, and under it the bar's pills it moves. -->
+{#snippet step(says: string, label: string, kind: 'time' | 'dur', run: () => void)}
+	<div class="step" data-step={kind}>
+		<button type="button" use:act={'arm'} aria-label={label} onclick={run}>{says}</button>
+		{#each $pills.filter((p) => p.kind === kind) as pill (pill.id)}<Pill {pill} />{/each}
+	</div>
 {/snippet}
 
 <div class="page" data-field-page={field} data-showing={view ?? undefined}>
@@ -181,26 +187,30 @@
 				<span data-command={a.key}>{@render round(a.key, a.icon, a.run, a.key === 'delete' ? 'run' : 'open')}</span>
 			{/each}
 		{:else}
-			{#each logs as l (l.label)}
-				<span data-log={l.label} data-primary={l.primary || undefined}
-					>{@render round(l.label, l.icon, l.argv.length ? () => void pressWithPills(l.argv, undefined, [], true) : () => (changing = true), l.argv.length ? 'run' : 'open', ink, l.primary)}</span
+			<div class="lead">
+				<span data-log={primary.label} data-primary
+					><button
+						type="button"
+						class="command round primary"
+						use:act={primary.argv.length ? 'run' : 'open'}
+						data-glyph={primary.icon}
+						style:color={ink}
+						style:--fill={button.color}
+						style:--edge={mark}
+						style:--on={inkOn(button.color)}
+						aria-label={timed ? `${primary.label}: ${field} ${said}` : primary.label}
+						onclick={() => (primary.argv.length ? void pressWithPills(primary.argv, undefined, [], true) : (changing = true))}
+						><span class="name">{#if timed}<span class="of">{field}</span> {said}{:else}{primary.label}{/if}</span></button
+					></span
 				>
-			{/each}
-			<span data-log-more>
-				<button
-					type="button"
-					class="command round add"
-					use:act={'open'}
-					aria-label="{word}+: at a time, with data"
-					aria-expanded={more}
-					style:color={ink}
-					onclick={() => (more = true)}
-					><svg viewBox="0 0 16 16" aria-hidden="true" class="clocked"
-						><circle cx="8" cy="8" r="7" style="fill: currentColor; stroke: none" /><circle cx="8" cy="8" r="4" style="stroke: var(--page)" /><path d="M8 5.8V8l1.5 1" style="stroke: var(--page)" /></svg
-					><span class="name">{word}+</span></button
-				>
-			</span>
-			<span data-analyze>{@render round('analyze', ICONS.stats, analyze, 'show')}</span>
+				{#if timed}
+					{@render step('−5m', '5 minutes earlier', 'time', () => earlier(5, $wholeDay))}
+					{#if kind !== 'moment'}{@render step('5m', '5 minutes longer', 'dur', () => longer(5))}{/if}
+				{/if}
+			</div>
+			{#if other}
+				<span data-log={other}>{@render round(other, ICONS[other], () => void pressWithPills([other, field], undefined, [], true), 'run', ink)}</span>
+			{/if}
 			{#each mineAliases as a (a.name)}
 				<span data-alias={a.name} title={a.expansion}>{@render round(a.name, ICONS.alias, () => void pressWithPills([a.name]))}</span>
 			{/each}
@@ -208,6 +218,9 @@
 	</div>
 
 	<div class="foot">
+		<button type="button" class="big wide" use:act={'show'} data-analyze onclick={analyze}
+			><svg viewBox="0 0 16 16" aria-hidden="true"><path d={ICONS.stats} /></svg><span>Analyze</span></button
+		>
 		{#each FOOT as c (c.tab)}
 			<button type="button" class="big" use:act={'show'} data-configure={c.tab} onclick={() => (view = c.tab)}>
 				{#if c.tab === 'basics'}
@@ -229,11 +242,6 @@
 	{/if}
 </div>
 
-{#if more}
-	<Sheet title="{word} {field}" bind:open={more} widget beside data-log-sheet={field}>
-		<CollectPane only={[field]} {epoch} />
-	</Sheet>
-{/if}
 {#if changing}
 	<Sheet title="change {field}" bind:open={changing} data-change-sheet={field}>
 		<ChangeList {button} {epoch} ondone={() => (changing = false)} />
@@ -330,7 +338,8 @@
 		border-radius: 6px;
 	}
 
-	/* The commands widget's circles (app.css), larger, their names hanging beneath; the default first, alone on its row. */
+	/* The commands widget's circles (app.css), larger, their names hanging beneath; the default first, at the
+	   left of a row of its own, its time and length beside it. */
 	.acts {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, 5rem);
@@ -351,9 +360,35 @@
 		block-size: 1.5rem;
 	}
 
-	[data-primary] {
+	.lead {
 		grid-column: 1 / -1;
-		order: -1;
+		justify-self: stretch;
+		container-type: inline-size;
+		display: flex;
+		gap: 0.75rem;
+	}
+
+	.step {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.25rem;
+		--input-font: 0.85rem;
+	}
+
+	/* A thumb's, the two together as tall as the circle. */
+	.step :global(.pill button) {
+		min-block-size: 2rem;
+	}
+
+	.step > button {
+		min-inline-size: 3.6rem;
+		min-block-size: 44px;
+		background: var(--raised);
+		border: 1px solid var(--rule);
+		border-radius: 8px;
+		font-size: 1rem;
+		touch-action: manipulation;
 	}
 
 	/* Filled in its color and outlined in `--edge`, which is that color too unless it is lost on the page; its mark in
@@ -366,19 +401,13 @@
 		border-color: var(--edge);
 	}
 
-	.acts .command.round.primary::before,
-	.acts .command.round.primary svg {
+	.acts .command.round.primary::before {
 		color: var(--on);
 	}
 
 	.acts .command.round.primary:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
-	}
-
-	.acts .command.round.primary svg {
-		inline-size: 2.2rem;
-		block-size: 2.2rem;
 	}
 
 	/* A column each, a long name wrapped in it rather than over its neighbor's. */
@@ -390,9 +419,23 @@
 		font-size: 0.75rem;
 	}
 
+	/* On one line from the circle's left, as wide as the row lets it: a long field is cut, never its time. */
 	.acts .primary .name {
+		inset-inline-start: 0;
+		transform: none;
+		inline-size: max-content;
+		min-inline-size: 100%;
+		white-space: nowrap;
 		font-size: 0.95rem;
 		font-weight: 600;
+	}
+
+	.of {
+		display: inline-block;
+		max-inline-size: calc(100cqi - 20ch);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		vertical-align: bottom;
 	}
 
 	/* A tap that opens a sheet wears its `›` (app.css) beside the circle, in the gap, as the commands widget's do. */
@@ -403,11 +446,6 @@
 		transform: translateY(-50%);
 		margin: 0;
 		font-size: 0.6rem;
-	}
-
-	.clocked circle,
-	.clocked path {
-		stroke-width: 1.4;
 	}
 
 	.foot {
@@ -431,6 +469,22 @@
 	.big svg {
 		inline-size: 2.4rem;
 		block-size: 1.6rem;
+	}
+
+	.wide {
+		grid-column: 1 / -1;
+		flex-direction: row;
+		min-block-size: 3rem;
+	}
+
+	.wide svg {
+		inline-size: 1.4rem;
+		block-size: 1.4rem;
+		fill: none;
+		stroke: var(--accent);
+		stroke-width: 1.5;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.mark {

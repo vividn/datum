@@ -57,11 +57,21 @@ export function dayOf(box: HTMLInputElement, at: Date): Date | null {
 /** Where a selection is, without its length. */
 const where = (c: Cursor) => (c.rel !== undefined ? { rel: c.rel, from: moved(c) } : { at: c.at, step: 1, from: moved(c) });
 
-/** That much earlier, summing. */
-export function earlier(by: number) {
+/** That much earlier, summing; a whole `day` chosen, back from its end, as a drag left is (`jog`). */
+export function earlier(by: number, day?: Date | null) {
+	if (day) {
+		setAllday(false);
+		return pointAt({ at: new Date(+new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1) - by * MINUTE) });
+	}
 	const c = get(cursor);
 	if (c && c.rel === undefined) return pointAt({ at: new Date(+c.at - by * MINUTE), step: 1, ...lengthOf(c), from: moved(c) });
 	pointAt({ rel: (c?.rel ?? 0) + by, ...lengthOf(c), from: c?.from });
+}
+/** That much longer, summing, whichever way the length runs. */
+export function longer(by: number) {
+	const c = get(cursor) ?? { at: new Date(), rel: 0 };
+	setMoment(false);
+	pointAt({ ...where(c), span: (c.span ?? 0) + by, ahead: c.ahead });
 }
 /** Px of drag for the first minute. */
 const JOG_PX = 6;
