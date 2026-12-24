@@ -27,7 +27,9 @@ xtask check lint`, then `scripts/check-changed.sh --no-tests` (`cargo fmt
 --check`, then clippy, build and doc tests scoped to the crates you touched plus
 their workspace dependents, on a workspace-root config change or when the
 closure is most of the workspace the whole of them), then the tests `cargo xtask
-testmap select` picks. For `web/`: `pnpm run check`, then the files `node
+testmap select` picks. Those need the pinned cargo-nextest: where it is missing or another
+version, the gate installs it (`scripts/install-nextest.sh`), and where it can't and there is none, runs the
+closure's whole crates with `cargo test`. For `web/`: `pnpm run check`, then the files `node
 web/scripts/testmap.mjs select` picks, through `DATUM_TEST_ONLY`. A PR into an
 integration branch (its fork point is on one the permit lists) runs that entry's
 `web_tests`, as `CI (integration)` does, with the PR's own edited test files. For

@@ -46,6 +46,7 @@ impl Repo {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for f in [
             "scripts/mq-check.sh",
+            "scripts/install-nextest.sh",
             "scripts/integration-permit.py",
             "web/scripts/testmap.mjs",
         ] {
@@ -491,6 +492,17 @@ fn gate_on(
     flags: &[&str],
     node: Option<&Path>,
 ) -> (std::process::Child, PathBuf) {
+    gate_home(repo, then, flags, node, &repo.dir.join(".git/cargo-home"))
+}
+
+/// The gate, with `cargo_home` for its `CARGO_HOME`.
+fn gate_home(
+    repo: &Repo,
+    then: &str,
+    flags: &[&str],
+    node: Option<&Path>,
+    cargo_home: &Path,
+) -> (std::process::Child, PathBuf) {
     let stubs = repo.dir.join(".git/stubs");
     std::fs::create_dir_all(&stubs).unwrap();
     let said = repo.dir.join(".git/said");
@@ -526,6 +538,7 @@ fn gate_on(
         .args(flags)
         .env("PATH", path)
         .env("TMPDIR", repo.dir.join(".git"))
+        .env("CARGO_HOME", cargo_home)
         .env("MQ_SLOT_DIR", repo.dir.join(".git"))
         .env("CT_ROLE", "daydumb/cans/x")
         .env("DATUM_TEST_CONCURRENCY", "3")
@@ -599,6 +612,62 @@ fn a_dry_run_logs_nothing() {
     repo.commit("the change");
     repo.can_plan();
     assert_eq!(gate_log(&repo), "");
+}
+
+/// The gate over a Rust change, by a cargo that finds nextest only in its home's
+/// bin, where the stub installer puts it unless it fails: what the gate said.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn gate_without_nextest(case: &str, installer: &str, flags: &[&str]) -> (Repo, String) {
+    let repo = Repo::new(case, 0);
+    repo.write("scripts/install-nextest.sh", installer);
+    repo.write("scripts/check-changed.sh", "echo \"check-changed $*\"\n");
+    let base = repo.commit("stubs");
+    repo.git(&["update-ref", "refs/remotes/origin/staging", &base]);
+    repo.write("crates/a/src/lib.rs", "pub fn a() -> u8 {\n    2\n}\n");
+    repo.commit("the change");
+    let home = repo.dir.join(".git/cargo-home");
+    let then = format!(
+        "[ \"$1\" != nextest ] || exec {}/bin/cargo-nextest",
+        home.display()
+    );
+    let (mut child, _) = gate_home(&repo, &then, flags, None, &home);
+    let ok = child.wait().unwrap().success();
+    let out = std::fs::read_to_string(repo.dir.join(".git/gate.out")).unwrap();
+    assert!(ok, "{out}");
+    (repo, out)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const INSTALLS: &str = "v=9.9.9\necho 'echo release: 9.9.9' >$CARGO_HOME/bin/cargo-nextest\nchmod +x $CARGO_HOME/bin/cargo-nextest\n! flock -n $CARGO_HOME/.ci-install.lock true && echo installed under the lock\n";
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn a_missing_nextest_is_installed_and_the_selection_goes_on() {
+    let (_repo, out) = gate_without_nextest("nextest-installs", INSTALLS, &[]);
+    assert!(out.contains("installed under the lock"), "{out}");
+    assert!(out.contains("--no-tests"), "{out}");
+    assert!(!out.contains("whole crates"), "{out}");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn a_nextest_that_cannot_be_installed_leaves_the_whole_crates_and_says_so() {
+    let (_repo, out) = gate_without_nextest("nextest-fails", "v=9.9.9\nexit 6\n", &[]);
+    assert!(
+        out.contains("could not install cargo-nextest 9.9.9"),
+        "{out}"
+    );
+    assert!(out.contains("whole crates run"), "{out}");
+    assert!(!out.contains("--no-tests"), "{out}");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn a_dry_run_installs_no_nextest_and_still_plans_the_selection() {
+    let (repo, out) = gate_without_nextest("nextest-dry", INSTALLS, &["--dry-run"]);
+    assert!(out.contains("would install cargo-nextest 9.9.9"), "{out}");
+    assert!(!out.contains("whole crates"), "{out}");
+    assert!(!repo.dir.join(".git/cargo-home").exists(), "{out}");
 }
 
 /// A process holding `file`'s flock until it is dropped.

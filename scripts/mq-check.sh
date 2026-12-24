@@ -331,7 +331,29 @@ if [ -n "$rust" ]; then
     cargo run -q -p xtask -- check lint
     echo "mq-check: Rust changed — running scripts/check-changed.sh --base $merge_base"
   fi
-  if [ -n "$full" ] || ! command -v cargo-nextest >/dev/null 2>&1; then
+  # Asked of cargo, which looks in its home's bin as well as on PATH. The pin,
+  # and the one platform it is built for, are install-nextest.sh's. The timeout
+  # bounds its retries, which wait 255 s with no network.
+  nextest_missing=
+  if [ -z "$full" ]; then
+    cargo nextest --version >/dev/null 2>&1 || nextest_missing=1
+    pin="$(sed -n 's/^v=//p' scripts/install-nextest.sh)"
+    if [ "$(uname -sm)" = "Linux x86_64" ] && ! cargo nextest --version 2>/dev/null | grep -x "release: $pin" >/dev/null; then
+      cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+      if [ -n "$dry" ]; then
+        echo "mq-check: would install cargo-nextest $pin into $cargo_home/bin"
+        nextest_missing=
+      else
+        echo "mq-check: installing cargo-nextest $pin into $cargo_home/bin"
+        if mkdir -p "$cargo_home/bin" && (flock 9 && timeout 120 bash scripts/install-nextest.sh) 9>"$cargo_home/.ci-install.lock"; then
+          nextest_missing=
+        else
+          echo "mq-check: could not install cargo-nextest $pin"
+        fi
+      fi
+    fi
+  fi
+  if [ -n "$full" ] || [ -n "$nextest_missing" ]; then
     [ -n "$full" ] || echo "mq-check: cargo-nextest is not installed, and a selection needs it: the closure's whole crates run"
     [ -n "$dry" ] || bash scripts/check-changed.sh --base "$merge_base"
     [ -z "$dry" ] || echo "mq-check: Rust tests: the closure's whole crates"
