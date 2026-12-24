@@ -131,12 +131,11 @@ describe('the pills ride with the text', () => {
 			// Read where it waits only once the bar stands still: the seeded
 			// line's box eases back to an empty one's 3px, the pill with it,
 			// and a read mid-ease named a place 13.6px right of rest (da-snyyw).
+			// By the ease itself, not by two frames alike: one not started yet
+			// holds the pill still too (da_4ycir21w).
 			await page.waitForFunction(() => {
 				const input = document.querySelector('.prompt-bar input');
-				const left = document.querySelector('.prompt-bar .pill').getBoundingClientRect().left;
-				const still = input.style.width === '3px' && left === window.__pillWas;
-				window.__pillWas = left;
-				return still;
+				return input.style.width === '3px' && !input.getAnimations().length;
 			});
 			const { pill: waiting, caret } = await pillAt(page);
 			// The box's width, which the pills follow (da-0eqgg): the ghost watch records it too.
