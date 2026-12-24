@@ -373,6 +373,32 @@ fn retime_single_quickid_unchanged() {
     assert_eq!(after.at.unwrap().utc(), utc("2024-01-01T09:00:00Z"));
 }
 
+/// da_he4rvtji: a shift to a day no typed time may have is refused, naming
+/// the entry and where it would land, and nothing of the list is stored.
+#[test]
+fn retime_past_the_calendar_is_refused_by_name() {
+    let db = fresh_db();
+    let far = point_in(&db, "tea", "-9000-01-01T08:00:00Z", "UTC");
+    let near = point_in(&db, "coffee", "2026-09-12T08:00:00Z", "Europe/Berlin");
+    let list = format!("{far},{near}");
+    let slug = db.get_entry(&near).unwrap().slug.to_string();
+    for (shift, names) in [
+        (&["--offset", "P3000000D"][..], [&*slug, "+10240-"]),
+        (&["--offset", "P99999999D"], ["tea:", "shifted by"]),
+        // As a typed time's: the day, at the calendar's edge.
+        (
+            &["-r", "-t", "+72000000h"],
+            ["9999-12-31", "outside the calendar"],
+        ),
+    ] {
+        let argv = [&["retime", &list][..], shift].concat();
+        let msg = format!("{:#}", run_cli(&argv, &db).unwrap_err());
+        assert!(names.iter().all(|n| msg.contains(n)), "{msg}");
+        assert_eq!(time_of(&db, &far).utc(), utc("-9000-01-01T08:00:00Z"));
+        assert_eq!(time_of(&db, &near).utc(), utc("2026-09-12T08:00:00Z"));
+    }
+}
+
 /// A comma list naming an unresolvable token surfaces the resolution
 /// error rather than silently shifting only the resolvable rows.
 #[test]

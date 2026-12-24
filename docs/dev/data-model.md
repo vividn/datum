@@ -36,7 +36,7 @@ What an entry stores, and how its time and its zone are read. Its rules hold as 
 - a day and a wall clock without a zone are jiff's `civil` types (`DatumTime::civil()`), whose years end at 9999 and
   -9999: a date in text is written with `ymd`, moved with `add_days`, and meets chrono only in `chrono_compat.rs` (da_728nr2qe)
 - the zone lookup, the timeline and the builder take jiff's `Timestamp`, which ends at 9999-12-30T22:00Z: a typed time on a
-  day past 9999-12-29 is refused (`TimeBuilder::in_range`). `DatumTime::utc()` stays chrono's and says a stored row exactly;
+  day past 9999-12-29 is refused (`TimeBuilder::in_range`), and so is a stored one shifted there (`DatumTime::shifted`). `DatumTime::utc()` stays chrono's and says a stored row exactly;
   `timestamp()` is the same instant as jiff's, or its edge (da_0ng6xz40)
 - datum-core's instants are jiff's `Timestamp`, but their text is never jiff's: a column, a hash and a signed op are spelled
   by `time/rfc3339.rs` (`+00:00`, a fraction of 3, 6 or 9 digits; `Z` in JSON, through `serde_utc`), and jiff's own serde is

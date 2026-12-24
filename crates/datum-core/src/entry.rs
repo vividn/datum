@@ -15,6 +15,7 @@ use serde_json::Value as JsonValue;
 use datum_parse::entry_id;
 
 use crate::dur::{Dur, DurSpan};
+use crate::error::DatumError;
 use crate::ids::{Hid, Slug};
 use crate::time::chrono_compat::{timestamp, utc};
 use crate::time::rfc3339::serde_utc;
@@ -467,6 +468,20 @@ impl Entry {
     pub fn computed_start_utc(&self) -> Option<Timestamp> {
         self.dur.as_ref()?.as_seconds()?;
         self.leading_edge_utc()
+    }
+
+    /// `at` moved by `offset`. Returns `InvalidTime`, naming the entry, where
+    /// that is past the calendar ([`DatumTime::shifted`]).
+    pub fn shifted_at(&self, offset: SignedDuration) -> crate::error::Result<Option<DatumTime>> {
+        let Some(at) = &self.at else {
+            return Ok(None);
+        };
+        match at.shifted(offset) {
+            Err(datum_parse::ParseError::InvalidTime(why)) => {
+                Err(DatumError::InvalidTime(format!("{}: {why}", self.slug)))
+            }
+            moved => Ok(Some(moved?)),
+        }
     }
 
     /// The instant this row's influence begins: [`Self::computed_start_utc`]

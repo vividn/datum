@@ -15,6 +15,17 @@ use crate::time::time::TimeArg;
 use crate::time::uncertainty::UncertaintyUnit;
 use crate::time::uncertainty::{Direction, Uncertainty};
 
+/// Whether a time may be on `day`: [`TimeBuilder::in_range`] says why.
+pub(super) fn in_calendar(day: civil::Date) -> bool {
+    (date(-9999, 1, 3)..=date(9999, 12, 29)).contains(&day)
+}
+
+pub(super) fn outside_calendar(time: impl std::fmt::Display) -> ParseError {
+    ParseError::InvalidTime(format!(
+        "{time} is outside the calendar, -9999-01-03 to 9999-12-29"
+    ))
+}
+
 /// Build a `DatumTime` from the combination of -y stacks, -q stacks,
 /// -d arg, -t arg, and an optional base time (defaults to now).
 #[derive(Default)]
@@ -173,17 +184,13 @@ impl TimeBuilder {
         let day = add_days(self.date_override.unwrap_or(shifted), -self.days_back);
         // A shift past the end leaves no clock, though `-d` names the day.
         let shifted = (!self.elapsed().is_zero()).then_some(shifted);
-        let within = date(-9999, 1, 3)..=date(9999, 12, 29);
         match [Some(day), shifted]
             .into_iter()
             .flatten()
-            .find(|d| !within.contains(d))
+            .find(|d| !in_calendar(*d))
         {
             None => Ok(self),
-            Some(day) => Err(ParseError::InvalidTime(format!(
-                "{} is outside the calendar, -9999-01-03 to 9999-12-29",
-                ymd(day)
-            ))),
+            Some(day) => Err(outside_calendar(ymd(day))),
         }
     }
 

@@ -1,6 +1,6 @@
 //! `DatumTime` — the canonical timestamp stored on every entry.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Utc};
 use jiff::civil;
 use jiff::tz::{Offset, TimeZone};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::entry_id::DATE_ONLY_PRECISION;
 use crate::error::Result;
+use crate::time::builder::{in_calendar, outside_calendar};
 use crate::time::chrono_compat::{self, duration, timestamp, utc};
 use crate::time::resolve::{iana, Zone};
 
@@ -184,6 +185,26 @@ impl DatumTime {
         Ok(moved.with_uncertainty(self.uncertainty.clone()))
     }
 
+    /// This time `by` of elapsed time later, in its own zone. Returns
+    /// `InvalidTime`, naming where it would land, on a day no typed time may
+    /// have ([`TimeBuilder::in_range`](super::TimeBuilder::in_range)).
+    pub fn shifted(&self, by: SignedDuration) -> Result<Self> {
+        let Some(utc) = self.utc().checked_add_signed(duration(by)) else {
+            return Err(outside_calendar(format!(
+                "{} shifted by {by:#}",
+                self.utc()
+            )));
+        };
+        // `civil` cannot read the last day of chrono's own range.
+        if utc.year().abs() <= 9999 {
+            let moved = self.at_utc(utc)?;
+            if in_calendar(moved.civil().date()) {
+                return Ok(moved);
+            }
+        }
+        Err(outside_calendar(utc))
+    }
+
     /// A whole day rather than an instant: its uncertainty is the date-only
     /// marker.
     pub fn is_full_day(&self) -> bool {
@@ -310,6 +331,28 @@ mod tests {
 
     fn at(s: &str) -> DateTime<Utc> {
         s.parse::<DateTime<Utc>>().unwrap()
+    }
+
+    /// da_he4rvtji: the last day is the wall clock's, and a stored time past
+    /// the calendar shifts back into it.
+    #[test]
+    fn shifted_stops_at_the_calendar() {
+        let t = |utc, tz| DatumTime::from_utc_and_tz(at(utc), tz).unwrap();
+        let hours = SignedDuration::from_hours;
+        let last = t("9999-12-29T12:00:00Z", "UTC");
+        assert_eq!(last.shifted(hours(11)).unwrap().utc(), last.plus(hours(11)));
+        assert!(last.shifted(hours(12)).is_err());
+        assert!(t("9999-12-29T12:00:00Z", "Asia/Tokyo")
+            .shifted(hours(3))
+            .is_err());
+        for by in [SignedDuration::MIN, SignedDuration::MAX] {
+            assert!(last.shifted(by).is_err());
+        }
+        let edge = DateTime::<Utc>::MAX_UTC - last.utc();
+        assert!(last.shifted(hours(edge.num_hours())).is_err());
+        let past = t("+10240-09-12T08:00:00Z", "UTC");
+        let back = past.shifted(hours(-24 * 3_000_000)).unwrap();
+        assert_eq!(back.utc(), past.utc() - chrono::Duration::days(3_000_000));
     }
 
     /// A move takes the zone's offset at the new instant: winter (CST) to

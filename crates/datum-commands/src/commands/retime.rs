@@ -264,11 +264,23 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
             }
         }
     }
+    let place = |own: &DatumTime| {
+        build(&args.time, own).map_err(|e| datum_core::error::DatumError::Other(format!("{e:#}")))
+    };
+    // Each filter saves in its own transaction, so refuse before the first.
+    for filter in &filters {
+        for own in db
+            .retime_targets(filter)?
+            .iter()
+            .filter_map(|e| e.at.as_ref())
+        {
+            place(own)?;
+        }
+    }
     let mut moved = Vec::new();
     for filter in &filters {
         moved.extend(db.set_start_time(filter, zone_stated, |own| {
-            let mut t = build(&args.time, own)
-                .map_err(|e| datum_core::error::DatumError::Other(format!("{e:#}")))?;
+            let mut t = place(own)?;
             if shifted && t.uncertainty.is_none() {
                 t.uncertainty.clone_from(&own.uncertainty);
             }
@@ -285,6 +297,12 @@ fn shift(
     offset: jiff::SignedDuration,
     output: &OutputArgs,
 ) -> Result<()> {
+    // Each filter saves in its own transaction, so refuse before the first.
+    for filter in filters {
+        for e in db.retime_targets(filter)? {
+            e.shifted_at(offset)?;
+        }
+    }
     let mut moved = Vec::new();
     for filter in filters {
         moved.extend(db.update_times(filter, offset)?);

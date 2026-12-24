@@ -17,7 +17,6 @@ use crate::entry::Entry;
 use crate::error::{DatumError, Result};
 use crate::field_spec::DEFAULT_ID_DELIMITER;
 use crate::ids::Slug;
-use crate::time::chrono_compat::duration;
 use crate::time::TimestampExt;
 
 use super::row_mapper::row_to_entry;
@@ -68,18 +67,17 @@ impl Db {
     }
 
     /// Shift matching rows' `at` by `offset`. Atomic over the
-    /// batch, same as [`Self::set_start_time`] (da-sunq).
+    /// batch, same as [`Self::set_start_time`] (da-sunq). A row it would
+    /// move past the calendar refuses it ([`Entry::shifted_at`]).
     pub fn update_times(
         &self,
         filter: &RetimeFilter,
         offset: SignedDuration,
     ) -> Result<Vec<Retimed>> {
         self.retime_with(filter, |e| {
-            if let Some(t) = e.at.as_mut() {
-                // The zone's offset there, so a cross-DST shift renders the
-                // intended wall clock. Propagates on unknown-tz.
-                *t = t.at_utc(t.utc() + duration(offset))?;
-            }
+            // The zone's offset there, so a cross-DST shift renders the
+            // intended wall clock. Propagates on unknown-tz.
+            e.at = e.shifted_at(offset)?;
             Ok(())
         })
     }
