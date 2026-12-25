@@ -42,6 +42,8 @@ test('a tab touched and slid off, at once or after a hold, looks as it did untou
 				if (held) await tab.and(page.locator('[data-dragging]')).waitFor();
 				for (let i = 1; i <= 5; i++) await touch('touchMove', { x, y: y - i * 40 });
 				await touch(lift);
+				// On a loaded box the page hears a cancel some ms after CDP has answered (da_2obkikw4).
+				await page.waitForFunction(() => window.__ends.length);
 				return page.evaluate(() => window.__ends.splice(0));
 			};
 			for (const [held, lift] of [[false, 'touchEnd'], [true, 'touchEnd'], [false, 'touchCancel'], [true, 'touchCancel']]) {
