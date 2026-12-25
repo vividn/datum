@@ -102,6 +102,7 @@ const where = (page) =>
 			pages: box('.pages'),
 			bar: box('.prompt-bar'),
 			input: box('.prompt-bar .section.input'),
+			strip: box('.last-strip'),
 			out: box('.prompt-bar .section.output'),
 			log: box('.log'),
 			cli: box('.prompt-bar .ends .end'),
@@ -242,8 +243,8 @@ describe('the bar is the way in', () => {
 			assert.ok(deep.height > 0, 'the drag opened no log at all');
 			// The input on the foot of the page, as at rest.
 			assert.ok(
-				Math.abs(deep.input.bottom - deep.pages.bottom) <= 1,
-				`the input's foot is at ${deep.input.bottom}, the page ends at ${deep.pages.bottom}`
+				Math.abs(deep.input.bottom - deep.strip.top) <= 1,
+				`the input's foot is at ${deep.input.bottom}, the strip under it starts at ${deep.strip.top}`
 			);
 			assert.ok(Math.abs(deep.input.top - rest.input.top) <= 1, 'the input row moved');
 			// And the log over the input and the time controls (da_wf1dkjjt), up to the top of the PAGE — the root
@@ -722,7 +723,9 @@ describe('the way back', () => {
 	// history (like swiping up does). With the REPL history open, keep these two
 	// buttons exactly where they were when it was closed, but change the "Open
 	// CLI" button to be "Close CLI" with a down arrow icon» (da_cbk4t21n).
-	test('Open CLI opens the whole history, and Close CLI, where it stood, closes it', async () => {
+	// On a phone the row covers the input and the strip under it (da_dkv7xpp7) and the full history stands over
+	// them, so there the two buttons stand at the foot of what is open, higher by just those two.
+	test('Open CLI opens the whole history, and Close CLI, where it stood on the output, closes it', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			// A history long enough that its end is nowhere near the screen.
@@ -742,17 +745,18 @@ describe('the way back', () => {
 			assert.ok(deep.height > 0 && Math.abs(deep.log.top - deep.pages.top) <= 1, `Open CLI opened the log ${deep.height}px, to ${deep.log.top}`);
 			assert.equal(await open.getAttribute('aria-label'), 'Close CLI');
 			assert.equal(await open.locator('.icon').innerText(), '\u2193');
+			const up = rest.strip.bottom - rest.input.top;
 			for (const b of ['cli', 'clear'])
-				for (const side of ['top', 'left', 'bottom', 'right'])
-					assert.ok(Math.abs(deep[b][side] - rest[b][side]) <= 0.5, `the ${b} button's ${side} moved from ${rest[b][side]} to ${deep[b][side]}`);
+				for (const [side, by] of [['top', up], ['left', 0], ['bottom', up], ['right', 0]])
+					assert.ok(Math.abs(rest[b][side] - by - deep[b][side]) <= 0.5, `the ${b} button's ${side} moved from ${rest[b][side]} to ${deep[b][side]}, not by ${by}`);
 
 			await open.click();
 			await settled(page);
 			const back = await where(page);
 			assert.equal(back.height, 0, 'Close CLI left the log open');
 			assert.ok(
-				Math.abs(back.bar.bottom - back.pages.bottom) <= 1,
-				`the bar's foot came back to ${back.bar.bottom}, the page ends at ${back.pages.bottom}`
+				Math.abs(back.bar.bottom - back.strip.top) <= 1,
+				`the bar's foot came back to ${back.bar.bottom}, the strip under it starts at ${back.strip.top}`
 			);
 			assert.equal(await open.getAttribute('aria-label'), 'Open CLI');
 			assert.equal(await page.locator('.log .top').count(), 0, 'a `close history` is still drawn');
@@ -1400,13 +1404,13 @@ describe('the three states and the full screen', () => {
 						}
 						return animate.call(this, keyframes, options);
 					};
-					// Each frame the log is open, where its rows that are not flowing stand.
+					// Each frame the log is open, where its rows that are not flowing stand on its foot.
 					const watch = () => {
 						const box = document.querySelector('.log');
 						if (box.getBoundingClientRect().height < 1) return;
 						for (const el of box.querySelectorAll('[data-ran]'))
 							if (!el.getAnimations().length)
-								(window.__still[el.dataset.ran] ??= []).push(el.getBoundingClientRect().bottom);
+								(window.__still[el.dataset.ran] ??= []).push(el.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom);
 						requestAnimationFrame(watch);
 					};
 					watch();
@@ -1420,9 +1424,12 @@ describe('the three states and the full screen', () => {
 				});
 				const both = Object.keys(log).filter((ran) => strip[ran]);
 				assert.ok(both.length >= 2, `${way}: only ${both.length} commands in both the log and the row`);
+				// The log's foot goes down over the input and the strip as it closes (`foot`), its rows on it.
+				const { input, strip: under } = await where(page);
+				const down = under.bottom - input.top;
 				const near = (a, b) => Math.abs(a.left - b.left) <= 2 && Math.abs(a.bottom - b.bottom) <= 2;
 				for (const ran of both) {
-					const flow = flows.find((f) => near(f.from, log[ran]) && near(f.to, strip[ran]) && f.ran === ran);
+					const flow = flows.find((f) => near(f.from, log[ran]) && near({ ...f.to, bottom: f.to.bottom + down }, strip[ran]) && f.ran === ran);
 					assert.ok(
 						flow,
 						`${way}: command ${ran} did not flow from its line ${JSON.stringify(log[ran])} to its place in the row ${JSON.stringify(strip[ran])}: ${JSON.stringify(flows.filter((f) => f.ran === ran))}`
@@ -1441,7 +1448,7 @@ describe('the three states and the full screen', () => {
 	});
 
 	// The pane is held at its height while the log closes (BarLog.svelte), and let go where the close stops.
-	test('a close a finger stops partway leaves every row where it stood, a scrolled history too', async () => {
+	test('a close a finger stops partway leaves every row where it stood on the log’s foot, a scrolled history too', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			for (let i = 0; i < 12; i += 1) await app.submit(`occur field${i}`);
@@ -1454,7 +1461,7 @@ describe('the three states and the full screen', () => {
 				const frame = () => new Promise((done) => requestAnimationFrame(done));
 				const log = document.querySelector('.log');
 				const tall = () => log.getBoundingClientRect().height;
-				const rows = () => [...log.querySelectorAll('[data-ran]')].map((el) => el.getBoundingClientRect().bottom);
+				const rows = () => [...log.querySelectorAll('[data-ran]')].map((el) => el.getBoundingClientRect().bottom - log.getBoundingClientRect().bottom);
 				log.querySelector('.body').scrollTop -= 60;
 				await frame();
 				const [before, whole] = [rows(), tall()];

@@ -67,8 +67,15 @@ describe('below the notch there is nowhere to rest', () => {
 	// bar open… similar to hitting ^ toggle" — and a toggle does not ask how
 	// far you pushed it. A half-drawn output row is not a state.
 	test('the gesture’s own direction decides, not the midpoint', () => {
-		assert.equal(at(4, 0, true), NOTCH, 'a nudge up from shut did not open the output');
+		assert.equal(at(DETENT + 1, 0, true), NOTCH, 'a drag up from shut did not open the output');
 		assert.equal(at(NOTCH - 26, 0, false), 0, 'a nudge down from just under the notch did not shut it');
+	});
+});
+
+describe('from shut, a flick opens and a slow small drag does not (da_dkv7xpp7)', () => {
+	test('what the release carries counts, not how far the finger went', () => {
+		assert.equal(at(DETENT, 0, true), 0, 'a slow drag no longer than a detent opened the output');
+		assert.equal(at(12, 0.2, true), NOTCH, 'a flick of 12px did not');
 	});
 });
 

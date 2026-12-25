@@ -126,8 +126,8 @@ describe('the swipe strip', () => {
 	const STRIP_REACH = 16;
 	const box = (page, selector) => page.locator(selector).boundingBox();
 
-	/** The output open or shut, as the `❯` says it. */
-	const opened = (page, open) => page.locator(`.prompt-bar button.prompt[aria-expanded="${open}"]`).waitFor();
+	/** The output open or shut, as Open CLI's column says it. */
+	const opened = (page, open) => page.locator('.prompt-bar .ends').waitFor({ state: open ? 'attached' : 'detached' });
 
 	/** Close the bar, and wait for it to get there: the last command's words then, in the strip. */
 	const closeBar = async (page) => {

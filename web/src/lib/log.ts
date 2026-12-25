@@ -93,6 +93,8 @@ const reduced = (): boolean =>
  */
 const outH = writable(0);
 const ceilingH = writable(0);
+/** How far under the input's top the open output stands: a phone's covers the input and the strip under it (`--output-reach`, da_dkv7xpp7). */
+const reachH = writable(0);
 
 /** The same two as plain numbers, for the imperative side of this file. */
 const out = (): number => get(outH);
@@ -120,11 +122,22 @@ export const lifted = derived([opened, outH], ([r, o]) => o > 0 && r > o + 0.5);
 /** The output section's height right now — it opens as the first `OUT` px, and is gone past them. */
 export const shown = derived([opened, outH, lifted], ([r, o, l]) => (l ? 0 : Math.min(r, o)));
 
-/** The log's height right now — the whole bar once it is past the notch, and nothing before. */
-export const logHeight = derived([opened, lifted], ([r, l]) => (l ? r : 0));
+/**
+ * How far under the input's top the output or the log stands right now: the
+ * output's whole reach up to the notch, and none at the ceiling, so a pull
+ * past the notch uncovers the input as it goes.
+ */
+export const foot = derived([opened, outH, ceilingH, reachH], ([r, o, c, h]) => (r > o && c > o ? (h * (c - r)) / (c - o) : h));
 
-/** How much of the output section is open, 0 to 1: the `❯` turns and fills by it, so it moves as the section does (da_qtkrvhn2). */
-export const turn = derived([opened, outH], ([r, o]) => (o > 0 ? Math.min(1, r / o) : 0));
+/**
+ * The log's height right now: nothing up to the notch, and past it from its
+ * foot to the bar's top. `r` is measured from the open output's foot, `h`
+ * under the input's top, so the bar's top is `r - h` over the input's top, and
+ * the log's own foot is `f` under it. Just past the notch `f` is `h`, and the
+ * height is `r`; at the ceiling `f` is 0 and it is `r - h`, the input
+ * uncovered. A wide screen's `h` is 0, so there it is `r` throughout.
+ */
+export const logHeight = derived([opened, lifted, foot, reachH], ([r, l, f, h]) => (l ? r - h + f : 0));
 
 /** The output section is open, all of it. */
 export const output = derived([opened, outH], ([r, o]) => r >= o - 0.5 && o > 0);
@@ -168,11 +181,11 @@ export const at = (): number => get(reveal);
  */
 export function attach(el: HTMLElement): () => void {
 	const probe = document.createElement('div');
-	probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--output-height)';
+	probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--output-height);width:var(--output-reach)';
 	let opening = __DATUM_TEST_LEVERS__ && testOpen();
 	const remeasure = (): void => {
 		el.append(probe);
-		const height = probe.getBoundingClientRect().height;
+		const { height, width: reach } = probe.getBoundingClientRect();
 		probe.remove();
 		// The notch MOVES with the page (`--output-height` is a share of it,
 		// da-mwp4m), and so does the ceiling: the bar keeps its STATE, rather
@@ -186,7 +199,10 @@ export function attach(el: HTMLElement): () => void {
 		// one more thing that has to be true at the moment it is read (canary
 		// on PR #46). The box knows its own height.
 		const input = bar?.querySelector('.section.input')?.getBoundingClientRect().height ?? 0;
-		ceilingH.set(Math.max(height, el.clientHeight - input - rule));
+		// The page's box holds a phone's strip under the input too, as its padding (routes/+layout.svelte).
+		const under = parseFloat(getComputedStyle(el).paddingBottom) || 0;
+		reachH.set(reach);
+		ceilingH.set(Math.max(height, el.clientHeight - under - input - rule + reach));
 		if (state) reveal.set(state === 'full' ? maxReveal() : height);
 		// Open, under a test's lever, for the suites about what the output shows (da-zl2xa).
 		else if (opening && height > 0) reveal.set(height);

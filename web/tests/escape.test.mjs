@@ -156,9 +156,11 @@ describe('the ×', () => {
 			assert.equal(await page.locator(CLEAR).count(), 0, 'drawn over an empty line');
 			await load(page, 'occur', []);
 			await page.locator(CLEAR).waitFor();
-			// A pill alone leaves the ❯ (da-gf5xx).
+			await load(page, '', []);
+			await page.locator(CLEAR).waitFor({ state: 'detached' });
+			// A pill alone is on the line too (da_dkv7xpp7).
 			await load(page, '', [UNLOCKED]);
-			assert.equal(await page.locator(CLEAR).count(), 0, 'drawn over a pill alone');
+			await page.locator(CLEAR).waitFor();
 			await load(page, '', []);
 			await page.locator(CLEAR).waitFor({ state: 'detached' });
 		});

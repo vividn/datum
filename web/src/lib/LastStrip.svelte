@@ -6,24 +6,26 @@
 	It is plain, in the output section's shade, empty too (da_su5inevc), vividn, 2026-12-24: «the just entered data still
 	appears below the input bar. Let's turn that bar the slightly lighter shade like we use for the output bar». The rough
 	patch it was is over the time controls (PaneFrame.svelte), and no swipe here changes the page.
+	A flick up anywhere on it opens the output, which covers it (da_dkv7xpp7, PromptBar.svelte).
 -->
 <script lang="ts">
 	import { act } from '#lib/act.ts';
 	import { ACTION_MS, ERROR_MS, marks } from '#lib/bar.ts';
 	import { REFUSED_UNDO, undoable, undoNewest, undoRefused } from '#lib/layout/engine.ts';
 	import { grip } from '#lib/grip.ts';
-	import { inLog, output, outputless } from '#lib/log.ts';
+	import { editing } from '#lib/layout/current.ts';
+	import { foot, inLog, output, outputless, shown } from '#lib/log.ts';
 	import OutputTab from '#lib/OutputTab.svelte';
 	import UndoIcon from '#lib/UndoIcon.svelte';
 
 	let { inert = false }: { inert?: boolean } = $props();
 </script>
 
-<div class="last-strip" {inert}>
+<div class="last-strip" class:under={$shown > 0 || ($inLog && $foot > 0)} {inert} data-own-gestures={$editing ? '' : undefined} use:grip>
 	{#if $marks && !$output && !$inLog && !$outputless}
 		<!-- Keyed on the object, so a second command restarts the fade. -->
 		{#key $marks}
-			<div class="last" style="--fade: {$marks.failed ? ERROR_MS : ACTION_MS}ms" use:grip>
+			<div class="last" style="--fade: {$marks.failed ? ERROR_MS : ACTION_MS}ms">
 				<OutputTab />
 				{#if $undoable}
 					<button
@@ -58,6 +60,11 @@
 			--ground: var(--output-ground);
 			background: var(--ground);
 			touch-action: none;
+		}
+
+		/* Under the open output, which covers it. */
+		.under {
+			z-index: -1;
 		}
 	}
 

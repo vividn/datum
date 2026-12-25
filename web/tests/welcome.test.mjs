@@ -104,7 +104,7 @@ describe('a first visit', () => {
 				const { page } = app;
 				const output = page.locator(`${BAR} .section.output`);
 				await page.locator('.host.welcome').waitFor();
-				await page.locator(`${BAR} button.prompt`).waitFor({ state: 'attached' });
+				await page.locator(`${BAR} input`).waitFor({ state: 'attached' });
 				assert.equal(await output.count(), 0, 'the output section started open (da_u6ng35af)');
 				assert.equal(await page.locator(BAR).isVisible(), false, 'Home draws the input bar');
 				const tour = async (open) => {

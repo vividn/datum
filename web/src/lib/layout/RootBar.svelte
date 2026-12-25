@@ -802,7 +802,7 @@
 	onpointermove={swipeMove}
 >
 	<!-- THE BRAND (da_3ly03xq7): under the tabs, at the left on a phone (da_wf1dkjjt, vividn's design session of
-	     2026-12-23), and at the rail's foot on a wide screen, where the clock stands before the prompt's `❯` (PromptBar). -->
+	     2026-12-23), and at the rail's foot on a wide screen, where the clock stands before the prompt's box (PromptBar). -->
 	<div class="brand-block" style:--len={currentDb().length}><Brand /></div>
 	{#if $picking}
 		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->

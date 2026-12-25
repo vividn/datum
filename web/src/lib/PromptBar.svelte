@@ -10,7 +10,7 @@
 	    older entry …                     ← the log, opened by pulling up
 	    older entry
 	    OUTPUT   the newest result  ← this IS the log's last entry
-	    INPUT    datum  16:09:21  ❯ occur coffee▏ [pills]
+	    INPUT    datum  16:09:21  occur coffee▏ [pills]
 
 	TWO SECTIONS, OUTPUT OVER INPUT. vividn, 2026-10-27: «keep the input bar
 	on the bottom, and put the output/return bar above it again … Mimicking
@@ -19,8 +19,8 @@
 	output took the collect tab's command pane's room (da-mwp4m,
 	defaults.ts), and is one strip entry tall (da-7xp82, routes/+layout.svelte).
 
-	- the INPUT section is ONE ROW — on a wide screen the clock, then the `❯`
-	  and the box with its pills (Prompt.svelte), and nothing else. The mark
+	- the INPUT section is ONE ROW — on a wide screen the clock, then the
+	  box with its pills (Prompt.svelte), and nothing else. The mark
 	  moved to the root bar (da_i6mpb36b, RootBar.svelte), and on a phone the
 	  clock too, now in a row of its own over the input (TimeRow.svelte, da_wf1dkjjt).
 	- the OUTPUT section is THE HISTORY'S LAST ROWS, side by side in one
@@ -80,9 +80,18 @@
 	The keyboard has the same three states (da-pnxug): on the box, PageUp
 	goes closed → row → full and PageDown back, and Escape comes back too.
 
-	THE `❯` OPENS AND CLOSES THE OUTPUT (da_zyy0ghv5), vividn, 2026-12-21: «Right
+	THE `❯` OPENED AND CLOSED THE OUTPUT (da_zyy0ghv5), vividn, 2026-12-21: «Right
 	now it opens the vestigial of the command palette, but that is rather
-	confusing now. Let's instead have it open/close the output bar».
+	confusing now. Let's instead have it open/close the output bar». Then it
+	went (da_dkv7xpp7), 2026-12-24: «Let's remove the (>) on the input bar. I
+	always really liked it, but I think is its time to go. the output section
+	can instead be opened by flicking up on the input/output preview bar. Let's
+	have the ouput section cover the same area as the time controls/input
+	bar/output preview sections. I think combined that is about the same height
+	anyway». So a flick up on the bar or on the strip under it (LastStrip.svelte)
+	opens the output, and on a phone the open output lies over the time
+	controls, the input and the strip, exactly (`--output-reach` on the shell).
+	A wide screen has no such three rows: there it opens over the input.
 
 	Everything the bar already did it still does: the pills, the ghost and
 	`spent` are the PROMPT's (Prompt.svelte, one buffer shared with every
@@ -113,7 +122,7 @@
 	import { PHONE_WIDTH } from '#lib/layout/defaults.ts';
 	import { MOVED_SENTENCE, isDegraded, move, storage, storageSentence } from '#lib/storageState.ts';
 
-	/** A wide screen, where the destinations are a rail and the clock stands before the `❯` (RootBar.svelte). */
+	/** A wide screen, where the destinations are a rail and the clock stands before the box (RootBar.svelte). */
 	const wide = new MediaQuery(`(min-width: ${PHONE_WIDTH + 1}px)`);
 	let field: HTMLElement;
 
@@ -523,15 +532,9 @@
 	{#if !wide.current}<TimeRow inert={$shown > 0 || $inLog} />{/if}
 	<div class="section input">
 		{#if wide.current}
-			<!-- The clock and the dur bubble, before the `❯` on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are the row above. -->
+			<!-- The clock and the dur bubble, before the box on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are the row above. -->
 			<span class="stamp"><TimeBubble dated /><DurBubble /></span>
 		{/if}
-		<!-- The ACTION strip lives INSIDE this block, so it begins exactly at
-		     the `❯` — vividn, 2026-09-18: "put them still in bottom part like
-		     this, but over by the >. Over on the right side they are hidden."
-		     Absolute positioning cannot find the `❯` from the section, because
-		     where the row's items fall depends on the mark's and the clock's
-		     widths; inside the block that starts there, `left: 0` IS there. -->
 		<div class="prompt" bind:this={field}>
 			<Prompt />
 		</div>
@@ -610,9 +613,9 @@
 		opacity: 0.4;
 	}
 
-	/* The `❯` is under the pill's ↺, so it goes while the pill shows (da-4ohov):
+	/* The × is under the pill's ↺, so it goes while the pill shows (da-4ohov):
 	   dimmed, half of it peeked out from under the ↺. */
-	.prompt-bar.still :global(button.prompt) {
+	.prompt-bar.still :global(button.clear) {
 		visibility: hidden;
 	}
 
@@ -710,7 +713,7 @@
 		position: absolute;
 		inset-inline: 0;
 		/* A phone's output opens over the time controls, from the input's top. */
-		bottom: calc(max(100%, var(--input-height) + var(--shown, 0px)) + var(--bar-rule) + var(--strip-height, 0px));
+		bottom: calc(max(100%, var(--input-height) + var(--shown, 0px) - var(--output-foot, 0px)) + var(--bar-rule) + var(--strip-height, 0px));
 		z-index: 3;
 		margin: 0;
 		padding: 0.2rem 0.5rem;
@@ -782,12 +785,7 @@
 	   in the input section." They used to centre in what was left above a
 	   `padding-bottom` the width of the ACTION strip, which put them a strip's
 	   half-height too high and left the strip's whole height empty when no
-	   command had answered.
-
-	   So there is no padding, and the strip OVERLAYS the bottom of the row
-	   instead — it is 0.7rem type on the last few px of a 2.9rem row, under
-	   the line's own descender space and beside nothing, because the words
-	   begin at the `❯` and the box's text begins after it. */
+	   command had answered. So there is no padding. */
 	.section.input {
 		position: relative;
 		flex: none;
@@ -799,7 +797,7 @@
 	.ends {
 		position: absolute;
 		left: 0;
-		bottom: var(--input-height);
+		bottom: calc(var(--input-height) - var(--output-foot, 0px));
 		z-index: 21;
 		display: flex;
 		flex-direction: column;
@@ -807,7 +805,8 @@
 		width: var(--ends-width);
 		height: calc(var(--output-height) - 1px);
 		padding: 2px;
-		gap: 2px;
+		/* The narrowest phones' section leaves each button its 44px with no more. */
+		gap: 1px;
 		background: var(--output-ground);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 0.7rem;
@@ -892,7 +891,7 @@
 		/* Over the dashboard's foot, never in the bar's height (da_u6ng35af). */
 		position: absolute;
 		inset-inline: 0;
-		bottom: var(--input-height);
+		bottom: calc(var(--input-height) - var(--output-foot, 0px));
 		z-index: 20;
 		flex-direction: column;
 		align-items: stretch;
@@ -908,7 +907,7 @@
 		background: var(--output-ground);
 	}
 
-	/* Where it rests at the notch, over the input, and not drawn. */
+	/* Where it rests at the notch, and not drawn. */
 	.section.output.unseen {
 		height: var(--output-height);
 		visibility: hidden;
@@ -1086,10 +1085,8 @@
 	   cannot read what you typed in is not a command line (the bead's trap,
 	   and fit.test.mjs's claim at rest). 9rem is about thirteen characters
 	   at the prompt's own size. */
-	/* Stretched and RELATIVE, because the ACTION strip hangs off its bottom
-	   edge and the `❯` is its left edge. The line inside still centres. */
+	/* Stretched. The line inside still centres. */
 	.prompt {
-		position: relative;
 		display: flex;
 		align-items: center;
 		align-self: stretch;

@@ -50,7 +50,7 @@ test('the sync tab: `sync` is a pill no key takes, a line runs after it, and its
 		await box.focus();
 		await box.press('Backspace');
 		await box.fill('tea');
-		await page.locator(`${BAR} button.prompt.clears`).click();
+		await page.locator(`${BAR} button.clear`).click();
 		assert.equal(await box.inputValue(), '');
 		assert.equal((await pill.innerText()).trim(), 'sync');
 		// The history's line comes back without the command, so it is not said twice.

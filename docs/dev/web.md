@@ -92,8 +92,8 @@ laid out the same way.
   (`DurBubble.svelte`, da_soo21fn6), both left out of the line (`bubbled`), and on a phone with the ISO date in a
   section of their own over the input (`TimeRow.svelte`, da_wf1dkjjt), where a tap on the date chooses its whole day,
   a second opens the browser's date picker, and a drag goes a day a notch, left into the past (`dragDay`), the clock
-  naming the day (`dayWord`, da_zkz52765), `❯`, the box with its other
-  pills, which stand to the RIGHT of the box and never over the `❯`, going
+  naming the day (`dayWord`, da_zkz52765), the × that clears the line while text or a pill is on it, the box with its other
+  pills, which stand to the RIGHT of the box, going
   off the screen's right edge and coming back on the box's own sideways
   scroll (text and pills are ONE strip in one scrollport, `.field` and
   `.run` in Prompt.svelte); the output is the last command's result as one
@@ -110,8 +110,9 @@ laid out the same way.
   a `FAILED` or a red `ERROR!` that opens the output on a tap. ON A PHONE that tab is in a plain strip in the output's shade, a row of the shell's between the input
   and the tabs (`LastStrip.svelte`, da_wf1dkjjt), the command's undo right after it (`undoable`, `undoNewest`, layout/engine.ts),
   both fading, and then the row is empty. The ROUGH PATCH, whose swipe turns the root tabs (`.swipe-strip`, PaneFrame.svelte), is the gap
-  between the widgets and the time controls, 29px on a phone (24 on one up to 700px tall; da_su5inevc, da_k8vmb16m); a swipe is what it started on's. The `❯` is a button that opens the output
-  section and shuts it, turning a quarter and filling as far as it is open (da_zyy0ghv5, da_qtkrvhn2). No command widget opens over it (da_l7mntrg4):
+  between the widgets and the time controls, 29px on a phone (24 on one up to 700px tall; da_su5inevc, da_k8vmb16m); a swipe is what it started on's. A flick up on the bar or on that strip opens the output
+  section, and down closes it; the `❯` that did is gone (da_dkv7xpp7). On a phone the open output lies over the time controls, the input and
+  the strip exactly (`--output-reach` in `routes/+layout.svelte`), and a pull past it uncovers them on the way to the full screen (`foot`, `#lib/log.ts`). No command widget opens over it (da_l7mntrg4):
   the commands for the entries selected are a row under their cards in Collect (`ENTRY_COMMANDS`, `#lib/commands.ts`). OVER the bar is the history, oldest first and the
   newest nearest the input (`#lib/BarLog.svelte`), its rows scrolling as
   a terminal's do. The CLI widget (`cli`; the `repl` kind until da-mwp4m,
@@ -124,7 +125,7 @@ laid out the same way.
 - The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
   under the input bar, a rail down a wide screen's left. The tabs are ONE ordered list, on
   PAGES a swipe, a dot or PageUp/PageDown turns (da_3bm7lfg2); a page shows (da_i6mpb36b): `BAR_TABS`, six, all level at a phone's foot, the database's name (Brand.svelte)
-  at the left under them and the pages' dots and arrows in the middle of its row (da_wf1dkjjt), and down the rail as many as fit, the name at its foot and the clock and the dur bubble before the input bar's `❯` (da_3ly03xq7).
+  at the left under them and the pages' dots and arrows in the middle of its row (da_wf1dkjjt), and down the rail as many as fit, the name at its foot and the clock and the dur bubble before the input bar's box (da_3ly03xq7).
   A swipe's pages follow the finger side by side, and a lift goes on at its speed: past half the bar, where its momentum would carry it, is the next page, else it springs back (`off`, da_929e0508).
   A sideways drag in a layout turns its tab (`layout/PaneFrame.svelte`), but a scroller under the finger pans to its edge first, and one from selected text only selects (da_7uxf3xht).
   A resize changes only how many. In the middle of the page shown, whichever it is, stands the one TEMPORARY tab (`Tab.temp`, da_t8tn2xum), smaller
@@ -192,7 +193,7 @@ laid out the same way.
   page itself never scrolls; the NOTCH is `--output-height`, the CEILING the
   top of the page. A release glides by `speed * TAU` (`rest` in
   `#lib/detent.ts`, no fling threshold) and rests in a state: one within
-  `DETENT` (24px) of the notch or the ceiling takes it, a coast never crosses
+  `DETENT` (24px) of shut, the notch or the ceiling takes it, a coast never crosses
   a state either way — the SNAG, so a throw down from full stops at the row
   and a throw up from closed opens it — and otherwise the gesture's
   direction picks between the two states either side. Every settle is one

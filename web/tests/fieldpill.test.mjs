@@ -857,7 +857,7 @@ describe('`setup` under the pill', () => {
 // it narrows the panes and is in no command. The rules are
 // `selection-pure.test.mjs`; this is the reader's flow through them.
 describe('a field pill under a selected hid is context', () => {
-	const PROMPT = '.prompt-bar form.line > .prompt';
+	const PROMPT = '.prompt-bar form.line > .clear';
 	const BOX = '.prompt-bar input';
 	const hidPill = (page) => page.locator('.prompt-bar .pill.hid');
 	/** The tail lists coffee and nothing else. */
@@ -942,7 +942,7 @@ describe('a field pill under a selected hid is context', () => {
 
 	// LAST of the four: its `get` writes (the first `get` of an entry moves
 	// the database's change counter), which spends the seeded page (da-h1pi9).
-	test('the tail stays narrowed, the field stands between the ❯ and the box, and the hid’s commands come back', async () => {
+	test('the tail stays narrowed, the field stands between the × and the box, and the hid’s commands come back', async () => {
 		await seeded(async (app) => {
 			const { page } = app;
 			const hid = await pillThenSelect(app);
@@ -951,7 +951,7 @@ describe('a field pill under a selected hid is context', () => {
 			const [field, prompt, box] = await Promise.all(
 				[fieldPill(page), page.locator(PROMPT), page.locator(BOX)].map((l) => l.boundingBox())
 			);
-			assert.ok(field.x >= prompt.x + prompt.width, 'the context is not right of the ❯');
+			assert.ok(field.x >= prompt.x + prompt.width, 'the context is not right of the ×');
 			assert.ok(field.x + field.width <= box.x, 'the context is not left of the box');
 			assert.ok((await hidPill(page).boundingBox()).x >= box.x, 'the hid is not in the line');
 			assert.ok(await page.evaluate(onlyCoffee), 'the tail widened');

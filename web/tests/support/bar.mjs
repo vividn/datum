@@ -114,8 +114,8 @@ const glided = (page) =>
 /** The output section showing, whatever this screen's default is. */
 export async function unfold(page) {
 	await glided(page);
-	// The `❯`, not the section, which stays drawn through a glide closing it.
-	if (await page.locator(`${BAR} button.prompt[aria-expanded="true"]`).count()) return;
+	// Open CLI's column, not the section, which stays drawn through a glide closing it.
+	if (await page.locator(`${BAR} .ends`).count()) return;
 	// By the output's own height, so the release lands where it rests and no glide is left for a
 	// held clock to stall (`glide` in log.ts): open as the page counts it at the lift.
 	const by = await page.locator(BAR).evaluate((bar) => {
@@ -129,7 +129,7 @@ export async function unfold(page) {
 	// The drag swallows the one click it ends in (grip.ts): spent here, not on the test's next.
 	await page.locator(BAR).dispatchEvent('click');
 	await rests(page, true);
-	await page.locator(`${BAR} button.prompt[aria-expanded="true"]`).waitFor();
+	await page.locator(`${BAR} .ends`).waitFor();
 }
 
 /** And away again. */

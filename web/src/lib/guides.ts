@@ -79,9 +79,9 @@ Modify mode's toolbar, over the tabs and the command line, holds the rest: the l
 
 ## The bar
 
-The bar's lower row is the command line: the database's mark, the clock, **❯**, and the box you type in. Enter runs what you typed; ↑ and ↓ walk back through what you ran. **❯** opens what the last command answered, and again closes it.
+The bar's lower row is the command line: the database's mark, the clock, and the box you type in. Enter runs what you typed; ↑ and ↓ walk back through what you ran. While anything is in the box, the **×** before it clears it all.
 
-Above the box is what the last command answered. Drag the bar up past it for the whole history, oldest first, and down to close it; the tab at its right edge opens and closes the answer, and PageUp and PageDown do the same from the box. At the row's right end, **Open CLI** opens the whole history and, open, reads **Close CLI** and goes back to one row, as a swipe down at its top does; **Clear** under it takes the commands off the screen, never your data.
+Flick up on the bar, or on a phone on the strip under it, for what the last command answered, and down to close it; from there, pull up for the whole history, oldest first. On a wide screen the tab at the bar's left edge opens and closes the answer too, and PageUp and PageDown do the same from the box. At the row's left end, **Open CLI** opens the whole history and, open, reads **Close CLI** and goes back to one row, as a swipe down at its top does; **Clear** under it takes the commands off the screen, never your data.
 
 A widget you tap puts **pills** in the box: a time (the next entry is logged then, not now), a length, the entries you selected, or a field the widgets narrow to. Tap a pill to take it away. Hold one still, or right-click it, to lock it: it wears a lock and a white ring, and stays for the next command and after a reload; tap it to unlock it. Escape takes away the pills, then the locked ones, then what you typed.
 

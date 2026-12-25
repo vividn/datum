@@ -1039,7 +1039,7 @@ describe('the bottom bar', () => {
 	// visible as you type text" — so what "after the input" means is no
 	// longer DOM order but where they are drawn: past the caret, over the
 	// box, and inside it.
-	test('the pills are drawn inside the box, past the caret', async () => {
+	test('the pills are drawn inside the box, past the ×', async () => {
 		await onBar(async (app) => {
 			const { page } = app;
 			await page.evaluate(() => window.datum.bar.setPills([{ id: 'when', text: '-t 0700', kind: 'time' }]));
@@ -1048,11 +1048,11 @@ describe('the bottom bar', () => {
 				const box = (s) => document.querySelector(s).getBoundingClientRect();
 				return {
 					pill: box('.prompt-bar .pill'),
-					caret: box('.prompt-bar .line > .prompt'),
+					caret: box('.prompt-bar .line > .clear'),
 					field: box('.prompt-bar .field')
 				};
 			});
-			assert.ok(seen.pill.left > seen.caret.right, 'the pill is not past the ❯');
+			assert.ok(seen.pill.left > seen.caret.right, 'the pill is not past the ×');
 			assert.ok(
 				seen.pill.left >= seen.field.left - 1 && seen.pill.right <= seen.field.right + 1,
 				'the pill is outside the box'

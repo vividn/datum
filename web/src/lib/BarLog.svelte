@@ -126,8 +126,8 @@
 		/* Over the dashboard, standing on the bar (da_u6ng35af): the page is never shrunk. */
 		position: absolute;
 		inset-inline: 0;
-		/* The input's top: over a phone's time controls too. */
-		bottom: var(--input-height);
+		/* Full, the input's top: over a phone's time controls too. On its way there, over the input as the output was. */
+		bottom: calc(var(--last-room) + var(--input-height) - var(--output-foot, 0px));
 		z-index: 20;
 		display: flex;
 		/* As tall as the bar has been pulled past the notch, and no taller

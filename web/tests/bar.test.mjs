@@ -499,7 +499,7 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 				output: box('.prompt-bar .section.output'),
 				mark: box('.root-bar .brand'),
 				clock: box(':is(.time-row, .prompt-bar .section.input) > .stamp [data-time-bubble]'),
-				caret: box('.prompt-bar .line > .prompt'),
+				strip: box('.last-strip'),
 				field: box('.prompt-bar input'),
 				reads: document.querySelector(':is(.time-row, .prompt-bar .section.input) > .stamp [data-time-bubble]').textContent,
 				// The prompt line's own rule, which this row overrides: read
@@ -515,15 +515,16 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 	// with padding" (2026-09-18). So the claim is no longer that they match,
 	// it is that each is the height the shell declares for it and the input
 	// is the SHORTER of the two, which is the change he asked for.
-	test('the output section is above the input, the input on the foot of the page, each its declared height, and the input the shorter', async (t) => {
+	test('the output section is above the input, or over it on a phone (da_dkv7xpp7), the input on the foot of the page, each its declared height, and the input the shorter', async (t) => {
 		await desktop(async (app) => {
 			const { page } = app;
-			await atEachScreen(t, page, [{ width: 1280, height: 900 }, { width: 390, height: 664 }], async () => {
+			await atEachScreen(t, page, [{ width: 1280, height: 900 }, { width: 390, height: 664 }], async (viewport) => {
 				const p = await parts(page);
+				const foot = viewport.width > 720 ? p.input.top : p.strip.bottom;
 				assert.ok(p.output, 'the output section is not there to measure');
 				assert.ok(
-					p.output.bottom <= p.input.top + 1,
-					`the output ends at ${p.output.bottom}, the input starts at ${p.input.top}`
+					Math.abs(p.output.bottom - foot) <= 1,
+					`the output ends at ${p.output.bottom}, not at ${foot}`
 				);
 				assert.ok(Math.abs(p.input.bottom - p.bar.bottom) <= 1, `the input ends at ${p.input.bottom}, the bar at ${p.bar.bottom}`);
 				assert.ok(
@@ -549,23 +550,21 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 		});
 	});
 
-	// da_i6mpb36b: the mark moved to the root bar, so the row is the ❯ and the box; da_3ly03xq7: the clock stands
-	// before the ❯ on a wide screen, and on a phone in a row of its own over the input (da_wf1dkjjt).
-	test('the input row is the ❯ and the box, in that order, at every width, the clock with seconds before them on a wide screen and over them on a phone', async (t) => {
+	// da_i6mpb36b: the mark moved to the root bar, so the row is the box, its ❯ gone since da_dkv7xpp7; da_3ly03xq7: the clock stands
+	// before it on a wide screen, and on a phone in a row of its own over the input (da_wf1dkjjt).
+	test('the input row is the box, at every width, the clock with seconds before it on a wide screen and over it on a phone', async (t) => {
 		await desktop(async (app) => {
 			const { page } = app;
 			await atEachScreen(t, page, [{ width: 1280, height: 900 }, { width: 390, height: 664 }, { width: 360, height: 640 }], async (viewport) => {
 				const p = await parts(page);
 				// vividn: "On mobile too please show seconds on the clock."
 				assert.match(p.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${p.reads} at ${viewport.width}px`);
-				assert.ok(p.caret.right <= p.field.left + 1, `the ❯ ends at ${p.caret.right}, the box starts at ${p.field.left}`);
-				if (viewport.width > 720) assert.ok(p.clock.right <= p.caret.left && p.clock.top >= p.input.top - 1 && p.clock.bottom <= p.input.bottom + 1, `the clock is not before the ❯ in the row: ${JSON.stringify(p.clock)}`);
+				if (viewport.width > 720) assert.ok(p.clock.right <= p.field.left && p.clock.top >= p.input.top - 1 && p.clock.bottom <= p.input.bottom + 1, `the clock is not before the box in the row: ${JSON.stringify(p.clock)}`);
 				else assert.ok(p.clock.bottom <= p.input.top && p.clock.top >= p.bar.top, `the clock is ${p.clock.top}–${p.clock.bottom}, not over the input at ${p.input.top}`);
-				for (const [what, box] of [['the ❯', p.caret], ['the box', p.field]])
-					assert.ok(
-						box.top >= p.input.top - 1 && box.bottom <= p.input.bottom + 1,
-						`${what} is ${box.top}–${box.bottom}, the input row ${p.input.top}–${p.input.bottom}`
-					);
+				assert.ok(
+					p.field.top >= p.input.top - 1 && p.field.bottom <= p.input.bottom + 1,
+					`the box is ${p.field.top}–${p.field.bottom}, the input row ${p.input.top}–${p.input.bottom}`
+				);
 				// And the box is still a box you can type a command into.
 				assert.ok(
 					p.field.width >= 150,

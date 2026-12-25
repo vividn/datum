@@ -46,11 +46,11 @@ const settlePills = (page) =>
 			})
 	);
 
-/** Where a pill's left edge is, and where the `❯` ends. */
+/** Where a pill's left edge is, and where the `×` ends. */
 const pillAt = (page) =>
 	page.evaluate(() => ({
 		pill: document.querySelector('.prompt-bar .pill')?.getBoundingClientRect().left,
-		caret: document.querySelector('.prompt-bar .line > .prompt').getBoundingClientRect().right
+		caret: document.querySelector('.prompt-bar .line > .clear').getBoundingClientRect().right
 	}));
 
 /** Track `coffee` and get its button onto the widget bar, as ghost.test.mjs does. */
@@ -64,7 +64,7 @@ const setPill = (page, pill) =>
 	page.evaluate((p) => window.datum.bar.setPills([p]), { id: 'p', kind: 'time', ...pill });
 
 describe('the pills ride with the text', () => {
-	test('a pill sits just after the ❯ when the box is empty, and moves right as the line grows', async () => {
+	test('a pill sits just after the × when the box is empty, and moves right as the line grows', async () => {
 		await desktop(async (app) => {
 			const { page } = app;
 			await setPill(page, { text: '-t 14:30' });
@@ -76,7 +76,7 @@ describe('the pills ride with the text', () => {
 			// belonging to something else.
 			assert.ok(
 				empty.pill - empty.caret > 4 && empty.pill - empty.caret < 40,
-				`the pill is ${empty.pill - empty.caret}px from the ❯`
+				`the pill is ${empty.pill - empty.caret}px from the ×`
 			);
 
 			const input = page.locator(`${BAR} input`);
@@ -165,9 +165,9 @@ describe('the pills ride with the text', () => {
 				.catch(async (e) => {
 					// Seen once on staging (da-snyyw) and never again in about a
 					// hundred runs, under 2 to 50x CPU throttle and on 2 cores, so
-					// a miss says what the bar held: a pill's left is the `❯`'s
+					// a miss says what the bar held: a pill's left is the `×`'s
 					// right plus the box's width (3px empty), so text in the box,
-					// the box seated after a pill, a pill before it or a moved `❯`.
+					// the box seated after a pill, a pill before it or a moved `×`.
 					const bar = await page.evaluate(() => {
 						const input = document.querySelector('.prompt-bar input');
 						return {
@@ -176,10 +176,10 @@ describe('the pills ride with the text', () => {
 							mirror: document.querySelector('.prompt-bar .mirror')?.textContent,
 							drawn: [...document.querySelectorAll('.prompt-bar .pill')].map((p) => [p.textContent, Math.round(p.getBoundingClientRect().left)]),
 							pills: window.datum.bar.pills().map((p) => [p.id, p.kind, p.text]),
-							caret: document.querySelector('.prompt-bar .line > .prompt').getBoundingClientRect().right
+							caret: document.querySelector('.prompt-bar .line > .clear').getBoundingClientRect().right
 						};
 					});
-					throw new Error(`the locked pill never came back to ${waiting} (❯ at ${caret}, box ${placed}px): ${JSON.stringify(bar)}`, { cause: e });
+					throw new Error(`the locked pill never came back to ${waiting} (× at ${caret}, box ${placed}px): ${JSON.stringify(bar)}`, { cause: e });
 				});
 			assert.equal(await page.locator(`${BAR} .pill`).count(), 1, 'a locked pill was spent');
 			assert.deepEqual(app.errors, []);
@@ -533,7 +533,7 @@ describe('the pills are prominent', () => {
 				// screen still runs off the right; showing all of it would
 				// want a scroll or a wrap, which no flow of the app asks for
 				// today — the pair a `retime` makes is two, and that pair is
-				// held whole by the test above.) Riding after the `❯` is the
+				// held whole by the test above.) Riding after the `×` is the
 				// FIRST case's claim, made where the pills fit.
 				await page.locator(`${BAR} input`).fill('occur coffee');
 				await settled(page, `${BAR} .pill`, 'occur coffee');
@@ -542,7 +542,7 @@ describe('the pills are prominent', () => {
 					const all = [...document.querySelectorAll('.prompt-bar .pill')].map((p) => p.getBoundingClientRect());
 					return {
 						pill: at('.pill').left,
-						caret: at('.line > .prompt').right,
+						caret: at('.line > .clear').right,
 						text: at('.mirror').right,
 						pillsRight: all.at(-1).right,
 						pillsWidth: all.at(-1).right - all[0].left,
@@ -553,7 +553,7 @@ describe('the pills are prominent', () => {
 				});
 				const fits = after.pillsWidth <= after.boxWidth;
 				if (fits)
-					assert.ok(after.pill > after.caret, `the pill at ${after.pill}, the ❯ ends at ${after.caret}`);
+					assert.ok(after.pill > after.caret, `the pill at ${after.pill}, the × ends at ${after.caret}`);
 				else
 					assert.ok(
 						after.pill >= -0.5,
@@ -586,7 +586,7 @@ describe('two pills on a phone', () => {
 	// screen. The user can scroll to the right when input text gets long, so
 	// it should be equivalently present in this rightwards scroll."
 	//
-	// So the claim is HIS, and it is the one this file holds now: the `❯` is
+	// So the claim is HIS, and it is the one this file holds now: the `×` is
 	// a wall the pills never cross, they ride after the typed text, and they
 	// come back with it when a long line is scrolled right. Going off the
 	// right edge is allowed — it is what he asked for — so nothing here
@@ -598,7 +598,7 @@ describe('two pills on a phone', () => {
 
 	const settle = settlePills;
 
-	/** Every pill's left edge, the scrollport's box, and where the `❯` ends. */
+	/** Every pill's left edge, the scrollport's box, and where the `×` ends. */
 	const where = (page) =>
 		page.evaluate(() => {
 			const port = document.querySelector('.prompt-bar .field');
@@ -615,12 +615,12 @@ describe('two pills on a phone', () => {
 				port: { left: Math.round(box.left), right: Math.round(box.right) },
 				left: port.scrollLeft,
 				reach: port.scrollWidth - port.clientWidth,
-				caret: Math.round(document.querySelector('.prompt-bar .line > .prompt').getBoundingClientRect().right)
+				caret: Math.round(document.querySelector('.prompt-bar .line > .clear').getBoundingClientRect().right)
 			};
 		});
 
 	for (const width of [360, 390]) {
-		test(`at ${width} the pills stay right of the \u276f, typed line or not`, async (t) => {
+		test(`at ${width} the pills stay right of the ×, typed line or not`, async (t) => {
 			await withApp(async (app) => { // its own: one screen per test
 				const { page } = app;
 				await page.evaluate((p) => window.datum.bar.setPills(p), TWO);
@@ -629,15 +629,15 @@ describe('two pills on a phone', () => {
 
 				const empty = await where(page);
 				for (const left of empty.pills)
-					assert.ok(left >= empty.caret, `a pill starts at ${left}, left of the \u276f at ${empty.caret}`);
+					assert.ok(left >= empty.caret, `a pill starts at ${left}, left of the × at ${empty.caret}`);
 
 				// A line long enough to push them: they follow the text, and
-				// still never reach the `\u276f`.
+				// still never reach the `×`.
 				await page.locator(`${BAR} input`).fill('occur coffee beans=ethiopian roast=dark');
 				await settle(page);
 				const typed = await where(page);
 				for (const left of typed.pills)
-					assert.ok(left >= typed.caret, `typing put a pill at ${left}, left of the \u276f at ${typed.caret}`);
+					assert.ok(left >= typed.caret, `typing put a pill at ${left}, left of the × at ${typed.caret}`);
 				assert.ok(
 					typed.pills[0] > empty.pills[0],
 					`the pills did not follow the text: ${empty.pills[0]} then ${typed.pills[0]}`
@@ -645,7 +645,7 @@ describe('two pills on a phone', () => {
 
 				// And scrolling that line right brings them back onto the screen
 				// — "equivalently present in this rightwards scroll". The
-				// SCROLLPORT is what the `\u276f` is walled off by: the run may
+				// SCROLLPORT is what the `×` is walled off by: the run may
 				// lie left of it, and what lies left of it is clipped away.
 				assert.ok(
 					typed.reach > 0,
@@ -653,7 +653,7 @@ describe('two pills on a phone', () => {
 				);
 				assert.ok(
 					typed.port.left >= typed.caret,
-					`the box starts at ${typed.port.left}, over the \u276f at ${typed.caret}`
+					`the box starts at ${typed.port.left}, over the × at ${typed.caret}`
 				);
 				await page.locator(`${BAR} .field`).evaluate((el) => (el.scrollLeft = el.scrollWidth));
 				await settle(page);
@@ -684,7 +684,7 @@ describe('the mark and the clock, in the root bar', () => {
 	// The phone it was seen on, in both engines where each launches: CI has
 	// chromium alone, and WebKit is the nearest a test gets to iOS Safari.
 	for (const engine of [chromium, webkit]) {
-		test(`at an iPhone SE (375×667, ${engine.name()}) the mark at the bar's foot and the clock on its top line, both centred, nothing clipped, and the ❯ starts the row`, async (t) => {
+		test(`at an iPhone SE (375×667, ${engine.name()}) the mark at the bar's foot and the clock on its top line, both centred, nothing clipped, and the box starts the row`, async (t) => {
 			try {
 				await (await engine.launch()).close();
 			} catch {
@@ -700,7 +700,7 @@ describe('the mark and the clock, in the root bar', () => {
 						nav: box('.root-bar'),
 						row: box('.prompt-bar .section.input').left,
 						top: box('.prompt-bar .section.input').top,
-						caret: box('.prompt-bar .line > .prompt').left,
+						caret: box('.prompt-bar .field').left,
 						reads: document.querySelector('.time-row .stamp').textContent,
 						clipped: ['.root-bar .brand .name', '.time-row .stamp .clock'].map((s) => document.querySelector(s)).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className)
 					};
@@ -711,7 +711,7 @@ describe('the mark and the clock, in the root bar', () => {
 				assert.ok(got.mark.left < 30, `the mark starts at ${got.mark.left}, not at the left`);
 				assert.ok(Math.abs(got.clock.left + got.clock.right - got.nav.left - got.nav.right) <= 4, `the clock is ${got.clock.left}–${got.clock.right}, not centred on ${got.nav.left}–${got.nav.right}`);
 				assert.deepEqual(got.clipped, []);
-				assert.ok(got.caret - got.row < 40, `the ❯ starts at ${got.caret}, the row at ${got.row}`);
+				assert.ok(got.caret - got.row < 40, `the box starts at ${got.caret}, the row at ${got.row}`);
 				await page.locator('.root-bar .brand').tap();
 				await page.locator('.root-bar .db').first().waitFor();
 				assert.deepEqual(app.errors, []);

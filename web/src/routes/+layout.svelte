@@ -29,7 +29,7 @@
 	import { installConsole } from '#lib/console.ts';
 	import { holdPage, pinched } from '#lib/pans.ts';
 	import BarLog from '#lib/BarLog.svelte';
-	import { attach, glideEnds, logHeight, shown } from '#lib/log.ts';
+	import { attach, foot, glideEnds, logHeight, shown } from '#lib/log.ts';
 	import PromptBar from '#lib/PromptBar.svelte';
 	import LastStrip from '#lib/LastStrip.svelte';
 	import Waiting from '#lib/Waiting.svelte';
@@ -253,7 +253,7 @@
 	class="shell"
 	class:inputless
 	class:keyboard
-	style="--shown: {$shown}px; --log-height: {inputless ? 0 : $logHeight}px"
+	style="--shown: {$shown}px; --log-height: {inputless ? 0 : $logHeight}px; --output-foot: {$foot}px"
 	data-glide-ends={$glideEnds}
 >
 	<!-- Behind a sheet beside the bar, all but the bar is inert (da-njt0f). -->
@@ -365,6 +365,8 @@
 		/* Of the page with the destination bar's room given back (`--nav-room`), so a phone gets the lines it
 		   had before the bar moved to its foot (da_ny50xf4t). */
 		--output-height: clamp(var(--output-entry), 15cqh + 0.15 * (var(--nav-room) + var(--last-room)), calc(var(--output-entry) + var(--output-line)));
+		/* How far under the input's top the open output stands (#lib/log.ts's `foot`). */
+		--output-reach: 0px;
 		/* The hairline that separates the bar from the dashboard is part of
 		   the bar's box, so it belongs in the sum: without it the sections
 		   add up to a pixel more than the bar they are in, and the output's
@@ -403,6 +405,11 @@
 			--input-height: 2.5rem;
 			--last-room: 1.3rem;
 			--nav-room: 5.4rem;
+			/* The open output covers the time controls, the input and the strip under it, exactly (da_dkv7xpp7), vividn,
+			   2026-12-24: «Let's have the ouput section cover the same area as the time controls/input bar/output preview
+			   sections. I think combined that is about the same height anyway». */
+			--output-reach: calc(var(--input-height) + var(--last-room));
+			--output-height: calc(var(--time-room) + var(--output-reach));
 			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'last' auto 'rail' auto / minmax(0, 1fr);
 		}
 	}
@@ -456,6 +463,19 @@
 		/* `auto` while pinch-zoomed (`followViewport`): `none` keeps a drag from panning the zoomed view (da_b90rexya). */
 		overscroll-behavior: var(--page-overscroll, none);
 		container-type: size;
+	}
+
+	/* A phone's page runs on under the last command's strip, as padding, so the open output can cover it. */
+	@media (max-width: 720px) {
+		.pages {
+			grid-area: pages / pages / last / pages;
+			padding-block-end: var(--last-room);
+		}
+
+		/* No strip there either. */
+		.shell.inputless .pages {
+			padding-block-end: 0;
+		}
 	}
 
 	/* A box of no box of its own, there only to carry `inert`. */

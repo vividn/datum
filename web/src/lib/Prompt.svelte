@@ -72,7 +72,7 @@
 	ONE STRIP in one scrollport (`.field` and `.run` below), so that is one
 	scroll and not two. (Two earlier rules stood here and he has ruled out
 	both: parking the pills at the box's right edge, and letting them reach
-	back over the `❯`.)
+	back over the `❯` that stood before the line.)
 
 	The time's and a whole day's pills, the length and `-m` are not here: the bubbles are them (`bubbled`, #lib/bar.ts).
 
@@ -95,24 +95,16 @@
 	fails stops it, and stays in the box with the lines after it held
 	behind it (`+N`), so Enter, once it is fixed, goes on from there.
 
-	THE `❯` IS A BUTTON in the bar (da-xw655): a circle around the chevron,
-	turned a quarter and filled as far as the output is open. It opens the output
-	section and shuts it (da_zyy0ghv5), vividn, 2026-12-21: «Right now it opens
-	the vestigial of the command palette, but that is rather confusing now.
-	Let's instead have it open/close the output bar». An input widget's `❯`
-	stays the mark it was: the widget is over nothing.
-
-	WITH INPUT ON THE LINE IT IS THE × (da-gf5xx), and a tap clears the
-	text and every pill, locked too (`clearLine`, da-al892). vividn,
-	2026-11-07: «I want the ^ to then unfold into an x, same weight and
-	style as the chevron. clicking it then clears any input text and pills.
-	Similarly when you start typing text into the input bar without the
-	command window open, the > should unfold into an x (horizontally this
-	time and keeping its dark background) … Then we can remove the clearing
-	x on the right side». So text makes it the ×, and a pill
-	alone leaves the ❯. The
-	chevron is the ×'s two strokes drawn to their middles, so the strokes
-	grow on through it — rightward, or up once the button has turned.
+	THE × CLEARS THE LINE, the text and every pill, locked too (`clearLine`,
+	da-al892), and stands before it while either is there. It was the bar's
+	`❯`, a button that opened the output (da-xw655, da_zyy0ghv5) and unfolded
+	into the × over text (da-gf5xx), vividn, 2026-11-07: «Then we can remove the
+	clearing x on the right side», so it is the line's only clear, and stayed as
+	the `❯` went (da_dkv7xpp7), vividn, 2026-12-24: «Let's remove the (>) on the
+	input bar. I always really liked it, but I think is its time to go. the
+	output section can instead be opened by flicking up on the input/output
+	preview bar» (PromptBar.svelte). An input widget's `❯` stays the mark it
+	was: the widget is over nothing.
 -->
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
@@ -141,7 +133,6 @@
 	import { fits, roleOf, valuedFlags } from '#lib/commands.ts';
 	import Pill from '#lib/Pill.svelte';
 	import { fields, grammar, ready } from '#lib/layout/engine.ts';
-	import { output, raise, shut, turn } from '#lib/log.ts';
 	import { advance, complete, framesOf, type Frame } from '#lib/keyframes.ts';
 	import { cursor as pointedTo, pointAt, timeArg, type Cursor } from '#lib/cursor.ts';
 	import { DATUM_SPACE, shellSpans, shellSplit } from '#lib/shellSplit.ts';
@@ -156,8 +147,8 @@
 		widget = false
 	}: { widget?: boolean } = $props();
 
-	/** The ❯ is the × (da-gf5xx) while there is text; a pill alone leaves it. */
-	const clears = $derived(!widget && !!$text);
+	/** The ×: there is text or a pill on the line. A bubble's pill is not on it. */
+	const clears = $derived(!widget && (!!$text || $pills.some((p) => !bubbled(p))));
 
 	/** The air between what is typed and the first pill. */
 	const GAP = 10;
@@ -562,27 +553,18 @@
 <form class="line" style:--gap="{GAP}px" style:--caret="{CARET}px" onsubmit={(event) => (event.preventDefault(), submit())}>
 	{#if widget}
 		<span class="prompt">❯</span>
-	{:else}
-		<!-- Not the box's: a press here never takes the caret, so a phone's
-		     keyboard stays down. As the ×, its
-		     mousedown's default is the focus moving, so preventing it leaves
+	{:else if clears}
+		<!-- Its mousedown's default is the focus moving, so preventing it leaves
 		     the focus — and a phone's keyboard, open or shut — where it was. -->
 		<button
 			type="button"
-			class="prompt"
-			class:open={$output}
-			class:inverted={$turn >= 0.5}
-			class:clears
-			style:transform={$turn ? `rotate(${-90 * $turn}deg)` : null}
-			style:background={$turn ? `color-mix(in srgb, var(--accent) ${100 * $turn}%, transparent)` : null}
-			use:act={clears ? 'fill' : undefined}
-			aria-label={clears ? 'clear the input' : $output ? 'close the output' : 'open the output'}
-			title={clears ? 'clear the input' : $output ? 'close the output' : 'open the output'}
-			aria-expanded={$output}
-			aria-controls="bar-output"
-			onmousedown={(event) => clears && event.preventDefault()}
-			onclick={() => (clears ? clearLine() : $output ? shut() : raise())}
-			><svg viewBox="0 0 16 16" aria-hidden="true"><g><path d="M4 4 12 12" /><path d="M4 12 12 4" /></g></svg></button
+			class="clear"
+			use:act={'fill'}
+			aria-label="clear the input"
+			title="clear the input"
+			onmousedown={(event) => event.preventDefault()}
+			onclick={clearLine}
+			><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4 12 12M4 12 12 4" /></svg></button
 		>
 	{/if}
 	<!-- The tab's command (da-339ec): first in the line, and no key or ×
@@ -590,8 +572,6 @@
 	{#if $fixed}
 		<span class="fixed" title="a line typed on this tab runs as {$fixed} <line>">{$fixed}</span>
 	{/if}
-	<!-- After the `❯`, not before it: the `❯` stays where it always stood,
-	     and the ACTION words that start under it (PromptBar.svelte) too. -->
 	{#if context.length}
 		<span class="context">
 			{#each context as pill (pill.id)}
@@ -750,13 +730,8 @@
 		color: var(--accent);
 	}
 
-	/* The circle, 24px at the least (conventions #12). Open, it turns a
-	   quarter back, pointing up the way the commands slide (vividn,
-	   2026-10-28), and inverts: the circle filled, the chevron the ground. The
-	   turn and the fill are the section's own progress, a finger's too
-	   (da_qtkrvhn2); the chevron's color changes at the half, since one that
-	   followed as well would be the fill's color there, unseen under a held finger. */
-	button.prompt {
+	/* The circle, 24px at the least (conventions #12). */
+	.clear {
 		flex: none;
 		display: grid;
 		place-items: center;
@@ -766,53 +741,20 @@
 		border: 1.5px solid var(--accent);
 		border-radius: 50%;
 		background: none;
-		font: inherit;
-		font-size: 1rem;
-		line-height: 1;
+		color: var(--accent);
 		cursor: pointer;
-		transition: color 160ms ease-out;
 	}
 
-	button.prompt.inverted {
-		color: var(--ground);
-	}
-
-	/* The ×'s two strokes, each dashed to its first half: the chevron,
-	   moved over to the middle. As the × they run their whole length — on
-	   from the chevron's point, rightward, or up once the button has turned —
-	   and, the output open, only once the turn is done. 11.32 is a stroke's
-	   length, 8√2. */
-	button.prompt svg {
+	.clear svg {
 		width: 1rem;
 		height: 1rem;
-		overflow: visible;
 	}
 
-	button.prompt g {
-		transform: translateX(2px);
-		transition: transform 160ms ease-out;
-	}
-
-	button.prompt path {
+	.clear path {
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 2.25;
 		stroke-linecap: round;
-		stroke-dasharray: 5.66 12;
-		transition: stroke-dasharray 160ms ease-out;
-	}
-
-	button.prompt.clears g {
-		transform: none;
-	}
-
-	button.prompt.clears path {
-		stroke-dasharray: 11.32 12;
-	}
-
-	button.prompt.open.clears g,
-	button.prompt.open.clears path {
-		transition-delay: 160ms;
 	}
 
 	/* The tab's command (da-339ec), vividn: «unrounded corners on the left
@@ -849,10 +791,12 @@
 		}
 	}
 
-	/* Over the foot of the closed output's tab (PromptBar.svelte). */
-	.send {
-		position: relative;
-		z-index: 22;
+	/* Over the foot of the closed output's tab, a wide screen's (PromptBar.svelte); a phone's open output covers it. */
+	@media (min-width: 721px) {
+		.send {
+			position: relative;
+			z-index: 22;
+		}
 	}
 
 	.send {
@@ -1130,10 +1074,7 @@
 		.spent {
 			animation: none;
 		}
-		input.easing,
-		button.prompt,
-		button.prompt g,
-		button.prompt path {
+		input.easing {
 			transition: none;
 		}
 	}

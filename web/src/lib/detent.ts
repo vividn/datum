@@ -29,7 +29,9 @@
 //
 // THE NOTCH AND THE CEILING CATCH: a glide that would come to rest within
 // `DETENT` of one is taken by it, so a drag too short to mean anything puts
-// the bar back where it was. Anywhere else, the gesture's own DIRECTION
+// the bar back where it was. So does shut (da_dkv7xpp7): a slow drag shorter
+// than `DETENT` opens nothing, and a flick as short does, by what it carries.
+// Anywhere else, the gesture's own DIRECTION
 // picks between the two states either side — below the notch, up to the
 // notch or down to shut; above it, up to the full screen or down to the
 // row. vividn, 2026-09-18: "dragging up a bit should snap to the single
@@ -123,6 +125,7 @@ export function rest(
 		}
 	}
 	if (Math.abs(to - notch) <= detent) return notch;
+	if (to <= detent) return 0;
 	if (Math.abs(to - ceiling) <= detent) return ceiling;
 	// Between two states, the gesture's own direction picks which.
 	if (to < notch) return up ? notch : 0;
