@@ -630,7 +630,19 @@ impl Db {
         entry: &Entry,
         change_kind: ChangeKind,
     ) -> Result<()> {
-        self.write_with(|tx| save_existing_entry_with_kind_in_tx(tx, entry, change_kind))
+        self.save_existing_entries(std::slice::from_ref(entry), change_kind)
+    }
+
+    /// [`Self::save_existing_entry_with_kind`] on every entry or, on the first
+    /// failure, none, which names its entry where there are several.
+    pub fn save_existing_entries(&self, entries: &[Entry], change_kind: ChangeKind) -> Result<()> {
+        self.write_with(|tx| {
+            for entry in entries {
+                save_existing_entry_with_kind_in_tx(tx, entry, change_kind)
+                    .map_err(|e| super::tombstone::naming(entries.len() > 1, &entry.slug, e))?;
+            }
+            Ok(())
+        })
     }
 
     /// Persist `updated` after re-interpolating its `field_structure` /

@@ -176,12 +176,12 @@ fn revert_steps_every_entry_of_a_list() {
     let out = env.run(&["revert", &format!("{list},{BAD_ID}")]);
     assert_eq!(out.status.code(), Some(1), "a bad id fails the command");
     assert!(stderr(&out).contains(BAD_ID), "{}", stderr(&out));
-    assert_eq!(notes(&env), 2, "the ids that resolved still moved");
+    assert_eq!(notes(&env), 0, "and none moves (da_2rufdleg)");
 
     let out = env.run(&["revert", &list, "--to-version", "1"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("ONE entry's history"));
-    assert_eq!(notes(&env), 2, "a refused revert writes nothing");
+    assert_eq!(notes(&env), 0, "a refused revert writes nothing");
 }
 
 /// The LAST stderr line of a partly-bad list carries each failed id's reason

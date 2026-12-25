@@ -404,7 +404,7 @@ pub(crate) fn id_list<'a>(db: &Db, list: &'a str) -> Vec<&'a str> {
 }
 
 /// Run `each` on every id of a comma list (da-9p3o) — the verbs that act on
-/// one entry at a time (`history`, `why`, `revert`). A single id is
+/// one entry at a time (`history`, `why`). A single id is
 /// passed through untouched, so its error reads as it always has. In a list
 /// a failing id does not stop the rest: it is named on stderr and the
 /// command exits non-zero. The
@@ -475,7 +475,10 @@ pub(crate) enum FieldName {
 /// A write over several entries is whole or nothing (da_hs79znw9): refuse it,
 /// saying each of `errors`, an id and why, in order: the last is the command's
 /// own error. A lone id's reads as it is.
-fn refuse_unresolved(entries: &[Entry], mut errors: Vec<(String, anyhow::Error)>) -> Result<()> {
+pub(crate) fn refuse_unresolved(
+    entries: &[Entry],
+    mut errors: Vec<(String, anyhow::Error)>,
+) -> Result<()> {
     let several = entries.len() + errors.len() > 1;
     let Some((token, err)) = errors.pop() else {
         anyhow::ensure!(!entries.is_empty(), "no entries specified");

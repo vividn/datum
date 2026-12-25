@@ -556,3 +556,69 @@ fn a_deleted_entry_s_short_id_never_writes_the_live_holder_of_its_slug() {
     let err = env.refused(&format!("update {} k=1", &loser[..5]));
     assert!(err.contains(&format!("`datum revert {loser}`")), "{err}");
 }
+
+/// Three entries five minutes apart, each moved onto the next one's old time,
+/// go back in whatever order they are named, though an id of their own keeps
+/// their slugs apart (da_2rufdleg).
+#[test]
+fn a_list_of_shifted_entries_reverts_in_any_order() {
+    for (order, id) in [[2, 1, 0], [0, 1, 2], [1, 2, 0]]
+        .into_iter()
+        .flat_map(|order| [(order, false), (order, true)])
+    {
+        let env = Env::new();
+        let hids = ["10:00", "10:05", "10:10"].map(|t| {
+            let id = if id {
+                format!(" --id n{}", &t[3..])
+            } else {
+                String::new()
+            };
+            env.ok(&format!("change a s{} -y -t {t}{id}", &t[3..]));
+            env.ok("get _::hid").trim().to_string()
+        });
+        let rows = || {
+            let conn = env.sql();
+            let sql = "SELECT group_concat(slug || at || (superseded_by IS NULL))
+                       FROM (SELECT * FROM entries WHERE field = 'a' ORDER BY hid)";
+            conn.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap()
+        };
+        let before = rows();
+        env.ok(&format!("retime {} --offset +5m", hids.join(",")));
+        let shifted = rows();
+        assert_ne!(shifted, before);
+
+        let list = order.map(|i| hids[i].as_str()).join(",");
+        env.ok(&format!("revert {list}"));
+        assert_eq!(rows(), before, "{order:?} {id}");
+        env.ok("undo");
+        assert_eq!(rows(), shifted, "{order:?} {id}");
+    }
+}
+
+/// One entry of a list refused, at the write or as an id, and none is reverted
+/// (da_2rufdleg).
+#[test]
+fn a_list_with_one_entry_refused_reverts_none_and_names_it() {
+    let env = Env::new();
+    env.ok("moment b x=1");
+    env.ok("update b:_ x=2");
+    let b = env.hid("b");
+    env.ok("moment a -y -t 10:00");
+    let a = env.hid("a");
+    env.ok(&format!("retime {a} --offset +5m"));
+    let slug = env.ok(&format!("get {a}::slug"));
+    // Another entry takes the time `a` would go back to.
+    env.ok("moment a -y -t 10:00");
+
+    for (list, named) in [
+        (format!("{b},{a}"), slug.trim()),
+        (format!("{b},nosuchentry"), "nosuchentry"),
+    ] {
+        let err = env.refused(&format!("revert {list}"));
+        assert!(
+            err.contains(named) && err.contains("nothing was changed"),
+            "{list}: {err}"
+        );
+        assert_eq!(env.ok(&format!("get {b}::x")).trim(), "2", "{list}");
+    }
+}
