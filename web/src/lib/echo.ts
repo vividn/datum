@@ -152,6 +152,15 @@ const NO_ECHO = new Set([
 	'repl'
 ]);
 
+/**
+ * The commands that print columns (da_lldual1t): their lines keep their
+ * shape and scroll sideways, where every other answer wraps (CliOutput.svelte).
+ */
+const TABLES = new Set(['tail', 'head', 'grep', 'now', 'stats', 'fields', 'view']);
+
+/** Whether a run's stdout is a table: a command above, or a kit command's. */
+export const isTable = (result: RunResult): boolean => !!result.table || TABLES.has(commandOf(result.argv) ?? '');
+
 /** What asks the CLI for its echo as data — `--show json`, outside argv. */
 const SHOW_JSON = 'DATUM_SHOW=json';
 
@@ -239,13 +248,15 @@ export async function runEchoed(
 	more: string[] = []
 ): Promise<RunResult> {
 	const env = echoEnv(argv);
+	const command = commandOf(argv) ?? '';
 	const result = await run(argv, stdin, undefined, undefined, undefined, [...env, ...more]);
+	if (learnedNoEcho.has(command)) return { ...result, table: true };
 	const reader = result.code === 0 && result.stdout.startsWith('[');
 	if (env.length === 0 || !reader) return result;
 	// A line of several sides does not say which side answered, so it is
 	// asked again without being learned from.
-	if (!argv.includes(',')) learnedNoEcho.add(commandOf(argv) ?? '');
-	return run(argv, stdin, undefined, undefined, undefined, more);
+	if (!argv.includes(',')) learnedNoEcho.add(command);
+	return { ...(await run(argv, stdin, undefined, undefined, undefined, more)), table: true };
 }
 
 /**

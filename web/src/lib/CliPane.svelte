@@ -15,6 +15,7 @@
 	import Pane from './Pane.svelte';
 	import { act } from './act.js';
 	import CliOutput from './CliOutput.svelte';
+	import { isTable } from './echo.js';
 	import TailTable from './TailTable.svelte';
 	import { asking, UNANSWERED } from './dbio.js';
 	import { record } from './cliStore.js';
@@ -315,7 +316,7 @@
 		<p class="quiet">…</p>
 	{:else if result.stdout}
 		{@const drawn = compose ? compose(result.stdout, result.argv) : result.stdout}
-		<CliOutput text={typeof drawn === 'string' ? drawn : ''} svg={typeof drawn === 'string' ? undefined : drawn} />
+		<CliOutput text={typeof drawn === 'string' ? drawn : ''} table={isTable(result)} svg={typeof drawn === 'string' ? undefined : drawn} />
 	{:else if result.stderr}
 		<CliOutput text={result.stderr} stream="stderr" error />
 	{:else if spec.empty}

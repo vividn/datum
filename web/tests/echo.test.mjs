@@ -390,6 +390,9 @@ describe('a kit command answers with its table', () => {
 			// Again: the page has learned the word, and it is still the table.
 			await app.submit('chorelist');
 			assert.match((await app.stdouts()).at(-1), /Field\s+ITI\s+Due/);
+			// Both keep their columns (da_lldual1t).
+			const spaces = await app.page.locator('.cli pre').evaluateAll((els) => els.map((el) => getComputedStyle(el).whiteSpace));
+			assert.deepEqual(spaces.slice(-2), ['pre', 'pre']);
 		});
 	});
 });

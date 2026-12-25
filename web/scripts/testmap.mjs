@@ -145,6 +145,7 @@ export const CHAIN_TESTS = [
 	'tests/maskticket-pure.test.mjs',
 	'tests/places.test.mjs',
 	'tests/question.test.mjs',
+	'tests/scrollback.test.mjs',
 	'tests/secretscrollback.test.mjs',
 	'tests/sync-fit.test.mjs',
 	'tests/syncdevice.test.mjs',

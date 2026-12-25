@@ -221,7 +221,7 @@
 
 	<div class="body">
 		{#if result?.stdout}
-			<CliOutput text={result.stdout} />
+			<CliOutput text={result.stdout} table />
 		{:else if result?.stderr}
 			<CliOutput text={result.stderr} stream="stderr" error={result.code !== 0} />
 		{/if}

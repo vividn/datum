@@ -15,7 +15,7 @@
 	import { act } from '#lib/act.ts';
 	import { stripAnsi } from '#lib/ansi.ts';
 
-	let { text, title, lines = 3 }: { text: string; title: string; lines?: number } = $props();
+	let { text, title, table = false, lines = 3 }: { text: string; title: string; table?: boolean; lines?: number } = $props();
 
 	const SVG_START = /^\s*(?:<\?xml[\s?]|<svg[\s>])/;
 	const body = $derived(stripAnsi(text).replace(/\n+$/, ''));
@@ -50,7 +50,7 @@
 {/if}
 <!-- Outside the branches: a resize that lets the text fit while it is open does not take it away. -->
 {#if open}
-	<Sheet {title} bind:open><div class="whole"><CliOutput {text} /></div></Sheet>
+	<Sheet {title} bind:open><div class="whole"><CliOutput {text} {table} /></div></Sheet>
 {/if}
 
 <style>

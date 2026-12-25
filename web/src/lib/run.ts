@@ -38,6 +38,8 @@ export interface RunResult {
 	superseded?: boolean;
 	/** `/data/stage` after the process, when the caller gave it one (`Stage`). */
 	stage?: Stage;
+	/** The answer is a kit command's table, which `runEchoed` found out (#lib/echo.ts, `isTable`). */
+	table?: boolean;
 }
 
 /**

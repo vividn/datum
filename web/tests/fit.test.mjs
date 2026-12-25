@@ -208,9 +208,8 @@ describe('a pane', () => {
 
 				await t.test(`never scrolls sideways over text it hasn't got on ${name}`, async () => {
 					for (const [title, box] of Object.entries(await boxes(app))) {
-						// Text the pane HAS may run wider than a phone — the CLI's
-						// `CREATE <hid> <slug>` line does — and then the pane scrolls
-						// to it, by design (CliOutput.svelte: no reflow). What it must
+						// A table the pane HAS may run wider than a phone, and then the
+						// pane scrolls to it, by design (CliOutput.svelte). What it must
 						// never do is scroll over blank space past its longest line.
 						assert.ok(
 							box.scrollWidth <= Math.max(box.clientWidth, box.textExtent),

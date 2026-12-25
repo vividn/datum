@@ -49,7 +49,7 @@
 	import RawChunk from '#lib/RawChunk.svelte';
 	import RawLines from '#lib/RawLines.svelte';
 	import { now, stampLabel } from '#lib/clock.ts';
-	import { parseEcho } from '#lib/echo.ts';
+	import { isTable, parseEcho } from '#lib/echo.ts';
 	import { marks, type Command } from '#lib/cliStore.ts';
 	import { stepButton, steps } from '#lib/layout/engine.ts';
 	import UndoIcon from '#lib/UndoIcon.svelte';
@@ -94,6 +94,7 @@
 	// reports progress — stderr is all the CLI said, so it is what is shown.
 	// Both are datum's; neither is rewritten.
 	const raw = $derived(result.stdout.trim() ? result.stdout : result.stderr);
+	const table = $derived(!!result.stdout.trim() && isTable(result));
 	const failed = $derived(result.code !== 0 && !!result.stderr.trim());
 
 	/**
@@ -152,7 +153,7 @@
 				<RawLines text={result.stderr} lines={1} error />
 			{/if}
 		{:else if result.code === 0}
-			<RawChunk text={raw} title={entry.line} />
+			<RawChunk text={raw} title={entry.line} {table} />
 		{:else}
 			<RawLines text={raw} lines={cap} error />
 		{/if}
@@ -173,7 +174,7 @@
 			     costs the colour. -->
 			<Docs {docs} {all} />
 		{:else if result.stdout}
-			<CliOutput text={result.stdout} />
+			<CliOutput text={result.stdout} {table} />
 		{/if}
 		<!-- ALONGSIDE the branch above, not instead of it. A command can both
 		     echo a document and warn on stderr — `undo` past ten minutes does

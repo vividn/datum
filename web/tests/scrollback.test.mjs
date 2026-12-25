@@ -263,6 +263,43 @@ describe('the single column a narrower box keeps', () => {
 });
 
 describe('what the columns cannot carry', () => {
+	test('at 375px a long answer or error wraps, and a table keeps its columns (da_lldual1t)', async () => {
+		await withApp(
+			async (app) => {
+				await app.run(['switch', 'project', 'a-state-far-too-long-for-the-width-of-a-phone', '-y', '-t', '10:00']);
+				const held = await app.run(['sync', 'pending-join', '--hold', 't', '--about', JSON.stringify({ chain: 'c0ffee', from: 'your account' })]);
+				assert.equal(held.code, 0, held.stderr);
+				// The sync leader reads the join as it starts.
+				await app.reload();
+				/** The last block, against the pane's body, which is what scrolls. */
+				const last = async (line) => {
+					await app.submit(line);
+					await app.idle();
+					return app.page.evaluate(() => {
+						const pre = [...document.querySelectorAll('.cli pre')].at(-1);
+						const body = pre.closest('.body');
+						return {
+							text: pre.textContent.trim(),
+							lines: Math.round(pre.getBoundingClientRect().height / parseFloat(getComputedStyle(pre).lineHeight)),
+							over: body.scrollWidth - body.clientWidth
+						};
+					});
+				};
+				for (const [line, says] of [['sync', /waiting for its first sync/], [`get ${'nothing-'.repeat(12)}`, /nothing-nothing/]]) {
+					const { text, lines, over } = await last(line);
+					assert.match(text, says);
+					assert.ok(lines > text.split('\n').length, `${line} did not wrap: ${text}`);
+					assert.equal(over, 0, `${line} scrolls sideways`);
+				}
+				const { text, lines, over } = await last('tail -n 5');
+				assert.equal(lines, text.split('\n').length, 'a row of the table wrapped');
+				assert.ok(over > 0, 'the table does not scroll');
+				assert.deepEqual(app.errors, []);
+			},
+			{ viewport: { width: 375, height: 667 }, query: 'cli', clock: todayAt(15) }
+		);
+	});
+
 	test('a table takes the whole row, at the width the CLI printed it for', async () => {
 		await withApp(
 			async (app) => {

@@ -2,11 +2,11 @@
 	One block of CLI output, rendered the way a terminal would.
 
 	Monospace, whitespace preserved, and ANSI translated into spans rather
-	than dumped as escape bytes (see #lib/ansi.ts). Lines are NOT wrapped:
-	datum sizes its tables to a column count, and a pane that reflowed them
-	on every resize would shuffle the columns under the reader. A block
-	wider than its pane scrolls sideways inside it instead — and only then:
-	the block is as wide as its longest line and no wider.
+	than dumped as escape bytes (see #lib/ansi.ts). A line too long for the
+	pane wraps (da_lldual1t), but a `table`'s: datum lays its columns out,
+	and wrapping would shuffle them under the reader. A table wider than its
+	pane scrolls sideways inside it instead — and only then: the block is as
+	wide as its longest line and no wider.
 
 	A field pill on the bar outlines that field's own marks in whatever
 	picture is on screen (da-8810n): the group datum named is marked
@@ -40,6 +40,8 @@
 		 * (da-q15y).
 		 */
 		stream?: 'stdout' | 'stderr';
+		/** The text is columns (`isTable`, #lib/echo.ts): kept as laid out, never wrapped. */
+		table?: boolean;
 		/** The picture as a node of the page, sanitized: drawn in place of `text`, never parsed (da-mi2s6). */
 		svg?: SVGSVGElement;
 	}
@@ -48,6 +50,7 @@
 		text,
 		error = false,
 		stream = 'stdout',
+		table = false,
 		svg = undefined
 	}: Props = $props();
 
@@ -64,13 +67,18 @@
 	     move together (da-jgrn). -->
 	<div class="picture" class:stretch={$resizing} use:picture={{ text, svg }}></div>
 {:else}
-	<pre data-stream={stream} class:error><AnsiText {spans} /></pre>
+	<pre data-stream={stream} class:error class:table><AnsiText {spans} /></pre>
 {/if}
 
 <style>
 	pre {
 		margin: 0;
 		font: inherit;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	.table {
 		/* `pre`, not `pre-wrap`: see the note above about reflow. A table
 		   datum sized for 80 columns is 80 columns of text, so `pre` alone
 		   already keeps its shape and the pane scrolls to it. There used

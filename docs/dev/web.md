@@ -157,7 +157,9 @@ laid out the same way.
   nothing to pay for it — it has the vertical room the bar's fixed band has
   not, so a line too long for its column wraps (`.doc.all` in Doc.svelte);
   a command whose answer is the CLI's own printed text — a table, a drawn
-  day, an error — takes a whole row at the width it was printed for. Each
+  day, an error — takes a whole row, where its lines wrap, but a table's
+  (`isTable`, `#lib/echo.ts`), which keeps its columns and scrolls sideways
+  (da_lldual1t). Each
   command is a frame, the command on the frame's top border and the time it
   ran on its bottom one, its undo a `↶` in a gutter at its left (da-hbpkw), and each entry it echoed a frame inside it labelled with its hid
   and, for a CREATE, the shape it stores, for any other action that action's
