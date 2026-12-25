@@ -175,7 +175,7 @@ describe('a press', () => {
 
 			await page.locator('.bar [data-field="posture"]').click();
 			assert.deepEqual(await pressed('.bar [data-state="ochair"]', 'posture'), ['ochair', 'ochair', 'ochair']);
-			assert.equal(await page.locator('.prompt-bar .pill').count(), 0, 'the pills the word stands for stayed');
+			assert.equal(await page.locator('.prompt-bar .pill:not([inert] *)').count(), 0, 'the pills the word stands for stayed');
 
 			assert.deepEqual(await pressed('.bar [data-field="tea"][data-act="run"]', 'tea'), ['moment tea', 'moment tea', null]);
 		});

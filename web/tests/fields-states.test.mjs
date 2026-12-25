@@ -97,7 +97,7 @@ describe('a state field fills the widget with its states', () => {
 
 			await closed(page);
 			assert.deepEqual(await bar(page), ['now:mood', 'mood:', ...KINDS]);
-			assert.equal(await page.locator('.prompt-bar .pill').count(), 0, 'Back left a pill');
+			assert.equal(await page.locator('.prompt-bar .pill:not([inert] *)').count(), 0, 'Back left a pill');
 			assert.equal((await app.echoes()).length, before, 'Back logged something');
 		});
 	});

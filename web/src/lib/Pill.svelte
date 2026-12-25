@@ -21,16 +21,32 @@
 	section, so there is one path here. The lock is a flat SVG in the pill's
 	own ink: the emoji clashed with everything around it.
 
+	POINTED, it is no pill but a section of the prompt (da_ljl0j4av): a chosen
+	field, square on the left and a point on the right, and its state, round on
+	the right, a multi-state cut on the diagonal as collect's are.
+	vividn, 2026-12-24: «I'm thinking for field pills that they will look much
+	less like pills and more like a section on the prompt. so when they are
+	selected they slide in on the input bar from the left, take up the whole
+	height and have a triangle end to them»; of a long name, «shrink I guess up
+	to a point, then truncate»; and «a chosen state should be a second segment,
+	maybe only taking up like 80% of the height though», then «or 90%»; of the
+	point, «the triangle seems too pointy somehow», «yeah rounded tip»; and
+	«for multi state, use the diagonal lines so they look like the multi pills
+	in the state selection view of the collect widget. Let's also make the
+	state end rounded rather than pointed». Its press, hold and lock are any pill's.
+
 	Its size is the command line's (`--input-font`), because beside the
 	caret that is what a pill has to read at; a caller that draws pills
 	somewhere else sets that number for itself.
 -->
 <script lang="ts">
-	import { dropSection, pills, sectionsOf, toggleLockPill, type Pill } from './bar.js';
+	import { dropSection, fieldPill, pills, sectionsOf, toggleLockPill, type Pill } from './bar.js';
 	import { isLength, saysKey } from './commands.js';
 	import { holds } from './hold.js';
 	import { fields } from './layout/engine.js';
 	import LengthArrow from './LengthArrow.svelte';
+	import { shellSplit } from './shellSplit.js';
+	import StateParts from './StateParts.svelte';
 
 	interface Props {
 		pill: Pill;
@@ -40,6 +56,8 @@
 		 * filter mark.
 		 */
 		context?: boolean;
+		/** Drawn as a section of the bar: a field, or its state. */
+		pointed?: boolean;
 		/**
 		 * The pill as the way out of a view it opened (da-dswuc: collect's
 		 * field and entry views): a press anywhere on it is this, and it has
@@ -49,19 +67,33 @@
 		disabled?: boolean;
 	}
 
-	let { pill, context = false, closes, disabled = false }: Props = $props();
+	let { pill, context = false, pointed = false, closes, disabled = false }: Props = $props();
 
 	const locked = $derived(!!pill.locked && !closes);
 	/** A length says `dur=25m` under a field with positional keys, `←25m` otherwise (`saysKey`, da-wdcbo). */
 	const keyed = $derived(isLength(pill) && saysKey($pills, $fields));
 	/** A field's is its listing's now (da_vv2pt60n), read here: a write spends the very pill it took, so none is replaced to recolor it. */
-	const color = $derived((pill.kind === 'field' && $fields.find((b) => b.field === pill.text)?.color) || pill.color);
+	const button = $derived($fields.find((b) => b.field === (pill.kind === 'field' ? pill.text : $fieldPill)));
+	/** A pointed state's name, and its states where it is several, each a listed one. */
+	const said = $derived(pointed && pill.kind === 'state' ? (shellSplit(pill.text)[0] ?? '') : '');
+	const parts = $derived.by(() => {
+		const colors = button?.stateColors ?? {};
+		const states = said in colors ? [] : said.split(',');
+		return states.length > 1 && states.every((state) => state in colors) ? states.map((state) => ({ state, color: colors[state] })) : null;
+	});
+	const color = $derived(
+		(pill.kind === 'field' && button?.color) || parts?.[0].color || pill.color || (said && (button?.stateColors[said] ?? button?.color)) || undefined
+	);
 </script>
 
 <span
 	class="pill {pill.kind}"
 	class:locked
 	class:context
+	class:pointed
+	class:multi={parts}
+	style:--last={parts?.at(-1)?.color}
+	style:--chars={pointed ? [...pill.text].length : undefined}
 	style:--pill={color}
 	data-pill={pill.id}
 	title={context ? `narrowed to ${pill.text}` : undefined}
@@ -76,14 +108,16 @@
 			>{#if context}<svg class="glyph funnel" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
 					><path d="M2 3h12l-4.5 5.5V13l-3-1.5v-3z" /></svg
 				>{/if}{#if isLength(pill) && !keyed}<LengthArrow ahead={pill.text.startsWith('+')} />{/if}<span class="label"
-				>{keyed ? 'dur=' : ''}{section.text}</span
+				>{#if parts}<StateParts {parts} />{:else}{keyed ? 'dur=' : ''}{section.text}{/if}</span
 			>{#if closes && !section.rest}<span class="x" aria-hidden="true">×</span>{:else if locked && !section.rest}<svg
 					class="glyph lock"
 					viewBox="0 0 16 16"
 					aria-hidden="true"
 					focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
 				>{/if}</button
-		>{/each}</span
+		>{/each}{#if pointed && pill.kind === 'field'}<svg class="tip" viewBox="0 0 20 52" preserveAspectRatio="none" aria-hidden="true"
+			><path d="M0 0C3 0 5 1 7 4L18 22C20 25 20 27 18 30L7 48C5 51 3 52 0 52Z" /></svg
+		>{/if}</span
 >
 
 <style>
@@ -210,7 +244,92 @@
 		background: color-mix(in srgb, var(--pill) 20%, transparent);
 	}
 
+	/* THE SECTION. The faces are monospace, 0.61em a character at the widest,
+	   so the size that fits the name in the segment's 40% of the bar
+	   (`--within`, its width) is arithmetic: never under 75%, and then cut.
+	   `--under` is what of its left end the field's point covers. */
+	.pill.pointed {
+		--most: calc(0.4 * var(--within, 100cqw));
+		--taken: calc(var(--point) + 1.25rem);
+		box-sizing: border-box;
+		min-width: 0;
+		max-width: var(--most);
+		height: 100%;
+		border-radius: 0;
+		font-size: clamp(0.75 * var(--input-font), (var(--most) - var(--taken)) / (var(--chars) * 0.61), var(--input-font));
+		font-weight: 700;
+	}
+
+	.pill.pointed.locked {
+		--taken: calc(var(--point) + 1.25rem + 1.1 * var(--input-font));
+		box-shadow: none;
+	}
+
+	.pill.pointed button {
+		min-width: 0;
+		height: 100%;
+		padding: 0 0.25rem 0 0.65rem;
+	}
+
+	/* The point is a shape of its own after the fill, a hair under it so no seam shows. */
+	.pill.pointed.field {
+		background: linear-gradient(var(--pill) 0 0) no-repeat left / calc(100% - var(--point) + 0.5px) 100%;
+	}
+
+	.tip {
+		flex: none;
+		width: var(--point);
+		height: 100%;
+		fill: var(--pill);
+		pointer-events: none;
+	}
+
+	.pill.pointed.state {
+		height: 90%;
+		border-radius: 0 999px 999px 0;
+	}
+
+	.pill.pointed.state button {
+		padding: 0 0.9rem 0 calc(var(--under, 0px) + 0.35rem);
+	}
+
+	.pill.pointed .label {
+		min-width: 0;
+		overflow-x: clip;
+		text-overflow: ellipsis;
+		line-height: calc(0.9 * var(--input-height));
+	}
+
+	/* Each state's color runs the segment's height, and the last one's to its end, under the lock. */
+	.pill.multi {
+		background: var(--last);
+	}
+
+	.pill.pointed.multi button {
+		padding-left: 0;
+	}
+
+	.pill.multi .label {
+		position: relative;
+		isolation: isolate;
+		padding-left: calc(var(--under, 0px) + 0.35rem);
+		background: var(--pill);
+	}
+
+	.pill.pointed .lock {
+		flex: none;
+	}
+
 	.pill button:hover {
 		background: color-mix(in srgb, var(--page) 20%, transparent);
+	}
+
+	/* The whole of a section, its point too. */
+	.pill.pointed button:hover {
+		background: none;
+	}
+
+	.pill.pointed:hover {
+		filter: brightness(0.85);
 	}
 </style>

@@ -628,7 +628,8 @@ describe('a fling keeps going', () => {
 	 * `hold` is how long the finger then rests before it lifts.
 	 */
 	const flick = async (page, dy, hold) => {
-		const r = await page.locator(BAR).boundingBox();
+		// From the input's middle: the clock over it is touched up to 9px into the row (TimeRow.svelte).
+		const r = await page.locator(`${BAR} .section.input`).boundingBox();
 		await swipe(page, r.x + r.width / 2, r.y + r.height / 2, 0, dy, 4, 20, hold);
 		await settled(page);
 	};

@@ -28,16 +28,17 @@ const hold = async (page, field) => {
 	await page.locator(`${COLLECT} [data-field="${field}"]`).click({ button: 'right' });
 	await page.locator(`${BAR} .pill.field`).waitFor();
 };
-/** Type `words` into the segment after every pill. */
+/** Type `words` after the field, where the caret starts. */
 const typeAfter = async (page, words) => {
-	await page.locator(`${BAR} .segment.last`).click();
+	await page.locator(`${BAR} input`).click();
 	await page.keyboard.type(words);
 };
 /** The bar's text as shown, each pill its text as the line says it. */
 const shown = (page) =>
 	page.evaluate(() => {
 		const pills = window.datum.bar.pills();
-		return [...document.querySelector('.prompt-bar .run').children]
+		const heads = [...document.querySelectorAll('.prompt-bar .segments .link:not([inert]) .label')].map((l) => l.textContent);
+		return heads.concat([...document.querySelector('.prompt-bar .run').children]
 			.map((el, i) => ({ el, i, order: Number(getComputedStyle(el).order) }))
 			.sort((a, b) => a.order - b.order || a.i - b.i)
 			.map(({ el }) => {
@@ -47,7 +48,7 @@ const shown = (page) =>
 				const label = el.querySelector('.pill .label')?.textContent;
 				if (label === undefined) return '';
 				return pills.find((p) => el.querySelector(`.pill.${p.kind}`))?.text ?? label;
-			})
+			}))
 			.filter(Boolean)
 			.join(' ');
 	});
@@ -125,7 +126,7 @@ for (const [screen, viewport, device] of [
 				const { page } = app;
 				await hold(page, 'hello');
 				await page.locator(`${BAR} input`).click();
-				await page.locator(`${BAR} input`).press('Home');
+				await page.locator(`${BAR} input`).press('ArrowLeft');
 				await page.keyboard.type('tail');
 				assert.equal(await enter(app), 'tail hello');
 				assert.equal((await rows(app, 'hello')).length, 1, 'tail logged');

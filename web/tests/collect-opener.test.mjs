@@ -35,7 +35,7 @@ const look = (page, where) =>
 		words: [...p.querySelectorAll('.label')].map((l) => l.innerText).join(' '),
 		x: !!p.querySelector('.x'),
 		lock: !!p.querySelector('.lock'),
-		fill: getComputedStyle(p).backgroundColor
+		fill: getComputedStyle(p).getPropertyValue('--pill')
 	}));
 
 for (const [screen, options] of Object.entries(SCREENS)) {
@@ -63,7 +63,7 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 					await press(page.locator(`${pill} ${part}`));
 					await page.locator(`${VIEW} [data-field="mood"]`).waitFor();
 					assert.equal(await page.locator(`${VIEW} [data-state]`).count(), 0, `${part}: the states stayed`);
-					assert.equal(await page.locator('.prompt-bar .pill.field').count(), 0, `${part}: the bar's field pill stayed`);
+					assert.equal(await page.locator('.prompt-bar .pill.field:not([inert] *)').count(), 0, `${part}: the bar's field pill stayed`);
 				}
 				assert.deepEqual(app.errors, []);
 			}, options);

@@ -24,7 +24,7 @@ import { startApp, stopApp, withApp, sharedApp } from './support/app.mjs';
 import { PHONE, activeTab, inRoom, maximizeButton, pane, pastTheWindow, pickOption, settled, swipe, toggleOption } from './support/layout.mjs';
 import { drag, finger, lateMove, longPressed, pointer, swipeNoWait } from './support/press.mjs';
 import { until } from './support/until.mjs';
-import { unfold } from './support/bar.mjs';
+import { beforeField, unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -862,6 +862,7 @@ describe('a range: two pills, and a block that ends where the range ends', () =>
 			await saysPills(page, ['time:-q', 'dur:25m', 'field:posture']);
 
 			const seen = await app.spyOnRunner();
+			await beforeField(page);
 			assert.match(await barRun(page, 'start'), /^PERIOD$/);
 			assert.deepEqual((await seen()).find((a) => a[0] === 'start'), ['start', 'posture', '-q', 'dur=25m']);
 			const [posture] = (await app.entries()).filter((e) => e.field === 'posture');

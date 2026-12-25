@@ -93,6 +93,12 @@
 	controls, the input and the strip, exactly (`--output-reach` on the shell).
 	A wide screen has no such three rows: there it opens over the input.
 
+	A CHOSEN FIELD IS THE BAR'S FIRST SECTION, and its state the second
+	(da_ljl0j4av, Segments.svelte), before the clock too where that is on the
+	row. vividn, 2026-12-24: «when they are selected they slide in on the
+	input bar from the left, take up the whole height and have a triangle end
+	to them».
+
 	Everything the bar already did it still does: the pills, the ghost and
 	`spent` are the PROMPT's (Prompt.svelte, one buffer shared with every
 	input widget); `prefill` is taken here because the bar is the one view
@@ -105,7 +111,7 @@
 	import { on } from 'svelte/events';
 	import CliEntry from '#lib/CliEntry.svelte';
 	import { clearScrollback, cli, stepped, type Command } from '#lib/cliStore.ts';
-	import { focusLine, peel, pills, prefill, text } from '#lib/bar.ts';
+	import { focusLine, peel, pills, prefill, text, type Pill } from '#lib/bar.ts';
 	import { REFUSED_UNDO, undoRefused } from '#lib/layout/engine.ts';
 	import { progress } from '#lib/dbio.ts';
 	import { closeLog, inLog, lifted, lowering, openLog, output, outputless, raise, shown, shut } from '#lib/log.ts';
@@ -115,6 +121,7 @@
 	import { grip, picked, swipeAxis } from '#lib/grip.ts';
 	import OutputTab from '#lib/OutputTab.svelte';
 	import Prompt from '#lib/Prompt.svelte';
+	import Segments from '#lib/Segments.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import DurBubble from '#lib/DurBubble.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
@@ -125,6 +132,9 @@
 	/** A wide screen, where the destinations are a rail and the clock stands before the box (RootBar.svelte). */
 	const wide = new MediaQuery(`(min-width: ${PHONE_WIDTH + 1}px)`);
 	let field: HTMLElement;
+	/** The pills that head the line, and the row's width, which they are sized in. */
+	let head: Pill[] = $state.raw([]);
+	let rowWidth = $state(0);
 
 	$effect.pre(() => {
 		const asked = $prefill;
@@ -530,13 +540,14 @@
 	{/if}
 
 	{#if !wide.current}<TimeRow inert={$shown > 0 || $inLog} />{/if}
-	<div class="section input">
+	<div class="section input" bind:clientWidth={rowWidth} style:--within={rowWidth ? `${rowWidth}px` : undefined}>
+		<Segments pills={head} />
 		{#if wide.current}
 			<!-- The clock and the dur bubble, before the box on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are the row above. -->
 			<span class="stamp"><TimeBubble dated /><DurBubble /></span>
 		{/if}
 		<div class="prompt" bind:this={field}>
-			<Prompt />
+			<Prompt bind:head />
 		</div>
 	</div>
 
@@ -740,7 +751,8 @@
 		   put the mark's hover arrow over the clock. */
 		gap: 0.5rem;
 		min-width: 0;
-		padding: 0 0.9rem 0 0.5rem;
+		--edge: 0.5rem;
+		padding: 0 0.9rem 0 var(--edge);
 	}
 
 	/* A phone's bar keeps the narrow edges it had while the mark and the clock stood in it (da-olnyy), so the
@@ -748,7 +760,8 @@
 	@media (max-width: 480px) {
 		.section {
 			gap: 0.4rem;
-			padding-inline: 0.25rem 0.4rem;
+			--edge: 0.25rem;
+			padding-inline: var(--edge) 0.4rem;
 		}
 
 		.prompt :global(.line) {
@@ -1103,6 +1116,7 @@
 	   asserted computed in bar.test.mjs. */
 	.prompt :global(.line) {
 		flex: 1;
+		align-self: stretch;
 		min-width: 0;
 		padding: 0 0.2rem;
 	}

@@ -232,7 +232,13 @@ pills.subscribe((all) => {
 
 export const setPills = (next: Pill[]): void => pills.set(next);
 
-export const removePill = (id: string): void => pills.update((all) => all.filter((p) => p.id !== id));
+/** `all` without a pill; a field takes its state with it, whose word would be another's (da_ljl0j4av). */
+const without = (all: Pill[], id: string): Pill[] => {
+	const field = all.some((p) => p.id === id && p.kind === 'field');
+	return all.filter((p) => p.id !== id && !(field && p.kind === 'state'));
+};
+
+export const removePill = (id: string): void => pills.update((all) => without(all, id));
 
 /**
  * A press on one section of a pill: the pill becomes that section's `rest`,
@@ -241,13 +247,11 @@ export const removePill = (id: string): void => pills.update((all) => all.filter
  * time cursor re-reads its instant off the text, #lib/cursor.ts).
  */
 export const dropSection = (id: string, index: number): void =>
-	pills.update((all) =>
-		all.flatMap((p) => {
-			if (p.id !== id) return [p];
-			const rest = sectionsOf(p)[index]?.rest;
-			return rest ? [{ ...p, text: rest.text, sections: rest.sections }] : [];
-		})
-	);
+	pills.update((all) => {
+		const pill = all.find((p) => p.id === id);
+		const rest = pill && sectionsOf(pill)[index]?.rest;
+		return rest ? all.map((p) => (p === pill ? { ...p, text: rest.text, sections: rest.sections } : p)) : without(all, id);
+	});
 
 export const toggleLockPill = (id: string): void =>
 	pills.update((all) => all.map((p) => (p.id === id ? { ...p, locked: !p.locked } : p)));

@@ -7,6 +7,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
+import { beforeField } from './support/bar.mjs';
 import { PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
@@ -81,6 +82,7 @@ test('the field renamed, its pill and Fields follow to the new name; its spec de
 			const pill = () => page.locator('.prompt-bar .pill.field .label').innerText();
 			// Typed at the bar, done once its receipt names the line (no CLI widget here for `submit`'s echo).
 			const type = async (line) => {
+				await beforeField(page);
 				await page.locator('.prompt-bar input').fill(line);
 				await page.locator('.prompt-bar input').press('Enter');
 				await page.waitForFunction((l) => window.datum.bar.last()?.line === l, line);

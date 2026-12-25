@@ -7,22 +7,37 @@
 	appears below the input bar. Let's turn that bar the slightly lighter shade like we use for the output bar». The rough
 	patch it was is over the time controls (PaneFrame.svelte), and no swipe here changes the page.
 	A flick up anywhere on it opens the output, which covers it (da_dkv7xpp7, PromptBar.svelte).
+
+	At its left, THE FIELD AS A FILTER (da_ljl0j4av) while an entry is selected and the field is context (`roleOf`,
+	#lib/commands.ts), vividn, 2026-12-24: «when an entry pill is selected the field becomes a "filter pill" right? I think
+	it should go down to the output line beneath it in this case». The strip holds that chip alone then.
 -->
 <script lang="ts">
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { fly } from 'svelte/transition';
 	import { act } from '#lib/act.ts';
-	import { ACTION_MS, ERROR_MS, marks } from '#lib/bar.ts';
+	import { ACTION_MS, ERROR_MS, marks, pills } from '#lib/bar.ts';
+	import { roleOf } from '#lib/commands.ts';
 	import { REFUSED_UNDO, undoable, undoNewest, undoRefused } from '#lib/layout/engine.ts';
 	import { grip } from '#lib/grip.ts';
 	import { editing } from '#lib/layout/current.ts';
 	import { foot, inLog, output, outputless, shown } from '#lib/log.ts';
 	import OutputTab from '#lib/OutputTab.svelte';
+	import Pill from '#lib/Pill.svelte';
 	import UndoIcon from '#lib/UndoIcon.svelte';
 
 	let { inert = false }: { inert?: boolean } = $props();
+
+	const context = $derived($pills.filter((p) => roleOf(p, $pills) === 'context'));
+	/** Down from the bar, and back up to it. */
+	const drop = () => ({ y: '-100%', duration: prefersReducedMotion.current ? 0 : 200 });
 </script>
 
 <div class="last-strip" class:under={$shown > 0 || ($inLog && $foot > 0)} {inert} data-own-gestures={$editing ? '' : undefined} use:grip>
-	{#if $marks && !$output && !$inLog && !$outputless}
+	{#each context as pill (pill.id)}
+		<span class="filter" in:fly={drop()} out:fly={drop()}><Pill {pill} context /></span>
+	{/each}
+	{#if $marks && !context.length && !$output && !$inLog && !$outputless}
 		<!-- Keyed on the object, so a second command restarts the fade. -->
 		{#key $marks}
 			<div class="last" style="--fade: {$marks.failed ? ERROR_MS : ACTION_MS}ms">
@@ -52,7 +67,7 @@
 	@media (max-width: 720px) {
 		.last-strip {
 			grid-area: last;
-			display: block;
+			display: flex;
 			position: relative;
 			/* Its undo is touched a little past the row, over the input and the tabs. */
 			z-index: 1;
@@ -68,9 +83,17 @@
 		}
 	}
 
+	.filter {
+		flex: none;
+		display: flex;
+		align-items: center;
+		padding-inline: 0.25rem;
+	}
+
 	.last {
-		position: absolute;
-		inset: 0;
+		position: relative;
+		flex: 1;
+		min-width: 0;
 		z-index: 5;
 		display: flex;
 		gap: 0.4rem;

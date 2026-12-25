@@ -287,7 +287,8 @@ export const cliDoc = async (app, argv) => (await cliDocs(app, argv)).at(-1);
  */
 export const drawnLine = (page, frame = BAR) =>
 	page.locator(`${frame} .run`).evaluate((run) =>
-		[...run.children]
+		// The field and state that head the line, before it (Segments.svelte).
+		[...(run.closest('.section.input') ?? run.closest('.line')).querySelectorAll('.segments .link:not([inert]) .label')].map((l) => `[${l.textContent}]`).concat([...run.children]
 			.map((el, i) => ({ el, i, order: Number(getComputedStyle(el).order) }))
 			.sort((a, b) => a.order - b.order || a.i - b.i)
 			.map(({ el }) =>
@@ -299,6 +300,15 @@ export const drawnLine = (page, frame = BAR) =>
 						: el.querySelector('.pill')
 							? `[${el.querySelector('.pill .label').textContent}]`
 							: ''
-			)
+			))
 			.filter(Boolean)
 	);
+
+/** The caret put before a chosen field, where a command is typed: what is typed otherwise is the field's (da_ljl0j4av). */
+export async function beforeField(page) {
+	if (!(await page.locator(`${BAR} .segments .link:not([inert])`).count())) return;
+	const input = page.locator(`${BAR} input`);
+	await input.focus();
+	await input.press('ArrowLeft');
+	await page.locator(`${BAR} .run .pill.field`).waitFor();
+}

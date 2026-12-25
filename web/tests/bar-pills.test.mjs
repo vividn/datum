@@ -453,11 +453,12 @@ describe('the pills are prominent', () => {
 	test('a finger: a tap dismisses, a still hold locks, a tap then unlocks and the next dismisses; a hold that drags locks nothing', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			const locked = page.locator(`${BAR} .pill.locked`);
+			// A phone's context is in the strip under the bar (da_ljl0j4av).
+			const locked = page.locator(':is(.prompt-bar, .last-strip) .pill.locked');
 			const cdp = await page.context().newCDPSession(page);
 			const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] });
 			for (const context of [false, true]) {
-				const pill = page.locator(`${BAR} .pill.${context ? 'context' : 'time'}`);
+				const pill = page.locator(context ? '.last-strip .pill.context' : `${BAR} .pill.time`);
 				const set = async () => {
 					await setPills(page, []);
 					// A field beside a selected entry is context.

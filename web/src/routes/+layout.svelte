@@ -319,7 +319,9 @@
 		   rest was padding. The OUTPUT keeps its 3.6rem — that number is the
 		   four raw lines and the two-line document it has to hold
 		   (BarResult.svelte), and it is not the row's to shrink. */
-		--input-height: 2.9rem;
+		/* 52px since da_ljl0j4av: the field's point, its state and the key boxes (42px, «a bit taller on the value boxes so
+		   the text doesn't get too small») are drawn on it. */
+		--input-height: 3.25rem;
 		/* The time controls' row over the input on a phone (TimeRow.svelte, da_wf1dkjjt). */
 		--time-room: 0px;
 		/* The output section's column of Open CLI over Clear (PromptBar.svelte, da_1gl60w6z): on a
@@ -402,7 +404,6 @@
 	@media (max-width: 720px) {
 		.shell {
 			--time-room: 2.25rem;
-			--input-height: 2.5rem;
 			--last-room: 1.3rem;
 			--nav-room: 5.4rem;
 			/* The open output covers the time controls, the input and the strip under it, exactly (da_dkv7xpp7), vividn,

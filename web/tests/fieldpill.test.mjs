@@ -22,6 +22,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeCounter, seedLines, sharedApp, startApp, stopApp, withApp as withAnyApp } from './support/app.mjs';
+import { beforeField } from './support/bar.mjs';
 import { DESKTOP, along, draft, pane, widgetPane } from './support/layout.mjs';
 import { listed } from './support/rows.mjs';
 import { reach } from './support/commands.mjs';
@@ -151,7 +152,8 @@ async function ready(app) {
 
 const fieldsBar = (page) => pane(page, 'bar').locator('.bar');
 const chip = (page, field) => fieldsBar(page).locator(`[data-field="${field}"]`);
-const fieldPill = (page) => page.locator('.prompt-bar .pill.field');
+/** One sliding out is inert, and gone. */
+const fieldPill = (page) => page.locator('.prompt-bar .pill.field:not([inert] *)');
 /** Collect's view open on `field`: a hold opens it (da-z45a6), its pill on the bar. */
 const opened = (page, field) => pane(page, 'bar').locator(`[data-open-field="${field}"]`);
 
@@ -237,7 +239,8 @@ async function longPress(page, field, { finger = false } = {}) {
 	await at.scrollIntoViewIfNeeded();
 	const box = await at.boundingBox();
 	const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-	const label = '.prompt-bar .pill.field .label';
+	// Not one still sliding out: its going would be taken for the press landing.
+	const label = '.prompt-bar .pill.field:not([inert] *) .label';
 	const was = await page.evaluate((label) => document.querySelector(label)?.textContent ?? null, label);
 	const landed = () =>
 		page
@@ -280,7 +283,7 @@ describe('the gesture, and the pill it mints', () => {
 			// `fields --json`'s resolved one, which the seed above SET, so a
 			// pill drawn in the accent instead says so here.
 			assert.equal(
-				await fieldPill(page).evaluate((el) => getComputedStyle(el).backgroundColor),
+				await fieldPill(page).evaluate((el) => getComputedStyle(el.querySelector('.tip')).fill),
 				ORANGE
 			);
 			// And collect is open on it (da-z45a6).
@@ -296,7 +299,7 @@ describe('the gesture, and the pill it mints', () => {
 			);
 			assert.equal(await fieldPill(page).count(), 1, 'two field pills at once');
 			assert.equal(
-				await fieldPill(page).evaluate((el) => getComputedStyle(el).backgroundColor),
+				await fieldPill(page).evaluate((el) => getComputedStyle(el.querySelector('.tip')).fill),
 				BLUE
 			);
 			await opened(page, 'mood').waitFor();
@@ -417,6 +420,7 @@ describe('the gesture, and the pill it mints', () => {
 			await hold(page, 'coffee');
 			await fieldPill(page).waitFor();
 
+			await beforeField(page);
 			await app.submit('tail');
 			await fieldPill(page).waitFor({ state: 'detached' });
 			assert.equal((await app.echoes()).at(-1), 'tail coffee');
@@ -435,6 +439,7 @@ describe('the gesture, and the pill it mints', () => {
 
 			const seen = await app.spyOnRunner();
 			// Typed: mood's view is open (da-z45a6), so coffee's button is not there to press.
+			await beforeField(page);
 			await page.locator('.prompt-bar input').fill('moment coffee');
 			await page.locator('.prompt-bar input').press('Enter');
 			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'moment'));
@@ -723,7 +728,7 @@ describe('what survives a reload', () => {
 			assert.equal(await fieldPill(page).locator('button.remove').getAttribute('aria-pressed'), 'true');
 			// The field's own colour came back with it, not the kind's accent.
 			assert.equal(
-				await fieldPill(page).evaluate((el) => getComputedStyle(el).backgroundColor),
+				await fieldPill(page).evaluate((el) => getComputedStyle(el.querySelector('.tip')).fill),
 				ORANGE
 			);
 			// THE POINT: it filters. The argv the widget runs, and the body
@@ -948,6 +953,7 @@ describe('a field pill under a selected hid is context', () => {
 			const hid = await pillThenSelect(app);
 
 			await fieldPill(page).and(page.locator('.context')).waitFor();
+			await page.locator('.prompt-bar .segments .link').waitFor({ state: 'detached' });
 			const [field, prompt, box] = await Promise.all(
 				[fieldPill(page), page.locator(PROMPT), page.locator(BOX)].map((l) => l.boundingBox())
 			);

@@ -205,6 +205,7 @@
 	import { grammar, pressWithPills } from '#lib/layout/engine.ts';
 	import { previewOf } from './preview.js';
 	import { labelOf, withPills } from './selection.js';
+	import StateParts from './StateParts.svelte';
 	import { shellJoin } from './shellSplit.js';
 	import {
 		fieldsUnder,
@@ -1574,8 +1575,7 @@
 			data-leg={states.join(',')}
 			style:background={color}
 			style:color={inkOver(color)}
-			>{#each states as part, j}{@const color = button.stateColors[part] ?? button.color}{#if j}<span class="comma" style:--next={color}>,</span
-				>{/if}<span style:color={inkOver(color)}>{named(part)}</span>{/each}</span
+			><StateParts parts={states.map((state) => ({ state, label: named(state), color: button.stateColors[state] ?? button.color }))} /></span
 		>{/if}
 {/snippet}
 
@@ -1810,10 +1810,7 @@
 									title={shellJoin(['change', here.field, state])}
 									onclick={() => (together ? gather(here, state) : choose(here, state))}
 									class:multi={!!parts}
-								>{#if on}<span class="repeat" data-repeat style:color={repeatInk(look.fill)}>!</span>{/if}{#if parts}{#each parts as part, j}{@const color = here.stateColors[part] ?? here.color}{#if j}<span
-												class="comma"
-												style:--next={color}>,</span
-											>{/if}<span data-part={part} style:color={inkOver(color)}>{part}</span>{/each}{:else}{named(state)}{#each beside(here, state) as value}<small class="beside" data-beside>{value}</small>{/each}{/if}</button>
+								>{#if on}<span class="repeat" data-repeat style:color={repeatInk(look.fill)}>!</span>{/if}{#if parts}<StateParts parts={parts.map((state) => ({ state, color: here.stateColors[state] ?? here.color }))} />{:else}{named(state)}{#each beside(here, state) as value}<small class="beside" data-beside>{value}</small>{/each}{/if}</button>
 							{/if}
 						</div>
 					{/each}
@@ -2633,18 +2630,11 @@
 		font-weight: 700;
 	}
 
-	/* A multi-state (da-a2cxa): each state's color behind its own words,
-	   the boundary through the middle of each comma, slanted right at the
-	   45° of the stripes dayview draws a multi-state with. Each comma paints
-	   the next state's color from its middle on, under the words. */
+	/* A multi-state (da-a2cxa), drawn by StateParts.svelte. */
 	.states.multi {
 		position: relative;
 		isolation: isolate;
 		overflow: hidden;
-	}
-
-	.comma {
-		position: relative;
 	}
 
 	/* An object state's other values beside its id (da-ze020): small, in the state's own ink, «{balatro} · videogame». */
@@ -2675,18 +2665,6 @@
 		position: relative;
 		isolation: isolate;
 		overflow: hidden;
-	}
-
-	.comma::before {
-		content: '';
-		position: absolute;
-		z-index: -1;
-		left: 50%;
-		right: -100vw;
-		top: -2em;
-		bottom: -2em;
-		background: var(--next);
-		transform: skewX(-45deg);
 	}
 
 	.untracked {

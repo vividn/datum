@@ -22,7 +22,8 @@ after(stopApp);
 
 const WIDGET = 'section.pane[data-title="collect"]';
 const VIEW = `${WIDGET} .bar .collect`;
-const BAR_PILLS = '.prompt-bar .pill';
+/** A segment sliding out is inert, and no pill any more (Segments.svelte). */
+const BAR_PILLS = '.prompt-bar .pill:not([inert] *)';
 const DRAWER = `${WIDGET} [data-drawer]`;
 
 const SEED = [

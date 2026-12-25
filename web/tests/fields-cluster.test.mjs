@@ -7,6 +7,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp, seedLines, todayAt } from './support/app.mjs';
+import { beforeField } from './support/bar.mjs';
 import { along, draft, rested as still, widgetPane } from './support/layout.mjs';
 import { FIELD_FORM, leaveField, openField, saveField } from './support/field.mjs';
 
@@ -84,7 +85,7 @@ async function dragBy(page, dx, dy) {
 const offsets = (t) => Object.fromEntries(t.buttons.map((b) => [b.name, [Math.round(b.x - t.pane.x), Math.round(b.y - t.pane.y)]]));
 
 /** The pills on the input bar, by id. */
-const pills = (page) => page.locator('.prompt-bar .pill').evaluateAll((ps) => ps.map((p) => p.dataset.pill));
+const pills = (page) => page.locator('.prompt-bar .pill:not([inert] *)').evaluateAll((ps) => ps.map((p) => p.dataset.pill));
 
 /** 640px of page, and at a phone's width the destination bar's room under it too (da_ny50xf4t). */
 const options = (width = 390) => ({ viewport: { width, height: width <= 720 ? 700 : 640 }, clock: todayAt(15), prepare: (context) => context.addInitScript(draft, PAGE) });
@@ -318,6 +319,7 @@ describe('a switch field’s states in collect, in the rows', () => {
 			};
 			await field.dispatchEvent('click');
 			await page.locator(`${ROOM} [data-state="d"]`).waitFor();
+			await beforeField(page);
 			await app.submit('setup mood --states d,a,b,c,e');
 			await page.locator(`${ROOM} [data-state="e"]`).waitFor();
 			const live = await offset();

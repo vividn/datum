@@ -862,8 +862,9 @@ describe('the bottom bar', () => {
 	// 46.4 + 95.4 + 1. da-hxjrk framed the command and each entry, the time
 	// and the labels on the frames' borders: three lines, the two labels
 	// (1.89 × 0.8rem), the four borders, a line more, the padding and the
-	// rule, so 46.4 + 106.3 + 1. The window stays absolute.
-	test('stands out at 150–156px with a ≥1.05rem prompt; the CLI has no prompt, and the bar and a chip land in its scrollback', async () => {
+	// rule, so 46.4 + 106.3 + 1. da_ljl0j4av's field segment and key boxes are
+	// drawn on an input of 52: 52 + 105.3 + 1. The window stays absolute.
+	test('stands out at 156–162px with a ≥1.05rem prompt; the CLI has no prompt, and the bar and a chip land in its scrollback', async () => {
 		// The shared desktop, resized: `home` puts its own size back for the
 		// next test. The scrollback is the shared page's, so the echoes and
 		// documents read are the ones past what was there when this began.
@@ -881,7 +882,7 @@ describe('the bottom bar', () => {
 				font: parseFloat(getComputedStyle(document.querySelector('.prompt-bar input')).fontSize),
 				rem: parseFloat(getComputedStyle(document.documentElement).fontSize)
 			}));
-			assert.ok(height >= 150 && height <= 156, `the bottom bar is ${height}px tall at 1280x800`);
+			assert.ok(height >= 156 && height <= 162, `the bottom bar is ${height}px tall at 1280x800`);
 			assert.ok(font >= 1.05 * rem, `the prompt's input is ${font}px on a ${rem}px rem`);
 
 			const repl = page.locator('section[data-pane="repl"]');

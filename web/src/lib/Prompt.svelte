@@ -64,6 +64,13 @@
 	at a segment's edge crosses it, Backspace after it takes it, and its text
 	joins the segment before. A selection stays within one segment.
 
+	A CHOSEN FIELD HEADS THE LINE (da_ljl0j4av): with nothing typed before it,
+	it and its state are the bar's first sections (`head`, Segments.svelte) and
+	the caret starts after them, so what is typed is the field's argument and
+	the bar as shown is still what runs (da-6xpff). Words typed before it, or
+	the caret put there by an arrow, stand before it, and it is the same
+	section after them, in the line.
+
 	When text and pills outgrow the box the pills KEEP following: they go
 	off the right edge, and the reader scrolls the line rightward to reach
 	them, exactly as they would to read the end of what they typed. vividn,
@@ -75,6 +82,15 @@
 	back over the `❯` that stood before the line.)
 
 	The time's and a whole day's pills, the length and `-m` are not here: the bubbles are them (`bubbled`, #lib/bar.ts).
+
+	ITS KEYS ARE BOXES after it (da_ljl0j4av), vividn, 2026-12-24: «if it has
+	required or optional keys they also appear as boxes afterwards. (required
+	with a solid border), optional with dotted (and ghost text default if a
+	default exists) the name of the key appears on the top border of these
+	boxes». The segment after the heads is still one text, the words that run;
+	it is drawn a word at a time (`tokens`), and the box is the word the caret
+	is in, so a space goes on to the next key's and an arrow or Backspace at
+	its start back to the one before.
 
 	THE KEY FRAMES (da-31d1d, #lib/keyframes.ts): on `occur|start|add
 	<field>` or `switch <field> <state>` (never `end`, da-o4jaa) for a field
@@ -108,6 +124,7 @@
 -->
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { act } from '#lib/act.ts';
 	import {
 		after,
@@ -128,14 +145,17 @@
 		submitLine,
 		text,
 		typed as words,
-		unfixed
+		unfixed,
+		type Pill as Chosen
 	} from '#lib/bar.ts';
 	import { fits, roleOf, valuedFlags } from '#lib/commands.ts';
+	import { PHONE_WIDTH } from '#lib/layout/defaults.ts';
 	import Pill from '#lib/Pill.svelte';
+	import Segments from '#lib/Segments.svelte';
 	import { fields, grammar, ready } from '#lib/layout/engine.ts';
-	import { advance, complete, framesOf, type Frame } from '#lib/keyframes.ts';
+	import { advance, complete, framesOf, writes, type Frame } from '#lib/keyframes.ts';
 	import { cursor as pointedTo, pointAt, timeArg, type Cursor } from '#lib/cursor.ts';
-	import { DATUM_SPACE, shellSpans, shellSplit } from '#lib/shellSplit.ts';
+	import { DATUM_SPACE, shellJoin, shellSpans, shellSplit } from '#lib/shellSplit.ts';
 	import { readTime } from '#lib/timeRead.ts';
 	import { cli } from '#lib/cliStore.ts';
 
@@ -144,8 +164,10 @@
 		 * True in an input widget. It is where a focus that nobody clicked
 		 * goes while one is on screen (`focusLine` in #lib/bar.ts).
 		 */
-		widget = false
-	}: { widget?: boolean } = $props();
+		widget = false,
+		/** The pills that head the line, which the bar draws at its own left edge. */
+		head = $bindable([])
+	}: { widget?: boolean; head?: Chosen[] } = $props();
 
 	/** The ×: there is text or a pill on the line. A bubble's pill is not on it. */
 	const clears = $derived(!widget && (!!$text || $pills.some((p) => !bubbled(p))));
@@ -165,6 +187,7 @@
 	/** The scrollport: `.field`, which the run is longer than. */
 	let port: HTMLElement;
 	let textWidth = $state(0);
+	let lineWidth = $state(0);
 
 	onMount(() => registerLine(box, widget));
 
@@ -186,20 +209,75 @@
 	/**
 	 * The pills by ROLE (da-tu30m): context stands before the box like a
 	 * breadcrumb — where the line is, not what is in it — and the
-	 * arguments ride after the text, where they go into the argv.
+	 * arguments ride after the text, where they go into the argv. A phone's
+	 * bar has its context in the strip under it (LastStrip.svelte).
 	 */
-	const context = $derived($pills.filter((p) => roleOf(p, $pills) === 'context'));
+	const wide = new MediaQuery(`(min-width: ${PHONE_WIDTH + 1}px)`);
+	const context = $derived(widget || wide.current ? $pills.filter((p) => roleOf(p, $pills) === 'context') : []);
 	const args = $derived(lineArgs($pills));
 
 	/**
-	 * Where the box stands (da-0eqgg): after the pill with this id, or before
-	 * every pill. An id, so a pill taken away elsewhere does not move the
-	 * caret to another segment; one gone puts it back before them all.
+	 * Where the box stands (da-0eqgg): after the pill with this id, before
+	 * every pill (null), or at the line's start (undefined), which is after
+	 * the pills that head it. An id, so a pill taken away elsewhere does not
+	 * move the caret to another segment; one gone puts it back at the start.
 	 */
-	let seatId: string | null = $state(null);
-	const seat = $derived(seatId === null ? 0 : args.findIndex((p) => p.id === seatId) + 1);
-	const idOf = (i: number): string | null => (i ? args[i - 1].id : null);
+	let seatId: string | null | undefined = $state();
 	const segOf = (i: number): string => $segments[i] ?? '';
+	/** The bar under a screen's role (`role`, #lib/bar.ts): its text is no command, so nothing of a command's reads it. */
+	const roled = $derived(!!$barRole && !widget);
+	/** The field with no words before it, and its state with none between. */
+	const heads = $derived.by(() => {
+		if (args[0]?.kind !== 'field' || (!roled && ($text.trim() || seatId === null))) return [];
+		return args.slice(0, args[1]?.kind === 'state' && !segOf(1).trim() ? 2 : 1);
+	});
+	$effect.pre(() => void (head = heads));
+	// Before a field that is gone is no place: the next one heads the line.
+	$effect.pre(() => {
+		if (seatId === null && args[0]?.kind !== 'field') seatId = undefined;
+	});
+	const seat = $derived(Math.max(roled ? 0 : heads.length, seatId ? args.findIndex((p) => p.id === seatId) + 1 : 0));
+	/** The first segment after the heads, a command's words: `text` where nothing heads the line. */
+	const base = $derived(roled ? 0 : heads.length);
+	/** What the heads stand for before it, as the command its keys are typed after. */
+	const prefix = $derived.by(() => {
+		const kind = base && $fields.find((b) => b.field === heads[0].text)?.shape.kind;
+		return kind ? [kind === 'on/off' ? 'on' : kind, shellJoin([heads[0].text]), ...heads.slice(1).map((p) => p.text), ''].join(' ') : '';
+	});
+	/** The flags whose next word is their value, which no key's frame takes. */
+	const valued = $derived(valuedFlags($grammar?.get((prefix || $text).trimStart().split(/\s/)[0])));
+	const keys = $derived(prefix ? framesOf(prefix + segOf(base), $fields, valued) : null);
+	/** That segment's words where the field has keys, the empty one at its end too, each with the key it falls to; a `key=` is its box's name, not its text. */
+	const tokens = $derived.by(() => {
+		if (!keys) return null;
+		const line = prefix + segOf(base);
+		const { tokens: all, quoted } = shellSpans(line);
+		const out: { from: number; to: number; frame?: Frame }[] = all
+			.filter((t) => t.from >= prefix.length)
+			.map((t) => {
+				const frame = keys.find((f) => f.from === t.from);
+				const named = frame && line.startsWith(writes(frame), t.from) ? writes(frame).length : 0;
+				return { from: t.from + named - prefix.length, to: t.to - prefix.length, frame };
+			});
+		const end = segOf(base).length;
+		if (!quoted && DATUM_SPACE.test(line.slice(-1)))
+			out.push({ from: end, to: end, frame: valued.includes(all.at(-1)!.text) ? undefined : keys.find((f) => f.from === undefined) });
+		return out;
+	});
+	/** The word the box is in, by its place; the last unless the caret went back to another. */
+	let chosen: number | undefined = $state();
+	const at = $derived(tokens && seat === base ? Math.min(chosen ?? Infinity, tokens.length - 1) : -1);
+	const open = $derived(tokens?.[at]);
+	/** Where the box's text starts in its segment, and that text. */
+	const from = $derived(open?.from ?? 0);
+	const boxed = $derived(open ? segOf(seat).slice(open.from, open.to) : segOf(seat));
+	const setBoxed = (value: string): void => setSeg(seat, open ? segOf(seat).slice(0, open.from) + value + segOf(seat).slice(open.to) : value);
+	/** The caret's place in its segment. */
+	const offset = (): number => (box.selectionStart ?? 0) - lead.length + from;
+
+	/** The segment left of the box: the heads are crossed as one. */
+	const left = $derived(seat === heads.length ? 0 : seat - 1);
+	const idOf = (i: number): string | null => (i ? args[i - 1].id : null);
 	function setSeg(i: number, value: string): void {
 		if (!i) $text = value;
 		else after.update((tails) => ({ ...tails, [args[i - 1].id]: value }));
@@ -215,12 +293,12 @@
 	 * off, and only them, since a field name may hold one (`my\u200Bcoffee` in
 	 * tests/fixtures/field-name.json, which fieldname.test.mjs types here).
 	 * Only on a touch screen, where such a keyboard is: elsewhere the box holds
-	 * its text alone, as it always did, and the arrows cross (`keys`).
+	 * its text alone, as it always did, and the arrows cross (`onKey`).
 	 */
 	const STAND_IN = '\u200b';
 	const touch = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
 	const lead = $derived(touch && seat > 0 ? STAND_IN : '');
-	const tail = $derived(touch && seat < args.length ? STAND_IN : '');
+	const tail = $derived(touch && (seat < args.length || (open && at < tokens!.length - 1)) ? STAND_IN : '');
 	/**
 	 * The box's value less its stand-ins: the first for the pill before, the
 	 * last for the one after, wherever a key typed beside them landed (a tap
@@ -239,10 +317,36 @@
 	/** Put the caret `offset` into segment `i`. Focused at once, so a phone's keyboard comes with the tap. */
 	async function moveTo(i: number, offset: number): Promise<void> {
 		seatId = idOf(i);
+		if (i === base && tokens) {
+			const word = Math.max(0, tokens.findLastIndex((t) => t.from <= offset));
+			chosen = word === tokens.length - 1 ? undefined : word;
+		}
 		box.focus();
 		await tick();
-		box.setSelectionRange(offset + lead.length, offset + lead.length);
+		const to = offset - from + lead.length;
+		box.setSelectionRange(to, to);
 		was = stood();
+	}
+
+	/** Over the edge of the box: to the next key's word, else across the pill there. */
+	function cross(by: -1 | 1): void {
+		const word = open && tokens?.[at + by];
+		if (word) void moveTo(seat, by < 0 ? word.to : word.from);
+		else if (by < 0) void moveTo(left, segOf(left).length);
+		else void moveTo(seat + 1, 0);
+	}
+
+	/** Backspace at the box's start: the space or the `key=` before a key's word, else the pill before it. */
+	function back(): boolean {
+		if (unlift()) return true;
+		if (!seat || box.selectionStart !== box.selectionEnd || box.selectionStart !== lead.length) return false;
+		const before = open && tokens?.[at - 1];
+		if (before) {
+			setSeg(seat, segOf(seat).slice(0, before.to) + segOf(seat).slice(open.from));
+			void moveTo(seat, before.to);
+		} else if (from) setSeg(seat, segOf(seat).slice(from));
+		else drop(seat - 1);
+		return true;
 	}
 
 	/**
@@ -257,8 +361,8 @@
 		const [s, e] = [box.selectionStart ?? 0, box.selectionEnd ?? 0];
 		const [first, last] = [lead.length, box.value.length - tail.length];
 		const step = s === e && was?.value === box.value;
-		if (step && s < first && was?.at === first) return void moveTo(seat - 1, segOf(seat - 1).length);
-		if (step && s > last && was?.at === last) return void moveTo(seat + 1, 0);
+		if (step && s < first && was?.at === first) return cross(-1);
+		if (step && s > last && was?.at === last) return cross(1);
 		const inside = (n: number) => Math.max(first, Math.min(last, n));
 		if (inside(s) !== s || inside(e) !== e) box.setSelectionRange(inside(s), inside(e));
 		was = stood();
@@ -269,31 +373,40 @@
 	});
 
 	/** A press on a segment drawn as text: the box moves there, the caret under the press. */
-	function press(i: number, event: PointerEvent): void {
+	function press(i: number, event: PointerEvent, token?: { from: number; to: number }): void {
 		event.preventDefault();
 		keyboard();
 		const typed = (event.currentTarget as HTMLElement).firstElementChild!.getBoundingClientRect();
-		const length = segOf(i).length;
+		const start = token?.from ?? 0;
+		const length = (token?.to ?? segOf(i).length) - start;
 		// One face, so every character is one width.
 		const at = length ? Math.round(((event.clientX - typed.left) / typed.width) * length) : 0;
-		void moveTo(i, Math.max(0, Math.min(length, at)));
+		void moveTo(i, start + Math.max(0, Math.min(length, at)));
+	}
+
+	/** A press on a key still to write: the caret in its box, the ones before it left out. */
+	function begin(key: Frame, event: PointerEvent): void {
+		event.preventDefault();
+		keyboard();
+		const line = segOf(base).trimEnd();
+		setSeg(base, `${line && `${line} `}${key === keys?.find((f) => f.from === undefined) ? '' : writes(key)}`);
+		void moveTo(base, segOf(base).length);
 	}
 
 	/** A pill is one character to the caret: the arrows cross it, Backspace after it takes it. */
-	function keys(event: KeyboardEvent): void {
+	function onKey(event: KeyboardEvent): void {
 		// A key moved the caret, not a drag: `moved` crosses a pill only for a
 		// caret moved with no key or press behind it.
 		was = null;
 		if (!roled) recall(event);
 		if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
-		const at = box.selectionStart;
-		if (at !== box.selectionEnd) return;
-		if (event.key === 'Backspace' && unlift()) return event.preventDefault();
-		const start = at === lead.length && seat > 0;
-		const end = at === box.value.length - tail.length && seat < args.length;
-		if (event.key === 'ArrowLeft' && start) void moveTo(seat - 1, segOf(seat - 1).length);
-		else if (event.key === 'ArrowRight' && end) void moveTo(seat + 1, 0);
-		else if (event.key === 'Backspace' && start) drop(seat - 1);
+		const caret = box.selectionStart;
+		if (caret !== box.selectionEnd) return;
+		if (event.key === 'Backspace' && back()) return event.preventDefault();
+		const start = caret === lead.length && seat > 0;
+		const end = caret === box.value.length - tail.length && (seat < args.length || (open && at < tokens!.length - 1));
+		if (event.key === 'ArrowLeft' && start) cross(-1);
+		else if (event.key === 'ArrowRight' && end) cross(1);
 		else return;
 		event.preventDefault();
 	}
@@ -309,13 +422,9 @@
 		void moveTo(i, seam);
 	}
 
-	/** The flags whose next word is their value, which no key's frame takes. */
-	const valued = $derived(valuedFlags($grammar?.get($text.trimStart().split(/\s/)[0])));
-	/** The bar under a screen's role (`role`, #lib/bar.ts): its text is no command, so nothing of a command's reads it. */
-	const roled = $derived(!!$barRole && !widget);
-	const frames = $derived(roled ? null : framesOf($text, $fields, valued));
+	const frames = $derived(roled || base ? null : framesOf($text, $fields, valued));
 	/** The keys still to write, waiting in their frames after the text. */
-	const waiting = $derived(frames?.filter((f) => f.from === undefined) ?? []);
+	const waiting = $derived((frames ?? keys)?.filter((f) => f.from === undefined && !tokens?.some((t) => t.frame === f)) ?? []);
 	/** An optional key written with nothing in it yet, at the end: its default is ghosted after it. */
 	const trailing = $derived(frames?.find((f) => f.value === '' && f.default !== undefined && f.to === $text.length));
 	/** The line cut at the frames, for the copy that draws them. */
@@ -347,7 +456,7 @@
 		return { from: flag.from, value: value.text };
 	}
 	/** The time last lifted into the clock: where its text stood, and the selection it made. */
-	let lifted: { seatId: string | null; at: number; said: string; made: Cursor | null } | null = null;
+	let lifted: { seatId: string | null | undefined; at: number; said: string; made: Cursor | null } | null = null;
 
 	/** `line`, the segment up to the caret, ends its time with a space: the time goes to the clock, as the CLI reads it. */
 	async function lift(line: string): Promise<void> {
@@ -360,7 +469,7 @@
 		// A day with no clock keeps now's, to the millisecond, and is a whole day; a clock the day reads twice is asked about.
 		if (at.toTimeString() + at.getMilliseconds() === new Date(read.now).toTimeString() + new Date(read.now).getMilliseconds()) return;
 		if (/[+-]\d\d:\d\d$/.test(timeArg(at))) return;
-		const caret = (box.selectionStart ?? 0) - lead.length;
+		const caret = offset();
 		setSeg(seat, line.slice(0, time.from) + segOf(seat).slice(line.length));
 		pointAt({ ...$pointedTo, at, rel: undefined, from: undefined, step: 1 });
 		lifted = { seatId: id, at: time.from, said: line.slice(time.from, -1), made: $pointedTo };
@@ -370,7 +479,7 @@
 	/** Backspace where a lifted time stood: its text again, the caret after it, and no pill. */
 	function unlift(): boolean {
 		const was = lifted;
-		if (!was || was.seatId !== seatId || was.made !== $pointedTo || box.selectionStart !== box.selectionEnd || box.selectionStart !== was.at + lead.length) return false;
+		if (!was || was.seatId !== seatId || was.made !== $pointedTo || box.selectionStart !== box.selectionEnd || offset() !== was.at) return false;
 		lifted = null;
 		pointAt(null);
 		setSeg(seat, segOf(seat).slice(0, was.at) + was.said + segOf(seat).slice(was.at));
@@ -380,22 +489,31 @@
 
 	/** Space advances to the next key's frame — at the end of the line, outside quotes. */
 	async function space(event: InputEvent): Promise<void> {
-		// A phone's keyboard sends its Backspace here, and no key `keys` knows.
-		if (event.inputType === 'deleteContentBackward' && unlift()) return event.preventDefault();
-		if (seat === 0 && event.data === ' ' && timeTyped($text + ' ')) return;
+		// A phone's keyboard sends its Backspace here, and no key `onKey` knows.
+		if (event.inputType === 'deleteContentBackward' && back()) return event.preventDefault();
+		const line = segOf(base);
+		if (seat === base && event.data === ' ' && timeTyped(line + ' ')) return;
 		if (roled || event.inputType !== 'insertText' || event.data !== ' ') return;
-		if (seat || box.selectionStart !== $text.length || box.selectionEnd !== $text.length) return;
-		const next = advance($text, $fields, valued);
-		if (next === null) return;
+		if (seat !== base || box.selectionStart !== box.selectionEnd || offset() !== line.length) return;
+		const next = advance(prefix + line, $fields, valued)?.slice(prefix.length);
+		if (next === undefined) return;
 		event.preventDefault();
-		$text = next;
-		await tick();
-		box.setSelectionRange(next.length, next.length);
+		setSeg(base, next);
+		await moveTo(base, next.length);
+	}
+
+	/** The segment up to the caret as last typed: read as the box says it, which a space empties for the next word.
+	    Written here and read by `oninput`, since Svelte runs a binding's setter before the element's own handler. */
+	let upTo = '';
+	function onType(value: string): void {
+		upTo = segOf(seat).slice(0, from) + typed(value).slice(0, (box.selectionStart ?? 0) - lead.length);
+		setBoxed(typed(value));
+		if (tokens && seat === base && tokens.findLastIndex((t) => t.from <= upTo.length) !== at) void moveTo(seat, upTo.length);
 	}
 
 	/** What the box is as wide as: what is typed in its segment, or the ghost while one is up. */
 	const mirrored = $derived(
-		seat ? segOf(seat) : $text ? $text + (trailing?.default ?? '') : $ghost ? $ghost.line : ''
+		boxed ? boxed + (seat ? '' : (trailing?.default ?? '')) : (open?.frame?.default ?? (seat === base && $ghost && !tokens ? $ghost.line : ''))
 	);
 	/**
 	 * THE LINE IS ONE SCROLLING RUN: the box, a gap, then the pills.
@@ -463,19 +581,20 @@
 		// long: a ghost is what widens it there (the mirror carries the
 		// ghost's line), and a ghost the reader did not type is no reason to
 		// scroll their caret off the left edge (canary on PR #46).
-		if (!segOf(seat)) return void (seat || (port.scrollLeft = 0));
+		if (!segOf(seat)) return void (seat > heads.length || (port.scrollLeft = 0));
 		const caret = box.offsetLeft + parseFloat(getComputedStyle(box).paddingLeft) + inputWidth + CARET;
 		port.scrollLeft = Math.max(0, caret - port.clientWidth);
 	}
 
 	function submit(): void {
 		if (roled) return $barRole!.enter();
-		const { line, inline } = lineOf(complete($text, $fields, valued));
+		if (base) setSeg(base, complete(prefix + segOf(base), $fields, valued).slice(prefix.length));
+		const { line, inline } = lineOf(base ? $text : complete($text, $fields, valued));
 		if (!line.trim()) return;
 		if (held.length) return void runLines([line, ...held], inline);
 		$text = '';
 		after.set({});
-		seatId = null;
+		seatId = chosen = undefined;
 		draft = '';
 		cursor = -1;
 		void submitLine(line, inline);
@@ -484,9 +603,11 @@
 	/** A paste with a line break in it is a block of commands, put where the caret is. */
 	function paste(event: ClipboardEvent): void {
 		const pasted = event.clipboardData?.getData('text/plain') ?? '';
-		if (!/[\r\n]/.test(pasted) || seat) return;
+		if (!/[\r\n]/.test(pasted) || seat > base) return;
 		event.preventDefault();
-		const block = $text.slice(0, box.selectionStart ?? $text.length) + pasted + $text.slice(box.selectionEnd ?? $text.length);
+		const { value, selectionStart, selectionEnd } = box;
+		const pastedIn = typed(value.slice(0, selectionStart ?? value.length) + pasted + value.slice(selectionEnd ?? value.length));
+		const block = segOf(seat).slice(0, from) + pastedIn + segOf(seat).slice(open?.to ?? Infinity);
 		void runLines(block.split(/\r\n|\r|\n/));
 	}
 
@@ -495,7 +616,7 @@
 		const todo = lines.filter((l) => l.trim() && !l.trimStart().startsWith('#'));
 		$text = '';
 		after.set({});
-		seatId = null;
+		seatId = chosen = undefined;
 		draft = '';
 		cursor = -1;
 		for (const [i, line] of todo.entries()) {
@@ -515,7 +636,7 @@
 			if (next < 0) return;
 			if (cursor === -1) draft = $text;
 			event.preventDefault();
-			seatId = null;
+			seatId = undefined;
 			cursor = next;
 			$text = unfixed(history[cursor], $fixed);
 		} else if (event.key === 'ArrowDown') {
@@ -550,8 +671,26 @@
 	}
 </script>
 
-<form class="line" style:--gap="{GAP}px" style:--caret="{CARET}px" onsubmit={(event) => (event.preventDefault(), submit())}>
+<!-- A word of a field's with keys, where the caret is not: its key's box, or plain text. -->
+{#snippet word(token: { from: number; to: number; frame?: Frame }, onpointerdown = (event: PointerEvent) => press(base, event, token))}
+	{@const said = segOf(base).slice(token.from, token.to)}
+	{#if said || token.frame}
+		<span
+			class={token.frame ? 'box' : 'word'}
+			class:required={token.frame?.required}
+			data-key={token.frame?.name}
+			style:--chars={token.frame?.name.length}
+			style:order={2 * base}
+			aria-hidden="true"
+			{onpointerdown}
+			><span class:default={!said}>{said || (token.frame?.default ?? '')}</span>{#if token.frame}<span class="name">{token.frame.name}</span>{/if}</span
+		>
+	{/if}
+{/snippet}
+
+<form class="line" class:keyed={tokens} bind:clientWidth={lineWidth} style:--within={widget && lineWidth ? `${lineWidth}px` : undefined} style:--gap="{GAP}px" style:--caret="{CARET}px" onsubmit={(event) => (event.preventDefault(), submit())}>
 	{#if widget}
+		<Segments pills={heads} />
 		<span class="prompt">❯</span>
 	{:else if clears}
 		<!-- Its mousedown's default is the focus moving, so preventing it leaves
@@ -584,20 +723,31 @@
 		<!-- A segment's `order` is twice its index and a pill's one more, so
 		     the box, wherever it is in the markup, stands where its segment is. -->
 		<span class="run">
+		{#each tokens?.slice(0, open ? at : undefined) ?? [] as token (token.from)}{@render word(token)}{/each}
+		{#if open?.frame}
+			<!-- The box is the key's: its name, and its default while it is empty, stand over it. -->
+			<span class="tag" aria-hidden="true" style:order={2 * base}
+				><span class="name">{open.frame.name}</span>{#if !boxed && open.frame.default !== undefined}<span class="default">{open.frame.default}</span>{/if}</span
+			>
+		{/if}
 		<input
 			type="text"
 			style="width: {inputWidth}px; order: {2 * seat}"
-			class:after={seat > 0}
-			class:last={seat === args.length}
-			class:easing={!segOf(seat)}
+			class:after={seat > base}
+			class:last={seat === args.length && !tokens}
+			class:easing={!segOf(seat) && !tokens}
+			class:box={open?.frame}
+			class:required={open?.frame?.required}
+			style:--chars={open?.frame?.name.length}
+			aria-label={open?.frame?.name}
 			bind:this={box}
-			bind:value={() => lead + segOf(seat) + tail, (value) => setSeg(seat, typed(value))}
-			onkeydown={keys}
+			bind:value={() => lead + boxed + tail, onType}
+			onkeydown={onKey}
 			onbeforeinput={space}
-			oninput={(event: Event) => event instanceof InputEvent && event.inputType.startsWith('insert') && void lift(typed(box.value).slice(0, (box.selectionStart ?? 0) - lead.length))}
+			oninput={(event: Event) => event instanceof InputEvent && event.inputType.startsWith('insert') && void lift(upTo)}
 			onpaste={paste}
 			onpointerdown={() => (keyboard(), (was = null))}
-			onblur={keyboard}
+			onblur={() => (keyboard(), $text.trim() || seatId !== null || (seatId = undefined))}
 			data-starting={$ready ? undefined : ''}
 			placeholder={!$ready ? 'starting…' : widget ? '' : ($barRole?.placeholder ?? '')}
 			spellcheck="false"
@@ -605,6 +755,7 @@
 			autocomplete="off"
 			autocorrect="off"
 		/>
+		{#each open ? tokens!.slice(at + 1) : [] as token (token.from)}{@render word(token)}{/each}
 		<!-- The box's own font, out of the flow and out of the way: only its
 		     width is wanted. -->
 		<span class="mirror" aria-hidden="true" bind:clientWidth={textWidth}>{mirrored}</span>
@@ -618,17 +769,17 @@
 		{#if frames}
 			<span class="frames" aria-hidden="true"><span>{#each pieces as piece}{#if piece.frame}<span class="frame" class:required={piece.frame.required} data-key={piece.frame.name}>{piece.text}{#if piece.frame === trailing}<span class="default">{trailing.default}</span>{/if}</span>{:else}{piece.text}{/if}{/each}</span></span>
 		{/if}
-		{#if $ghost && !$text}
+		{#if $ghost && !$text && !$words}
 			{#key $ghost}
 				<span class="ghost" aria-hidden="true">{$ghost.line}</span>
 			{/key}
 		{/if}
 		{#each $segments as segment, i}
-			{#if i !== seat}
+			{#if i !== seat && i >= heads.length && !(tokens && i === base)}
 				<!-- The press is the box's to take: the caret goes where it lands. -->
 				<span
 					class="segment"
-					class:after={i > 0}
+					class:after={i > base}
 					class:last={i === args.length}
 					style:order={2 * i}
 					aria-hidden="true"
@@ -636,11 +787,14 @@
 					><span>{segment}</span>{#if !i && trailing}<span class="pad">{trailing.default}</span>{/if}</span
 				>
 			{/if}
-			{#if !i}
+			{#if i === base}
 				{#if held.length}
-					<span class="held" title={held.join('\n')}>+{held.length}</span>
+					<span class="held" style:order={2 * i} title={held.join('\n')}>+{held.length}</span>
 				{/if}
-				{#each waiting as key (key.name)}
+				{#each tokens ? waiting : [] as key (key.name)}
+					{@render word({ from: 0, to: 0, frame: key }, (event) => begin(key, event))}
+				{/each}
+				{#each tokens ? [] : waiting as key (key.name)}
 					<span class="key" class:required={key.required} data-key={key.name}
 						>{key.name}{#if key.default !== undefined}<span class="default">{key.default}</span>{/if}</span
 					>
@@ -649,16 +803,27 @@
 			<!-- One pill is `Pill.svelte`, which the nowview's margin draws
 			     too (da-rskp): one store, two places to see it, and the same
 			     press in either. -->
-			{#if args[i]}
-				<span class="slot" style:order={2 * i + 1}><Pill pill={args[i]} /></span>
+			{#if args[i] && i >= heads.length}
+				{@const pointed = args[i].kind === 'field' || (args[i].kind === 'state' && args[i - 1]?.kind === 'field')}
+				<span class="slot" class:pointed style:order={2 * i + 1}><Pill pill={args[i]} {pointed} /></span>
 			{/if}
 		{/each}
+		{#if tokens && base === args.length}
+			<!-- The rest of the row is the last word's to press. -->
+			<span
+				class="segment last"
+				style:order={2 * base}
+				aria-hidden="true"
+				onpointerdown={(event) => (event.preventDefault(), keyboard(), void moveTo(base, segOf(base).length))}><span></span></span
+			>
+		{/if}
 		<span class="slot" style:order={2 * args.length + 1}>
 			<!-- Spent, not live: no × and no lock, out of the argv and out of
 			     the time cursor, fading with the ghost of the command it went
 			     into. A different class for a different thing, so a reader of
-			     `.pill` — a test included — is never handed one. -->
-			{#each $spent.filter((p) => !bubbled(p)) as pill (pill.id)}
+			     `.pill` — a test included — is never handed one. A field and
+			     its state slide out instead (Segments.svelte). -->
+			{#each $spent.filter((p) => !bubbled(p) && p.kind !== 'field' && p.kind !== 'state') as pill (pill.id)}
 				<span class="spent {pill.kind}" style:--pill={pill.color} style:animation-delay="-{pill.age}ms"
 					use:withGhost
 					>{pill.text}</span
@@ -722,7 +887,9 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		padding: 0.45rem 0.6rem;
+		--edge: 0.6rem;
+		--edge-block: 0.45rem;
+		padding: var(--edge-block) var(--edge);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	}
 
@@ -836,6 +1003,7 @@
 	.field {
 		position: relative;
 		flex: 1;
+		align-self: stretch;
 		min-width: 0;
 		overflow-x: auto;
 		overflow-y: hidden;
@@ -856,6 +1024,7 @@
 		align-items: center;
 		min-width: 100%;
 		width: max-content;
+		height: 100%;
 	}
 
 	/* A segment, the box's or one drawn as text: half the air between text
@@ -909,6 +1078,13 @@
 	.slot {
 		display: inline-flex;
 		gap: 0.3rem;
+	}
+
+	/* A field or its state after words typed before it: the bar's section, in the line. */
+	.slot.pointed {
+		--point: 1.25rem;
+		align-self: stretch;
+		align-items: center;
 	}
 
 	/* An EMPTY box changes width only as a ghost comes or goes, and is SEEN
@@ -978,6 +1154,77 @@
 	.key.required {
 		border: 1px solid var(--accent);
 		color: var(--accent);
+	}
+
+	/* A KEY'S BOX after the field (da_ljl0j4av): 42px of the bar's 52, a step
+	   lower than its middle for the name on its top border, which cuts it with
+	   the bar's ground, and never narrower than that name. The whole line is set at the boxes'
+	   size, so what stands beside them matches. */
+	.keyed {
+		--input-font: 1.0625rem;
+	}
+
+	.run > .box,
+	.tag {
+		flex: none;
+		height: calc(var(--input-height) * 42 / 52 - 2px);
+		margin-top: 4px;
+	}
+
+	.run > .box {
+		position: relative;
+		box-sizing: content-box;
+		display: flex;
+		align-items: center;
+		min-width: calc(var(--chars) * 0.46rem);
+		margin-right: 0.3rem;
+		padding: 0 0.5rem;
+		border: 1px dotted var(--quiet);
+		border-radius: 4px;
+		color: var(--ink-bright);
+		font-size: var(--input-font);
+		white-space: pre;
+		cursor: text;
+	}
+
+	.run > .box.required {
+		border: 1px solid var(--accent);
+	}
+
+	.name {
+		position: absolute;
+		top: 0;
+		left: 0.3rem;
+		padding: 0 0.2rem;
+		background: var(--ground);
+		color: var(--muted);
+		font-size: 0.75rem;
+		line-height: 1;
+		transform: translateY(-55%);
+	}
+
+	/* The box's own, which can hold no element: no room of its own, over it. */
+	.tag {
+		position: relative;
+		z-index: 1;
+		width: 0;
+		display: flex;
+		align-items: center;
+		font-size: var(--input-font);
+		white-space: pre;
+		pointer-events: none;
+	}
+
+	.tag .default {
+		padding-left: calc(0.5rem + 1px);
+	}
+
+	.word {
+		margin-right: 0.6rem;
+		color: var(--ink-bright);
+		font-size: var(--input-font);
+		white-space: pre;
+		cursor: text;
 	}
 
 	/* An optional key's default, as ghost text: what the line will say if it is left alone. */

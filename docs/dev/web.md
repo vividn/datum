@@ -85,7 +85,7 @@ laid out the same way.
   `--output-height` (one strip entry tall, its four lines at the strip's
   smaller `--output-font`, and one line more where the page has room,
   da-7xp82) and
-  `--input-height` (2.9rem) on the shell. The input is one row — the mark,
+  `--input-height` (3.25rem) on the shell. The input is one row — the mark,
   the clock with seconds at every width, which is the time pill once a time is chosen (`TimeBubble.svelte`, `onClock`,
   da_utq2we9i) and, plain, a tap on which opens the time picker (`TimePicker.svelte`, one for
   the page, opened by `pickTime` in `#lib/cursor.ts`, da_k9wo9i8o), the dur bubble, which is the length and `-m`
@@ -96,7 +96,11 @@ laid out the same way.
   pills, which stand to the RIGHT of the box, going
   off the screen's right edge and coming back on the box's own sideways
   scroll (text and pills are ONE strip in one scrollport, `.field` and
-  `.run` in Prompt.svelte); the output is the last command's result as one
+  `.run` in Prompt.svelte). A chosen field is no pill there but the row's first section, flush left and its full height
+  with a pointed end, its state the second at 90%, round, and its keys boxes after them, solid where required
+  (`Segments.svelte`, da_ljl0j4av); words typed before it stand before it, so the bar as shown is what runs. While an
+  entry is selected the field is a filter chip in the strip under the bar (`LastStrip.svelte`), on a wide screen before
+  the box; the output is the last command's result as one
   section per document (`+N` opens a modal when they do not fit), each
   command as wide as its documents and each document's time on a line under
   its field and state, cut where the CLI's `info_time` says (da-7xp82). A command's
