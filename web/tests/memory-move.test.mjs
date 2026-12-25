@@ -18,6 +18,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, devices, webkit } from 'playwright';
 import { inWorker, startApp, stopApp, withApp } from './support/app.mjs';
+import { holdFile } from './support/holdfile.mjs';
 import { until } from './support/until.mjs';
 
 async function launchable(engine) {
@@ -35,36 +36,6 @@ after(stopApp);
 
 /** The longest from the file's release to the tab on it: a try every 4 s at most, half a second each. */
 const MOVES_WITHIN_MS = 8000;
-
-/** Take a handle on `datum.db` from another page, outside the lock; resolves to what lets it go. */
-async function holdFile(app) {
-	const holder = await app.page.context().newPage();
-	await holder.goto(new URL('/llms.txt', app.page.url()).href);
-	const held = await holder.evaluate(async () => {
-		const source = `onmessage = async (e) => {
-			if (e.data === 'go') { self.handle.close(); return postMessage('gone'); }
-			const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('datum-cli');
-			self.handle = await (await dir.getFileHandle('datum.db')).createSyncAccessHandle();
-			postMessage('held');
-		}`;
-		window.holder = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
-		return new Promise((resolve) => {
-			window.holder.onmessage = (e) => resolve(e.data);
-			window.holder.postMessage('take');
-		});
-	});
-	assert.equal(held, 'held');
-	return async () => {
-		await holder.evaluate(
-			() =>
-				new Promise((resolve) => {
-					window.holder.onmessage = resolve;
-					window.holder.postMessage('go');
-				})
-		);
-		await holder.close();
-	};
-}
 
 const line = (app, kind) => app.page.locator(`.prompt-bar .${kind}`);
 

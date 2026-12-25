@@ -21,6 +21,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, devices, webkit } from 'playwright';
 import { startApp, stopApp, withApp } from './support/app.mjs';
+import { holdFile } from './support/holdfile.mjs';
 import { settingsDoor } from './support/layout.mjs';
 
 async function launchable(engine) {
@@ -53,35 +54,10 @@ for (const engine of [webkit, chromium]) {
 			async (app) => {
 				assert.equal((await app.run(['occur', 'coffee', '-y', '-t', '0700'])).code, 0);
 
-				// The page gone: same origin, so the same OPFS, and outside the
-				// lock. A plain text file of the site, so no app of its own boots there.
-				const gone = await app.page.context().newPage();
-				await gone.goto(new URL('/llms.txt', app.page.url()).href);
-				const held = await gone.evaluate(async () => {
-					const source = `onmessage = async (e) => {
-						if (e.data === 'go') { self.handle.close(); return postMessage('gone'); }
-						const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('datum-cli');
-						self.handle = await (await dir.getFileHandle('datum.db')).createSyncAccessHandle();
-						postMessage('held');
-					}`;
-					window.holder = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
-					return new Promise((resolve) => {
-						window.holder.onmessage = (e) => resolve(e.data);
-						window.holder.postMessage('take');
-					});
-				});
-				assert.equal(held, 'held');
-
+				const free = await holdFile(app);
 				const reloading = app.reload();
 				await new Promise((resolve) => setTimeout(resolve, HELD_MS));
-				await gone.evaluate(
-					() =>
-						new Promise((resolve) => {
-							window.holder.onmessage = resolve;
-							window.holder.postMessage('go');
-						})
-				);
-				await gone.close();
+				await free();
 				await reloading;
 
 				// On the file, and saying so: no line over the bar, the note not «memory».
