@@ -26,7 +26,7 @@ use datum_core::{
     entry::Entry,
     error::DatumError,
     field_spec::SpecRegistry,
-    history::{self, ChangeKind},
+    history::ChangeKind,
     ids::Hid,
     last_docs, undo_log,
 };
@@ -36,8 +36,8 @@ use jiff::Timestamp;
 use crate::{
     args::{OutputFlagsExt, RedoArgs, RevertArgs, UndoArgs},
     commands::helpers::{
-        drop_orphaned_bare_specs, for_each_id, id_field_named, id_list, is_id_list,
-        load_registry_opt, refuse_starting_hids, resolve_prefix_or_tombstone, warn_if_stale,
+        id_field_named, id_list, is_id_list, load_registry_opt, refuse_starting_hids,
+        refuse_unresolved, resolve_prefix_or_tombstone, unchanged, warn_if_stale,
     },
     render::{show_create, show_delete, show_undone, show_update_from, OutputArgs},
 };
@@ -69,27 +69,31 @@ pub fn revert(args: RevertArgs, db: &Db) -> Result<()> {
             "--to-version names a version of ONE entry's history; give one id, not the list '{list}'"
         );
     }
-    // Every step lands before any echo: a reader closing the pipe ends
-    // the process at the print (da-ki5j3).
-    let mut steps: Vec<(Entry, Entry)> = Vec::new();
-    let resolved = for_each_id(db, list, |id| {
-        let current = resolve_prefix_or_tombstone(db, id)?;
-        let after = match args.to_version {
-            Some(v) => to_version(db, &current, v)?,
-            None => step_back(db, &current)?,
-        };
-        steps.push((current, after));
-        Ok(())
-    });
-    // Reverting a first log takes the spec it wrote with it (da-elv6d).
-    let (specs, dropped) = drop_orphaned_bare_specs(db, &tombstoned_by(&steps), ChangeKind::Revert);
-    let moved = moved_hids(&steps, &specs);
-    if !moved.is_empty() {
-        let _ = last_docs::set_last_docs(db, &pointer_after_step(db, moved));
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut unresolved = Vec::new();
+    for id in id_list(db, list) {
+        match resolve_prefix_or_tombstone(db, id) {
+            Ok(e) if entries.iter().any(|seen| seen.hid == e.hid) => {}
+            Ok(e) => entries.push(e),
+            Err(e) => unresolved.push((id.to_string(), e)),
+        }
     }
+    refuse_unresolved(&entries, unresolved)?;
+    let to = match args.to_version {
+        Some(v) => Some(at_version(db, &entries[0], v)?),
+        None => None,
+    };
+    let targets: Vec<_> = entries.into_iter().map(|e| (e.hid, to.clone())).collect();
+    // Every entry steps or none (da_2rufdleg), and before any echo: a reader
+    // closing the pipe ends the process at the print (da-ki5j3). Reverting a
+    // first log takes the spec it wrote with it (da-elv6d).
+    let (steps, specs) = unchanged(
+        targets.len() > 1,
+        db.revert_entries(targets).map_err(Into::into),
+    )?;
+    let _ = last_docs::set_last_docs(db, &pointer_after_step(db, moved_hids(&steps, &specs)));
     show_steps(&steps, &specs, Echo::Undo(None), registry.as_ref(), &output);
-    dropped?;
-    resolved
+    Ok(())
 }
 
 /// What a step reads before it takes the lock.
@@ -467,35 +471,16 @@ fn every_last(db: &Db, list: &str) -> String {
     }
 }
 
-/// Move a named entry back to `version` of its history — the number `datum
+/// A named entry as `version` of its history left it — the number `datum
 /// history` prints, a version per op (da-s4erq).
-fn to_version(db: &Db, current: &Entry, version: u32) -> Result<Entry> {
+fn at_version(db: &Db, current: &Entry, version: u32) -> Result<Entry> {
     // An out-of-range version must point at the problem, not quietly do the
     // wrong thing (da-96yy).
-    let Some(target) = db.entry_at_version(current, version)? else {
-        let latest = db.versions(current)?.len();
-        anyhow::bail!("version {version} doesn't exist; entry has {latest} version(s)");
-    };
-    Ok(db.revert_entry_to_state(current, &target)?)
-}
-
-/// One step back along one entry's trail, returning what the entry became.
-/// With a prior version it reverts to it, which a second revert steps back from
-/// in turn; with none, a tombstone comes back (a legacy one, say, imported without
-/// history) and a live entry that is only its create is deleted. Every step
-/// addresses the row by hid: a keep-both leaves two rows on one slug (da-4ptyy).
-fn step_back(db: &Db, current: &Entry) -> Result<Entry> {
-    match history::latest_version(db.conn(), &current.hid)? {
-        Some(n) if n >= 2 => Ok(db.revert_entry_to_as(&current.hid, n - 1, ChangeKind::Revert)?),
-        _ if current.deleted_at.is_some() => {
-            db.undelete(&current.hid)?;
-            Ok(db.get_entry(&current.hid)?)
-        }
-        _ => {
-            db.soft_delete_entry_as(&current.hid, ChangeKind::Revert)?;
-            Ok(db.get_entry_including_deleted(&current.hid)?)
-        }
+    if let Some(target) = db.entry_at_version(current, version)? {
+        return Ok(target);
     }
+    let latest = db.versions(current)?.len();
+    anyhow::bail!("version {version} doesn't exist; entry has {latest} version(s)");
 }
 
 /// `datum redo` — the step back that `undo` just took, taken forward again.
@@ -559,15 +544,6 @@ fn show_step(
         (true, false) => show_create(after, registry, output),
         (false, false) => show_update_from(before, after, registry, output),
     }
-}
-
-/// The entries a batch of steps tombstoned, for their fields' bare specs.
-fn tombstoned_by(steps: &[(Entry, Entry)]) -> Vec<Entry> {
-    steps
-        .iter()
-        .filter(|(before, after)| before.deleted_at.is_none() && after.deleted_at.is_some())
-        .map(|(_, after)| after.clone())
-        .collect()
 }
 
 /// The hids a batch of steps moved, the specs it dropped after them.

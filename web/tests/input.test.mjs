@@ -173,16 +173,16 @@ describe('the widget and the bar are two views of one command line', () => {
 			await app.goto('/input');
 			await page.locator(WIDGET).waitFor();
 			await app.declare('tea');
-			// A first entry, so that reverting the second leaves tea's spec standing.
+			// A first entry, so that deleting the second leaves tea's spec standing.
 			await app.run(['occur', 'tea']);
 			const made = await app.run(['occur', 'tea', '--show', 'json']);
 			const { hid } = JSON.parse(made.stdout.trim().split('\n').at(-1)).docs.at(-1);
-			await page.locator(WIDGET).fill(`revert ${hid},nope9`);
+			await page.locator(WIDGET).fill(`delete ${hid},nope9 --no-atomic`);
 			await page.locator(WIDGET).press('Enter');
 			const line = page.locator('.input-widget .result .raw.error p');
 			await line.waitFor();
 			// What the command did is the label's title; its word is the entry's shape (da-hxjrk).
-			assert.deepEqual(await page.locator('.input-widget .result .doc .action').evaluateAll((els) => els.map((el) => el.title)), ['UNDONE']);
+			assert.deepEqual(await page.locator('.input-widget .result .doc .action').evaluateAll((els) => els.map((el) => el.title)), ['DELETE']);
 			// The bar's is in its output, which every load starts closed (da_u6ng35af).
 			await unfold(page);
 			assert.equal(await line.innerText(), await page.locator('.prompt-bar .group:first-child .raw.error p').innerText());

@@ -888,3 +888,44 @@ fn reparse_fix_stays_replayable_until_an_edit() {
     assert_eq!(after.state.unwrap(), "glad", "the edit stands");
     assert_eq!(after.data, Some(serde_json::json!({"note": "x"})));
 }
+
+/// One ref refused, as an id or at the write, and `--fix` fixes none
+/// (da_2rufdleg).
+#[test]
+fn reparse_fix_of_several_is_whole_or_nothing() {
+    let db = fresh_db();
+    for line in [["switch", "mood", "happy"], ["switch", "energy", "high"]] {
+        run_cli(&line, &db).unwrap();
+    }
+    let hid = |field: &str| db.entries_for_field(field, None).unwrap()[0].hid.0.clone();
+    let (mood, energy) = (hid("mood"), hid("energy"));
+    let drift = "UPDATE entries SET state = '\"DRIFTED\"' WHERE field IN ('mood', 'energy')";
+    db.conn().execute(drift, []).unwrap();
+    let states = || [&mood, &energy].map(|h| db.get_entry(h).unwrap().state.unwrap());
+    let drifted = states();
+
+    let err = run_cli(&["reparse", &mood, "nosuchentry", "--fix"], &db).unwrap_err();
+    let err = format!("{err:#}");
+    assert!(err.contains("nosuchentry"), "{err}");
+    assert!(err.contains("nothing was changed"), "{err}");
+    assert_eq!(states(), drifted);
+
+    db.conn()
+        .execute_batch(&format!(
+            "CREATE TRIGGER refuse BEFORE UPDATE ON entries WHEN old.hid = '{energy}'
+             BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        ))
+        .unwrap();
+    let list = format!("{mood},{energy}");
+    let err = run_cli(&["reparse", &list, "--fix"], &db).unwrap_err();
+    let err = format!("{err:#}");
+    let slug = db.get_entry(&energy).unwrap().slug;
+    assert!(err.contains(slug.as_str()), "{err}");
+    assert!(err.contains("nothing was changed"), "{err}");
+    assert_eq!(states(), drifted);
+
+    db.conn().execute_batch("DROP TRIGGER refuse").unwrap();
+    // A ref named twice is one entry.
+    run_cli(&["reparse", &list, &mood, "--fix"], &db).unwrap();
+    assert_eq!(states(), ["happy", "high"]);
+}

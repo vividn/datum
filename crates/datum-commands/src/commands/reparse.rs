@@ -45,6 +45,7 @@ use datum_core::{
     db::{merge_group_key, Db},
     dur::{Dur, DurSpan},
     entry::{Entry, CURRENT_PARSER_VERSION},
+    history::ChangeKind,
     ids::resolve_quickid_single,
     time::DatumTime,
 };
@@ -55,7 +56,9 @@ use datum_parse::{parse_argv, ParseError};
 use serde_json::Value as JsonValue;
 
 use crate::args::{Command, ReparseArgs};
-use crate::commands::helpers::{build_resolver_from_chain, resolve_newest};
+use crate::commands::helpers::{
+    build_resolver_from_chain, refuse_unresolved, resolve_newest, unchanged,
+};
 use crate::commands::log_core::{
     bind_spec_words, build_time_from_flags, change_command, compound_field,
     datum_value_to_slug_string, extract_reserved_columns, lift_time_keys, parse_log_args,
@@ -531,7 +534,8 @@ fn drift(entry: &Entry, deltas: &[Delta]) -> String {
     out
 }
 
-fn apply_fix(entry: &Entry, shape: &ReparsedShape, db: &Db) -> Result<()> {
+/// `entry` as `--fix` writes it.
+fn fixed(entry: &Entry, shape: &ReparsedShape) -> Entry {
     let mut updated = entry.clone();
     updated.field = shape.field.clone();
     updated.state = shape.state.clone();
@@ -545,8 +549,7 @@ fn apply_fix(entry: &Entry, shape: &ReparsedShape, db: &Db) -> Result<()> {
         .extra_metadata
         .get_or_insert_with(|| serde_json::json!({}))[REPARSED] =
         updated.content_hash.clone().into();
-    db.save_existing_entry(&updated)?;
-    Ok(())
+    updated
 }
 
 pub fn reparse(args: ReparseArgs, db: &Db) -> Result<()> {
@@ -558,9 +561,7 @@ pub fn reparse(args: ReparseArgs, db: &Db) -> Result<()> {
         );
     }
 
-    let mut scanned = 0usize;
     let mut drifted = 0usize;
-    let mut fixed = 0usize;
     let mut refused = 0usize;
     let mut changed = 0usize;
     let mut unreplayable = 0usize;
@@ -581,69 +582,79 @@ pub fn reparse(args: ReparseArgs, db: &Db) -> Result<()> {
         .iter()
         .flat_map(|raw| crate::commands::helpers::id_list(db, raw));
 
-    // Every fix, `_LAST` included, lands before anything prints: a reader
-    // closing the pipe ends the process at the print (da-ki5j3).
-    let mut lines: Vec<String> = Vec::new();
-    let walk = || -> Result<()> {
-        for token in tokens {
-            // da-xqrb7: a field wins over a hid it starts, as in `get`.
-            let entry = match resolve_newest(db, token)? {
-                Some(e) => e,
-                None => resolve_quickid_single(db, token)?,
-            };
-
-            scanned += 1;
-
-            let shape = match replay_shape(&entry) {
-                Ok(Some(s)) => s,
-                // Non-log verb or no provenance — nothing to compare.
-                Ok(None) => {
-                    lines.push(format!("{}: no replayable raw_input — skipped", entry.slug));
-                    unreplayable += 1;
-                    continue;
-                }
-                // A line today's parser refuses (`wake_time=soonish`, da-b2f8o)
-                // is reported and passed over, so the rows after it are read.
-                Err(e) if e.downcast_ref::<datum_parse::ParseError>().is_some() => {
-                    lines.push(format!("{}: no longer parses: {e}", entry.slug));
-                    refused += 1;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-
-            if !as_written(&entry) {
-                lines.push(format!(
-                    "{}: changed since it was written ({}): not replayed",
-                    entry.slug,
-                    change_since_written(db, &entry)
-                ));
-                changed += 1;
-                continue;
-            }
-
-            let deltas = diff_shape(&shape, &entry);
-            if deltas.is_empty() {
-                lines.push(format!("{}: clean", entry.slug));
-                continue;
-            }
-
-            drifted += 1;
-            lines.push(drift(&entry, &deltas));
-
-            if args.fix {
-                apply_fix(&entry, &shape, db)?;
-                fixed += 1;
-            }
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut unresolved = Vec::new();
+    for token in tokens {
+        // da-xqrb7: a field wins over a hid it starts, as in `get`.
+        let found = match resolve_newest(db, token) {
+            Ok(None) => resolve_quickid_single(db, token).map_err(Into::into),
+            Ok(Some(e)) => Ok(e),
+            Err(e) => Err(e),
+        };
+        match found {
+            Ok(e) if entries.iter().any(|seen| seen.hid == e.hid) => {}
+            Ok(e) => entries.push(e),
+            Err(e) => unresolved.push((token.to_string(), e)),
         }
-        Ok(())
-    };
-    let walked = walk();
-    crate::cmd::stamp_batch(db);
+    }
+    refuse_unresolved(&entries, unresolved)?;
+    let several = entries.len() > 1;
+
+    let mut lines: Vec<String> = Vec::new();
+    let mut fixes: Vec<Entry> = Vec::new();
+    for entry in &entries {
+        let shape = match replay_shape(entry) {
+            Ok(Some(s)) => s,
+            // Non-log verb or no provenance — nothing to compare.
+            Ok(None) => {
+                lines.push(format!("{}: no replayable raw_input — skipped", entry.slug));
+                unreplayable += 1;
+                continue;
+            }
+            // A line today's parser refuses (`wake_time=soonish`, da-b2f8o)
+            // is reported and passed over, so the rows after it are read.
+            Err(e) if e.downcast_ref::<datum_parse::ParseError>().is_some() => {
+                lines.push(format!("{}: no longer parses: {e}", entry.slug));
+                refused += 1;
+                continue;
+            }
+            Err(e) if several => return unchanged(true, Err(e.context(entry.slug.to_string()))),
+            Err(e) => return Err(e),
+        };
+
+        if !as_written(entry) {
+            lines.push(format!(
+                "{}: changed since it was written ({}): not replayed",
+                entry.slug,
+                change_since_written(db, entry)
+            ));
+            changed += 1;
+            continue;
+        }
+
+        let deltas = diff_shape(&shape, entry);
+        if deltas.is_empty() {
+            lines.push(format!("{}: clean", entry.slug));
+            continue;
+        }
+
+        drifted += 1;
+        lines.push(drift(entry, &deltas));
+
+        if args.fix {
+            fixes.push(fixed(entry, &shape));
+        }
+    }
+    // Every fix lands or none (da_2rufdleg), `_LAST` included, before anything
+    // prints: a reader closing the pipe ends the process at the print (da-ki5j3).
+    if !fixes.is_empty() {
+        let saved = db.save_existing_entries(&fixes, ChangeKind::UserEdit);
+        unchanged(several, saved.map_err(Into::into))?;
+        crate::cmd::stamp_batch(db);
+    }
     for line in &lines {
         println!("{line}");
     }
-    walked?;
 
     let refused = match refused {
         0 => String::new(),
@@ -658,9 +669,15 @@ pub fn reparse(args: ReparseArgs, db: &Db) -> Result<()> {
         n => format!("{refused}, {n} skipped: no replayable raw_input"),
     };
     if args.fix {
-        println!("\nreparse: {scanned} scanned, {drifted} drifted, {fixed} fixed{refused}.");
+        println!(
+            "\nreparse: {} scanned, {drifted} drifted, {drifted} fixed{refused}.",
+            entries.len()
+        );
     } else {
-        println!("\nreparse: {scanned} scanned, {drifted} would change{refused}.");
+        println!(
+            "\nreparse: {} scanned, {drifted} would change{refused}.",
+            entries.len()
+        );
     }
 
     Ok(())
