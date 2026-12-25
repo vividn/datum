@@ -248,6 +248,23 @@ test('a two-line name stands whole in its place, over the foot', async () => {
 	}, { ...PHONE, viewport: { width: 375, height: 812 }, home: { names: SIX, active: 0, temp: null } });
 });
 
+// Pixels, at a phone's density: `scrollHeight` leaves out what stands above the box, and at 1x the cut doesn't show.
+test('no tab’s word has its top cut (da_6hi3u1wj)', async () => {
+	await withApp(async ({ page }) => {
+		const words = page.locator(`${BAR} .tab .word`);
+		await words.nth(5).waitFor();
+		const cut = [];
+		for (const word of await words.all()) {
+			const { x, y, width, height } = await word.boundingBox();
+			const shot = () => page.screenshot({ animations: 'disabled', clip: { x, y: y - 2, width, height } });
+			const clipped = await shot();
+			await word.evaluate((el) => (el.style.overflow = 'visible'));
+			if (!clipped.equals(await shot())) cut.push(await word.textContent());
+		}
+		assert.deepEqual(cut, []);
+	}, { ...PHONE, device: { ...PHONE.device, deviceScaleFactor: 3 }, home: { names: SIX, active: 0, temp: null } });
+});
+
 // vividn, 2026-12-22: «make the clock just a little bit bigger. to the left of the clock, show the iso date as
 // another similarly drawn bubble».
 for (const width of [320, 375, 390]) {

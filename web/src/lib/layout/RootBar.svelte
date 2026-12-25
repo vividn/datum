@@ -1239,7 +1239,8 @@
 		overflow: hidden;
 		white-space: normal;
 		text-align: center;
-		line-height: 1.1;
+		/* Under about 1.2 the clip cuts the tall letters' tops (da_6hi3u1wj). */
+		line-height: 1.25;
 	}
 
 	.root-bar :global(.tab .icon) {
