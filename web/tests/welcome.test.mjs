@@ -272,13 +272,29 @@ describe('a first visit', () => {
 					const { page } = app;
 					await home(page).waitFor();
 					await page.emulateMedia({ reducedMotion: motion });
-					const flights = (where) => page.locator(where).evaluate((el) => el.closest('.brand-menu').getAnimations().length);
-					await page.evaluate(() => window.datum.shell.open('collect'));
-					await page.waitForTimeout(50);
-					assert.equal(await flights('.root-bar .brand'), motion === 'reduce' ? 0 : 1);
-					await page.evaluate(() => window.datum.shell.open('welcome'));
-					await page.waitForTimeout(50);
-					assert.equal(await flights('.host.welcome .brand'), motion === 'reduce' ? 0 : 1);
+					// Read in the page at every frame from the open on: a flight is 320 ms, and a loaded box can be later than that in asking.
+					const flies = async (name, where) => {
+						await page.evaluate(async ([name, where]) => {
+							const seen = (window.__flights = []);
+							const look = () => {
+								const n = document.querySelector(where)?.closest('.brand-menu').getAnimations().length ?? 'no name';
+								if (n !== seen.at(-1)) seen.push(n);
+								requestAnimationFrame(look);
+							};
+							const opened = window.datum.shell.open(name);
+							requestAnimationFrame(look);
+							await opened;
+						}, [name, where]);
+						const seen = () => page.evaluate(() => window.__flights);
+						if (motion !== 'reduce') return until(seen, (s) => s.includes(1));
+						// No flight, once the tab is in front with its name drawn and at rest.
+						await page.locator(where).waitFor();
+						assert.equal((await front(page))[0], name);
+						await settled(page);
+						assert.deepEqual((await seen()).filter((n) => n !== 'no name'), [0]);
+					};
+					await flies('collect', '.root-bar .brand');
+					await flies('welcome', '.host.welcome .brand');
 					assert.deepEqual(app.errors, []);
 				},
 				FRESH_DESKTOP
