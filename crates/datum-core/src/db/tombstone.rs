@@ -2,24 +2,57 @@
 //! them. All mutators record a history row inside the same transaction so
 //! the audit trail is atomic with the entries change.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
 use crate::history::{self, ChangeKind};
-use crate::ids::Hid;
 use crate::time::{now_timestamp, TimestampExt};
 
 use super::insert::apply_entry_state;
 use super::lookup::fetch_entry_any;
+use super::row_mapper::row_to_entry;
 use super::Db;
 
-/// Entries before and after a step.
-pub type Steps = Vec<(Entry, Entry)>;
-
 impl Db {
+    /// Clear a tombstone by slug or hid — the inverse of [`Db::soft_delete_entry`].
+    /// Errors with `NotFound` if no matching tombstone exists. Records a
+    /// `user_edit` history row snapshotting the pre-undelete (tombstoned) state.
+    pub fn undelete(&self, slug_or_hid: &str) -> Result<()> {
+        self.write_with(|tx| {
+            let pre: Option<Entry> = tx
+                .query_row(
+                    "SELECT * FROM entries
+                 WHERE (slug = ?1 OR hid = ?1) AND deleted_at IS NOT NULL
+                 LIMIT 1",
+                    params![slug_or_hid],
+                    row_to_entry,
+                )
+                .optional()?;
+            let pre = match pre {
+                Some(e) => e,
+                None => return Err(DatumError::NotFound(slug_or_hid.to_string())),
+            };
+            history::record(tx, &pre, ChangeKind::UserEdit)?;
+            // da-4vyw: deleted-ness is hashed, so clearing the tombstone moves
+            // the row's content_hash back to its live value. Without this the
+            // stored hash disagrees with `expected_content_hash` forever after.
+            let mut live = pre.clone();
+            live.deleted_at = None;
+            let (now, hash) = (now_timestamp().to_rfc3339(), live.expected_content_hash());
+            super::past_kit_indexes(tx, || {
+                tx.execute(
+                    "UPDATE entries SET deleted_at = NULL, modify_time = ?2, content_hash = ?3
+                 WHERE hid = ?1",
+                    params![pre.hid, now, hash],
+                )
+            })?;
+            super::sync::emit(tx, Some(&pre), &pre.hid, ChangeKind::UserEdit)
+        })
+    }
+
     /// Hard-delete an entry by hid — not slug, which a keep-both pair
     /// shares. Returns Err(NotFound) if no rows affected. Bypasses the
     /// soft-delete tombstone — used by tests and admin paths that need the
@@ -71,13 +104,20 @@ impl Db {
             let mut dead = Vec::with_capacity(ids.len());
             for id in ids {
                 dead.push(soft_delete_in_tx(tx, id, kind, comment).map_err(|e| {
+                    if ids.len() == 1 {
+                        return e;
+                    }
                     let name = fetch_entry_any(tx, id).map_or(id.to_string(), |e| e.slug.0);
-                    naming(ids.len() > 1, &name, e)
+                    DatumError::Other(format!("{name}: {e}"))
                 })?);
             }
             if drop_specs {
-                let specs = self.drop_bare_specs_in_tx(tx, &dead, kind)?;
-                dead.extend(specs);
+                let fields: BTreeSet<String> = dead.iter().map(|e| e.field.clone()).collect();
+                for field in fields {
+                    if let Some(spec) = self.orphaned_bare_spec(&field)? {
+                        dead.push(soft_delete_in_tx(tx, &spec.hid, kind, None)?);
+                    }
+                }
             }
             Ok(dead)
         })
@@ -91,115 +131,32 @@ impl Db {
     /// Returns the restored [`Entry`]. Errors [`DatumError::NotFound`] if
     /// the entry or the target version doesn't exist.
     pub fn revert_entry_to(&self, hid_or_slug: &str, target_version: u32) -> Result<Entry> {
-        self.write_with(|tx| revert_in_tx(tx, hid_or_slug, target_version, ChangeKind::Undo))
+        self.revert_entry_to_as(hid_or_slug, target_version, ChangeKind::Undo)
     }
 
-    /// Step each entry back to its previous state, or to the one given beside
-    /// it, or on the first refusal none, which names its entry where there are
-    /// several (da_2rufdleg). The bare spec of a field left with no live entry
-    /// goes along (da-elv6d). Returns each entry before and after, in the
-    /// order given, and the specs dropped.
-    pub fn revert_entries(
+    /// [`Db::revert_entry_to`] with the history row's `change_kind` chosen by
+    /// the caller — [`ChangeKind::Undo`] for a step back, [`ChangeKind::Redo`]
+    /// for the step forward that takes it back (da-s6no). The mechanics are
+    /// identical; only the label on the new row differs, and that label is what
+    /// tells `redo` whether anything lies ahead.
+    pub fn revert_entry_to_as(
         &self,
-        entries: Vec<(Hid, Option<Entry>)>,
-    ) -> Result<(Steps, Vec<Entry>)> {
-        let kind = ChangeKind::Revert;
-        let several = entries.len() > 1;
-        self.write_with(|tx| {
-            let mut waiting: HashSet<Hid> = entries.iter().map(|(hid, _)| hid.clone()).collect();
-            let mut left = Vec::with_capacity(entries.len());
-            for (nth, (hid, to)) in entries.into_iter().enumerate() {
-                let target = match to {
-                    Some(to) => to,
-                    None => previous_state(tx, &fetch_entry_any(tx, &hid)?)?,
-                };
-                left.push((nth, target));
-            }
-            let mut steps = Vec::with_capacity(left.len());
-            // A step onto the place of an entry still to step waits for it to
-            // leave. Those waiting go the other way round next, so a shift
-            // takes two rounds in either order; a round that moves none
-            // writes them as they come, or is refused.
-            let mut stuck = false;
-            while !left.is_empty() {
-                let round = left.len();
-                let mut held = Vec::new();
-                for (nth, target) in left {
-                    let blockers = super::sync::blockers(tx, &target)?;
-                    if !stuck && blockers.iter().any(|b| waiting.contains(&b.hid)) {
-                        held.push((nth, target));
-                        continue;
-                    }
-                    let before = fetch_entry_any(tx, &target.hid)?;
-                    let after = revert_to(tx, &before, &target, kind)
-                        .map_err(|e| naming(several, &before.slug, e))?;
-                    waiting.remove(&target.hid);
-                    steps.push((nth, (before, after)));
-                }
-                stuck = held.len() == round;
-                held.reverse();
-                left = held;
-            }
-            steps.sort_by_key(|(nth, _)| *nth);
-            let steps: Steps = steps.into_iter().map(|(_, step)| step).collect();
-            let dead = steps
-                .iter()
-                .filter(|(before, after)| before.deleted_at.is_none() && after.deleted_at.is_some())
-                .map(|(_, after)| after);
-            let specs = self.drop_bare_specs_in_tx(tx, dead, kind)?;
-            Ok((steps, specs))
-        })
-    }
-
-    /// Tombstone the bare spec of each field of `dead` left with no live entry
-    /// (da-elv6d), returning them.
-    fn drop_bare_specs_in_tx<'a>(
-        &self,
-        tx: &Connection,
-        dead: impl IntoIterator<Item = &'a Entry>,
+        hid_or_slug: &str,
+        target_version: u32,
         kind: ChangeKind,
-    ) -> Result<Vec<Entry>> {
-        let fields: BTreeSet<&str> = dead.into_iter().map(|e| e.field.as_str()).collect();
-        let mut specs = Vec::new();
-        for field in fields {
-            if let Some(spec) = self.orphaned_bare_spec(field)? {
-                specs.push(soft_delete_in_tx(tx, &spec.hid, kind, None)?);
-            }
-        }
-        Ok(specs)
+    ) -> Result<Entry> {
+        self.write_with(|tx| revert_in_tx(tx, hid_or_slug, target_version, kind))
+    }
+
+    /// Revert `current` to `target`, the entry at a version of the history
+    /// its ops make ([`Db::versions`]) — `revert --to-version`, whose number
+    /// is the one `datum history` prints (da-s4erq).
+    pub fn revert_entry_to_state(&self, current: &Entry, target: &Entry) -> Result<Entry> {
+        self.write_with(|tx| revert_to(tx, current, target, ChangeKind::Revert))
     }
 }
 
-/// An entry's refusal in a write over `several`, naming it.
-pub(super) fn naming(several: bool, name: &str, e: DatumError) -> DatumError {
-    match several {
-        true => DatumError::Other(format!("{name}: {e}")),
-        false => e,
-    }
-}
-
-/// The state one step back along an entry's trail. With no prior version, a
-/// tombstone comes back (a legacy one, say, imported without history) and a
-/// live entry that is only its create is deleted.
-fn previous_state(conn: &Connection, current: &Entry) -> Result<Entry> {
-    if let Some(n @ 2..) = history::latest_version(conn, &current.hid)? {
-        return state_at(conn, current, n - 1);
-    }
-    let now = now_timestamp();
-    Ok(Entry {
-        deleted_at: current.deleted_at.is_none().then_some(now),
-        modify_time: now,
-        ..current.clone()
-    })
-}
-
-/// `current` as `version` of its recorded history left it.
-fn state_at(conn: &Connection, current: &Entry, version: u32) -> Result<Entry> {
-    history::state_at_version(conn, &current.hid, version, Some(current))?
-        .ok_or_else(|| DatumError::NotFound(format!("version {version} for entry {}", current.hid)))
-}
-
-/// Transaction-free body of [`Db::revert_entry_to`]: reverts inside
+/// Transaction-free body of [`Db::revert_entry_to_as`]: reverts inside
 /// whatever transaction `conn` already has open, so a bare `undo` / `redo`
 /// moves every entry of one stack step in one commit (da-pxsa8).
 pub fn revert_in_tx(
@@ -211,7 +168,18 @@ pub fn revert_in_tx(
     // Resolve the current row (live or tombstoned) to pin down the hid.
     let current = fetch_entry_any(conn, hid_or_slug)?;
 
-    let target_state = state_at(conn, &current, target_version)?;
+    // Resolve the target state. State at version 1 = v1.snapshot;
+    // state at version N>1 = v(N+1).snapshot if recorded, else the
+    // current live row when N is the latest version.
+    let target_state =
+        history::state_at_version(conn, &current.hid, target_version, Some(&current))?.ok_or_else(
+            || {
+                DatumError::NotFound(format!(
+                    "version {target_version} for entry {}",
+                    current.hid
+                ))
+            },
+        )?;
     revert_to(conn, &current, &target_state, kind)
 }
 
@@ -299,7 +267,7 @@ pub fn take_back_in_tx(
     conn: &Connection,
     mut members: Vec<(crate::undo_log::Member, Entry)>,
     kind: ChangeKind,
-) -> Result<Steps> {
+) -> Result<Vec<(Entry, Entry)>> {
     let edits_only = members.iter().all(|(m, _)| m.first > 1);
     if edits_only {
         members.reverse();

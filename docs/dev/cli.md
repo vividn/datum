@@ -156,10 +156,6 @@ stderr, and the exit is 1 if any failed. The later of the two typed holds.
 Written together, a `retime`'s rows go in an order where none lands on the old time
 of one still to move; under `--no-atomic` they go as selected. `undo` takes a command that
 only edited rows back last written first (da_b9tk7q08).
-`revert` of several entries and `reparse` of several are whole or nothing too, with no
-flag (da_2rufdleg). A `revert`'s entry waits for another of the list to leave its place, so
-the list's order never matters. A line `reparse` can no longer parse is reported and
-passed over, no refusal.
 
 ## `undo` and `revert`
 `undo` is the whole last command, always, and `redo` puts it back: an editor's

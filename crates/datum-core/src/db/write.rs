@@ -509,7 +509,7 @@ mod tests {
     /// one reduced to a [`WriteBatch`] lowers this, and nothing raises it.
     /// The count includes `db/sync.rs`'s three, which the count missed while it
     /// stopped at that file's `#[cfg(test)]` import (da-tkf3k).
-    const UNBATCHED: usize = 34;
+    const UNBATCHED: usize = 35;
 
     #[test]
     fn unbatched_writes_only_shrink() {

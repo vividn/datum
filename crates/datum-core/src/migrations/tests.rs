@@ -1007,7 +1007,7 @@ fn soft_delete_and_undelete_keep_the_content_hash_in_step() {
     assert_ne!(dead.content_hash, live_hash, "tombstone must rehash");
     assert_eq!(dead.content_hash, dead.expected_content_hash());
 
-    db.revert_entry_to(entry.slug.as_str(), 1).unwrap();
+    db.undelete(entry.slug.as_str()).unwrap();
     let revived = db.list_including_deleted().unwrap().remove(0);
     assert_eq!(
         revived.content_hash, live_hash,
