@@ -799,10 +799,9 @@
 			reading = true;
 			do {
 				again = false;
-				// One `get` of them all, which points `_LAST` at the same set every read,
-				// as the one card's did: a `get` each moved it between them, and each move
-				// set off another read, forever. A hid gone fails it after the others print.
-				const got = await run(entryArgv(hids));
+				// The page's own look at them, so `_LAST` stays where the person left it.
+				// One `get` of them all: a hid gone fails it after the others print.
+				const got = await run(entryArgv(hids), undefined, undefined, undefined, undefined, ['DATUM_NOT_UNDOABLE=1']);
 				const next: typeof cards = [];
 				for (const doc of got.stdout.split(/\n(?=\{)/)) {
 					try {

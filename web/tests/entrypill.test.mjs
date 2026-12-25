@@ -139,6 +139,6 @@ for (const [screen, viewport] of Object.entries({ desktop: { width: 1280, height
 				assert.equal(await last(), was);
 			}, draft);
 		test('reading an entry for its pill leaves `_LAST` where it was', () => leavesLast(NO_COLLECT));
-		test('and so does selecting it with Collect up', { todo: 'Collect’s card reads its entries with a `get` that moves `_LAST`' }, () => leavesLast());
+		test('and so does selecting it with Collect up', () => leavesLast());
 	});
 }
