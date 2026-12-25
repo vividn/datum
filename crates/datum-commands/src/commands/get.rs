@@ -8,7 +8,8 @@ use datum_core::db::Db;
 
 use crate::args::{GetArgs, OutputFlagsExt};
 use crate::commands::helpers::{resolve_batch, BatchMode, FieldName};
-use crate::render::{print_entry_pretty, show_action_with_context, Outcome};
+use crate::render::tail_rows::tail_rows;
+use crate::render::{print_entry_pretty, show_action_with_context, Outcome, TimeMetricCol};
 
 pub fn get(args: GetArgs, db: &Db) -> Result<()> {
     if args.backlinks {
@@ -75,28 +76,7 @@ pub fn get(args: GetArgs, db: &Db) -> Result<()> {
         let _ = datum_core::last_docs::set_last_docs(db, &hids);
     }
 
-    let ctxs = crate::commands::render_helpers::build_render_contexts(&entries, db);
-    for (i, entry) in entries.iter().enumerate() {
-        // Who made its latest change (da-zpc98): a column, but no key of the
-        // entry's, so no op or row hash carries it. Read only where shown.
-        let author = || datum_core::history::author_of(db.conn(), entry.hid.as_str());
-        if args.pretty {
-            print_entry_pretty(entry, author()?.as_deref())?;
-        } else {
-            show_action_with_context(
-                entry,
-                Outcome::Exists,
-                registry.as_ref(),
-                ctxs.get(i),
-                &output,
-            );
-            // Under `--show json` the call above pushed this entry's
-            // document, whatever else it shows: that is the one annotated.
-            if output.show == crate::render::Show::Json {
-                crate::render::json_echo::annotate_last("author", serde_json::json!(author()?));
-            }
-        }
-    }
+    print_entries(&entries, args.pretty, &output, registry.as_ref(), db)?;
 
     // Named on stderr after the documents.
     if !token_errors.is_empty() {
@@ -105,6 +85,47 @@ pub fn get(args: GetArgs, db: &Db) -> Result<()> {
         }
         let toks: Vec<&str> = token_errors.iter().map(|(t, _)| t.as_str()).collect();
         anyhow::bail!("not found: {}", toks.join(","));
+    }
+    Ok(())
+}
+
+/// Print `entries` as `get` shows them: pretty, or as each one's echo.
+fn print_entries(
+    entries: &[datum_core::entry::Entry],
+    pretty: bool,
+    output: &crate::render::OutputArgs,
+    registry: Option<&datum_core::field_spec::SpecRegistry>,
+    db: &Db,
+) -> Result<()> {
+    let ctxs = crate::commands::render_helpers::build_render_contexts(entries, db);
+    for (i, entry) in entries.iter().enumerate() {
+        // Who made its latest change (da-zpc98): a column, but no key of the
+        // entry's, so no op or row hash carries it. Read only where shown.
+        let author = || datum_core::history::author_of(db.conn(), entry.hid.as_str());
+        if pretty {
+            print_entry_pretty(entry, author()?.as_deref())?;
+        } else {
+            show_action_with_context(entry, Outcome::Exists, registry, ctxs.get(i), output);
+            // Under `--show json` the call above pushed this entry's
+            // document, whatever else it shows: that is the one annotated.
+            if output.show == crate::render::Show::Json {
+                crate::render::json_echo::annotate_last("author", serde_json::json!(author()?));
+                // Its time, length and state before it, as `tail --json` says
+                // them: what datum.day draws an entry's pill from (da_z5tzbnl4).
+                let one = std::slice::from_ref(entry);
+                let ctx = ctxs.get(i..=i);
+                for row in tail_rows(one, ctx, TimeMetricCol::At, registry) {
+                    use crate::render::json_echo::annotate_last;
+                    annotate_last("time", serde_json::json!(row.time));
+                    annotate_last("dur_seconds", serde_json::json!(row.dur_seconds));
+                    annotate_last("previous_state", row.previous_state);
+                    annotate_last(
+                        "previous_state_color",
+                        serde_json::json!(row.previous_state_color),
+                    );
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -330,29 +351,7 @@ fn search(field: &str, args: GetArgs, db: &Db) -> Result<()> {
     let hids: Vec<datum_core::ids::Hid> = entries.iter().map(|e| e.hid.clone()).collect();
     let _ = datum_core::last_docs::set_last_docs(db, &hids);
 
-    let ctxs = crate::commands::render_helpers::build_render_contexts(&entries, db);
-    for (i, entry) in entries.iter().enumerate() {
-        // Who made its latest change (da-zpc98): a column, but no key of the
-        // entry's, so no op or row hash carries it. Read only where shown.
-        let author = || datum_core::history::author_of(db.conn(), entry.hid.as_str());
-        if args.pretty {
-            print_entry_pretty(entry, author()?.as_deref())?;
-        } else {
-            show_action_with_context(
-                entry,
-                Outcome::Exists,
-                registry.as_ref(),
-                ctxs.get(i),
-                &output,
-            );
-            // Under `--show json` the call above pushed this entry's
-            // document, whatever else it shows: that is the one annotated.
-            if output.show == crate::render::Show::Json {
-                crate::render::json_echo::annotate_last("author", serde_json::json!(author()?));
-            }
-        }
-    }
-    Ok(())
+    print_entries(&entries, args.pretty, &output, registry.as_ref(), db)
 }
 
 #[cfg(test)]

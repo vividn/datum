@@ -36,7 +36,7 @@
 
 import { browser } from '$app/env';
 import { derived, get, writable } from 'svelte/store';
-import { refsArgv } from './calls.js';
+import { entryDocsArgv, refsArgv } from './calls.js';
 import { onAnyChange } from './changes.js';
 import { argumentsOf, hidsOf, pendingCommand, pillWord, roleOf, type LogCommand } from './commands.js';
 import { currentDb } from './database.js';
@@ -45,7 +45,7 @@ import type { Word } from './tabWord.js';
 import { layout } from './layout/current.js';
 import { pressWithPills } from './layout/engine.js';
 import { run, type RunResult } from './run.js';
-import { hidPill, pickOf, picked, same, type Refs } from './selection.js';
+import { hidPill, pickOf, picked, same, type EntryDoc, type Refs } from './selection.js';
 import { shellJoin, shellSplit } from './shellSplit.js';
 
 /**
@@ -404,29 +404,51 @@ let anchor: string | null = null;
  */
 export const refs = writable<Refs>({});
 
-let readingRefs = false;
-let refsAgain = false;
-async function readRefs(): Promise<void> {
-	if (readingRefs) return void (refsAgain = true);
-	readingRefs = true;
-	do {
-		refsAgain = false;
-		const read = await run(refsArgv());
-		try {
-			refs.set(read.code === 0 ? JSON.parse(read.stdout) : {});
-		} catch {
-			// Not the map: a hid is labeled by itself, never by a `_n` gone stale.
-			refs.set({});
-		}
-	} while (refsAgain);
-	readingRefs = false;
+/** The selected entries as datum says them, which the `hid` pill draws (da_z5tzbnl4): read again on every write, and as the selection changes. */
+export const entries = writable<EntryDoc[]>([]);
+
+/** `read`, one at a time, and one more if it was asked for meanwhile. */
+function oneAtATime(read: () => Promise<void>): () => Promise<void> {
+	let reading = false;
+	let again = false;
+	return async () => {
+		if (reading) return void (again = true);
+		reading = true;
+		do {
+			again = false;
+			await read();
+		} while (again);
+		reading = false;
+	};
 }
+
+const readRefs = oneAtATime(async () => {
+	const read = await run(refsArgv());
+	try {
+		refs.set(read.code === 0 ? JSON.parse(read.stdout) : {});
+	} catch {
+		// Not the map: a hid is labeled by itself, never by a `_n` gone stale.
+		refs.set({});
+	}
+});
+
+const readEntries = oneAtATime(async () => {
+	const hids = get(selected).join(',');
+	// The page's own look at them, so `_LAST` stays where the person left it.
+	const read = hids ? await run(entryDocsArgv(hids), undefined, undefined, undefined, undefined, ['DATUM_NOT_UNDOABLE=1']) : null;
+	entries.set(((read && parseEcho(read.stdout)) ?? []) as EntryDoc[]);
+});
 
 let unhearRefs: (() => void) | null = null;
 if (browser) {
+	let was = '';
 	selected.subscribe((hids) => {
+		if (hids.join(',') !== was) {
+			was = hids.join(',');
+			void readEntries();
+		}
 		if (hids.length && !unhearRefs) {
-			unhearRefs = onAnyChange(() => void readRefs(), currentDb());
+			unhearRefs = onAnyChange(() => (void readRefs(), void readEntries()), currentDb());
 			void readRefs();
 		} else if (!hids.length && unhearRefs) {
 			unhearRefs();

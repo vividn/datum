@@ -2566,6 +2566,8 @@
 	/* The pill that opened a view (da-dswuc), at the size back was. */
 	.opener {
 		display: inline-flex;
+		min-inline-size: 0;
+		max-inline-size: 100%;
 		--input-font: 0.85rem;
 	}
 

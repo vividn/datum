@@ -21,6 +21,20 @@
 	section, so there is one path here. The lock is a flat SVG in the pill's
 	own ink: the emoji clashed with everything around it.
 
+	THE ENTRY PILL (the `hid` kind, da_z5tzbnl4) is taller and says more.
+	vividn, 2026-12-24: «The entry pill includes a lot more information, even
+	though on the cli it condenses down just to the hid reference»; «The
+	picture should actually render more though, like the actual block colors
+	before and after rather than monochrome»; «increase the height of the
+	picture some, it can have just a thin border of the pill around it. for
+	PERIOD show the time and then the dur, so 15:30  <-90m»; «for multiple
+	pills condensed, show them comma separated horizontally. and the picture
+	is not necessary». So: the ref on a dark stub, a picture of the entry in
+	its states' colors, and its field, state and time (`entryWords` and
+	`entryPicture`, #lib/selection.ts); several entries are one pill with no
+	picture. What goes on the line is still the hid. Until datum has said the
+	entries (`entries`, #lib/bar.ts) it is the stub alone.
+
 	POINTED, it is no pill but a section of the prompt (da_ljl0j4av): a chosen
 	field, square on the left and a point on the right, and its state, round on
 	the right, a multi-state cut on the diagonal as collect's are.
@@ -40,11 +54,12 @@
 	somewhere else sets that number for itself.
 -->
 <script lang="ts">
-	import { dropSection, fieldPill, pills, sectionsOf, toggleLockPill, type Pill } from './bar.js';
-	import { isLength, saysKey } from './commands.js';
+	import { dropSection, entries, fieldPill, pills, removePill, sectionsOf, toggleLockPill, type Pill } from './bar.js';
+	import { hidsOf, isLength, saysKey } from './commands.js';
 	import { holds } from './hold.js';
 	import { fields } from './layout/engine.js';
 	import LengthArrow from './LengthArrow.svelte';
+	import { entryPicture, entryWords, same } from './selection.js';
 	import { shellSplit } from './shellSplit.js';
 	import StateParts from './StateParts.svelte';
 
@@ -72,6 +87,16 @@
 	const locked = $derived(!!pill.locked && !closes);
 	/** A length says `dur=25m` under a field with positional keys, `←25m` otherwise (`saysKey`, da-wdcbo). */
 	const keyed = $derived(isLength(pill) && saysKey($pills, $fields));
+	const entry = $derived(pill.kind === 'hid' && !context);
+	/** Each selected entry as datum says it, none until all of them are read. */
+	const docs = $derived.by(() => {
+		const all = entry ? hidsOf(pill).map((h) => $entries.find((d) => same(h, d.hid))) : [];
+		return all.filter((d) => !!d).length === all.length ? all.map((d) => d!) : [];
+	});
+	const words = $derived(docs.length ? entryWords(docs) : null);
+	const drawn = $derived(docs.length === 1 ? entryPicture(docs[0]) : null);
+	/** An entry's is its field's, and the ink's where they are several fields'. */
+	const entryColor = $derived(docs.length ? (docs.every((d) => d.field === docs[0].field) ? docs[0].field_color : 'var(--ink)') : undefined);
 	/** A field's is its listing's now (da_vv2pt60n), read here: a write spends the very pill it took, so none is replaced to recolor it. */
 	const button = $derived($fields.find((b) => b.field === (pill.kind === 'field' ? pill.text : $fieldPill)));
 	/** A pointed state's name, and its states where it is several, each a listed one. */
@@ -82,12 +107,20 @@
 		return states.length > 1 && states.every((state) => state in colors) ? states.map((state) => ({ state, color: colors[state] })) : null;
 	});
 	const color = $derived(
-		(pill.kind === 'field' && button?.color) || parts?.[0].color || pill.color || (said && (button?.stateColors[said] ?? button?.color)) || undefined
+		(pill.kind === 'field' && button?.color) || parts?.[0].color || entryColor || pill.color || (said && (button?.stateColors[said] ?? button?.color)) || undefined
 	);
 </script>
 
+{#snippet lock()}<svg class="glyph lock" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
+		><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
+	>{/snippet}
+{#snippet saying()}{#if words}<span class="said"
+			><span><b>{words.field}</b>{words.state && ` ${words.state}`}</span>{#if words.when}<span class="when">{words.when}</span>{/if}</span
+		>{/if}{/snippet}
+
 <span
 	class="pill {pill.kind}"
+	class:entry
 	class:locked
 	class:context
 	class:pointed
@@ -98,7 +131,7 @@
 	data-pill={pill.id}
 	title={context ? `narrowed to ${pill.text}` : undefined}
 	use:holds={{ run: closes ? undefined : () => toggleLockPill(pill.id), still: true }}
-	>{#each sectionsOf(pill) as section, i}<button
+	>{#each sectionsOf(pill) as section, i}{#if entry && i}<span class="comma">{', '}</span>{/if}<button
 			type="button"
 			class="remove"
 			aria-label={closes ? `close ${pill.text}` : locked ? `locked: unlock ${pill.text}` : section.rest ? `drop ${section.text}` : `remove ${pill.text}`}
@@ -108,14 +141,21 @@
 			>{#if context}<svg class="glyph funnel" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
 					><path d="M2 3h12l-4.5 5.5V13l-3-1.5v-3z" /></svg
 				>{/if}{#if isLength(pill) && !keyed}<LengthArrow ahead={pill.text.startsWith('+')} />{/if}<span class="label"
-				>{#if parts}<StateParts {parts} />{:else}{keyed ? 'dur=' : ''}{section.text}{/if}</span
-			>{#if closes && !section.rest}<span class="x" aria-hidden="true">×</span>{:else if locked && !section.rest}<svg
-					class="glyph lock"
-					viewBox="0 0 16 16"
-					aria-hidden="true"
-					focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
-				>{/if}</button
-		>{/each}{#if pointed && pill.kind === 'field'}<svg class="tip" viewBox="0 0 20 52" preserveAspectRatio="none" aria-hidden="true"
+				style:color={docs.length > 1 ? docs[i]?.field_color : undefined}>{#if parts}<StateParts {parts} />{:else}{keyed ? 'dur=' : ''}{section.text}{/if}</span
+			>{#if !section.rest}{#if drawn}<svg class="window" viewBox="0 0 64 40" aria-hidden="true" focusable="false"
+						><path class="base" d="M0 20H64" />{#if 'dot' in drawn}<circle cx="32" cy="20" r="8" fill={drawn.dot} />{:else if 'period' in drawn}<rect
+								x="14" y="8" width="34" height="24" fill={drawn.period} /><path class="tick" d="M49 4V36" />{:else}{#if drawn.before}<rect
+									x="0" y="8" width="31" height="24" fill={drawn.before} />{/if}{#if drawn.after}<rect x="33" y="8" width="31" height="24" fill={drawn.after} />{/if}<path
+								class="tick" d="M32 4V36" />{/if}</svg
+					>{/if}{@render saying()}{#if closes}<span class="x" aria-hidden="true">×</span>{:else if locked}{@render lock()}{/if}{/if}</button
+		>{/each}{#if docs.length > 1}<button
+			type="button"
+			class="all"
+			aria-label={closes ? `close ${pill.text}` : locked ? `locked: unlock ${pill.text}` : `remove ${pill.text}`}
+			{disabled}
+			onclick={() => (closes ? closes() : locked ? toggleLockPill(pill.id) : removePill(pill.id))}
+			>{@render saying()}{#if closes}<span class="x" aria-hidden="true">×</span>{:else if locked}{@render lock()}{/if}</button
+		>{/if}{#if pointed && pill.kind === 'field'}<svg class="tip" viewBox="0 0 20 52" preserveAspectRatio="none" aria-hidden="true"
 			><path d="M0 0C3 0 5 1 7 4L18 22C20 25 20 27 18 30L7 48C5 51 3 52 0 52Z" /></svg
 		>{/if}</span
 >
@@ -322,6 +362,124 @@
 
 	.pill button:hover {
 		background: color-mix(in srgb, var(--page) 20%, transparent);
+	}
+
+	/* THE ENTRY PILL: 48px, its picture 40 of them, so the pill is a thin rim
+	   round it, in the input's 52px row (`--input-height`, routes/+layout.svelte). */
+	.pill.entry {
+		position: relative;
+		align-items: stretch;
+		max-inline-size: 100%;
+		block-size: 48px;
+	}
+
+	.pill.entry button {
+		min-inline-size: 0;
+		gap: 0;
+		padding: 0;
+	}
+
+	/* Several's refs stand whole; their words are what is cut. */
+	.pill.entry button.remove:not(:only-child),
+	.pill.entry .comma {
+		flex: none;
+	}
+
+	/* The stub, torn off along its right edge: one entry's is its label, several's their buttons. */
+	.pill.entry .label {
+		display: flex;
+		align-items: center;
+		align-self: stretch;
+		padding-inline: 14px 9px;
+		border-right: 2px dashed var(--pill);
+		font-size: 13px;
+	}
+
+	.pill.entry .label,
+	.pill.entry .comma {
+		background: color-mix(in srgb, var(--page) 82%, transparent);
+		color: var(--pill);
+	}
+
+	.pill.entry .comma {
+		display: flex;
+		align-items: center;
+		color: var(--ink);
+		font-size: 13px;
+		white-space: pre;
+	}
+
+	.pill.entry button.remove:not(:first-child) .label {
+		padding-inline-start: 0;
+	}
+
+	.pill.entry button.remove:has(+ .comma) .label {
+		padding-inline-end: 0;
+		border-right: none;
+	}
+
+	.window {
+		flex: none;
+		inline-size: 64px;
+		block-size: 40px;
+		margin-inline-start: 4px;
+		border-radius: 9px;
+		background: var(--page);
+	}
+
+	.window path {
+		stroke: var(--ink);
+		stroke-opacity: 0.35;
+		stroke-width: 1.5;
+	}
+
+	.window .tick {
+		stroke: #fff;
+		stroke-opacity: 1;
+		stroke-width: 2;
+	}
+
+	/* Cut short where the pill has less room than it wants (collect's card), so the × stays in view. */
+	.said {
+		display: grid;
+		min-inline-size: 0;
+		gap: 3px;
+		padding-inline: 9px 16px;
+		text-align: start;
+		font-size: 19px;
+	}
+
+	.said > span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.said .when {
+		font-size: 14px;
+		opacity: 0.78;
+		white-space: pre;
+	}
+
+	.pill.entry .glyph,
+	.pill.entry .x {
+		flex: none;
+		margin-inline-end: 14px;
+	}
+
+	/* The locked ring goes over the stub and the picture. */
+	.pill.entry.locked {
+		box-shadow: none;
+	}
+
+	.pill.entry.locked::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		box-shadow:
+			inset 0 0 0 2px var(--ink-bright),
+			inset 0 0 0 4px var(--page);
+		pointer-events: none;
 	}
 
 	/* The whole of a section, its point too. */

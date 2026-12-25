@@ -689,3 +689,32 @@ fn a_dry_run_is_a_dryrun_doc_with_its_time_and_length() {
         "nothing written: {tail}"
     );
 }
+
+/// da_z5tzbnl4: `get`'s document says the entry's time, its length and the
+/// state before it as `tail --json` does, which datum.day draws its pill from.
+#[test]
+fn get_says_the_time_the_length_and_the_state_before() {
+    let env = Env::new();
+    env.run(&["change", "activity", "work", "-t", "2026-03-16T09:00:00Z"]);
+    env.run(&["change", "activity", "lunch", "-t", "2026-03-16T12:30:00Z"]);
+    env.run(&["on", "run", "90m", "-t", "2026-03-16T15:30:00Z"]);
+    env.run(&["record", "book", "goldmund"]);
+
+    let rows: Value = serde_json::from_str(&env.run(&["tail", "--json"])).unwrap();
+    let row = |field: &str| {
+        let all = rows["rows"].as_array().unwrap();
+        all.iter().rfind(|r| r["field"] == field).unwrap()
+    };
+    for field in ["activity", "run", "book"] {
+        let row = row(field);
+        let doc = &env.docs(&["get", row["hid"].as_str().unwrap(), "--show", "json"])[0];
+        for key in ["dur_seconds", "previous_state", "previous_state_color"] {
+            assert_eq!(doc[key], row[key], "{field} {key}");
+        }
+        // An untimed row's `time` there is the one it was made at.
+        let time = (field != "book").then_some(&row["time"]);
+        assert_eq!(&doc["time"], time.unwrap_or(&Value::Null), "{field}");
+    }
+    assert_eq!(row("activity")["previous_state"], "work");
+    assert_eq!(row("run")["dur_seconds"], 5400);
+}

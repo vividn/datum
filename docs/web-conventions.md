@@ -121,7 +121,9 @@ writing it down.
    `fields --json` resolves them, and `info_segments` — `info` split into `{text, color}` runs,
    which is what `Doc.svelte` paints the line from, and `info_time`, the time the line starts
    with, where every surface cuts it to put the time on a line under the field and state (da-7xp82,
-   da-hxjrk). The web
+   da-hxjrk). `get`'s adds `time`, `dur_seconds`, `previous_state` and `previous_state_color`, as
+   `tail --json` has them, which the bar's entry pill is drawn from (`entries`, `#lib/bar.ts`,
+   da_z5tzbnl4). The web
    never looks for the field inside `info` (`switch mood mood` names it twice) and never derives
    a color of its own.
    `NO_ECHO` in that file is the

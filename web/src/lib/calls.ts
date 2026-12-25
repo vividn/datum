@@ -28,7 +28,7 @@ import type { ChainList, Grid, PurgePreview, SyncStatus } from './syncView.js';
 import type { Vault } from './dropbox.js';
 import type { TailListing, TailPage } from './tail.js';
 import type { Premade, Spec } from './track.js';
-import type { Refs } from './selection.js';
+import type { EntryDoc, Refs } from './selection.js';
 
 export { bandArgv, geometryArgv, layersArgv, nowviewSpec } from './panes.js';
 export { statsArgv } from './stats.js';
@@ -174,6 +174,11 @@ export interface StateUse {
 /** Entries, `a,b,…`, every column, one document each, as collect's entry cards read them (da-xdz73, da-ug56t). */
 export function entryArgv(hids: string): string[] {
 	return ['get', hids, '--pretty'];
+}
+
+/** Entries, `a,b,…`, as their echo documents: what the bar's `hid` pill is drawn from (da_z5tzbnl4). */
+export function entryDocsArgv(hids: string): string[] {
+	return ['get', hids, '--show', 'json'];
 }
 
 /** An entry's time and its length, a line each (none where it has none): what the nowview follows an `hid` pill to (da-2v3mr). */
@@ -722,6 +727,7 @@ export interface Reads {
 	aliasesArgv: Alias[];
 	conflictsArgv: Conflicted[];
 	refsArgv: Refs;
+	entryDocsArgv: { docs: Pick<EntryDoc, 'hid' | 'shape' | 'field' | 'field_color' | 'time' | 'dur_seconds' | 'previous_state' | 'previous_state_color'>[] };
 	tailArgv: TailListing;
 	geometryArgv: DayviewJson;
 	/** Each day's data layer, or its digest, by days back. */
