@@ -11,7 +11,6 @@
 //! 344,736 inputs built differently. `what_each_disagreement_was_decided_as`
 //! is one input from each cause, with the answer it was given.
 
-use chrono::{DateTime, Utc};
 use datum_parse::input::time_args::resolve_timezone;
 use datum_parse::input::TimeArgs;
 use datum_parse::time::{DatumTime, TimeCtx, Zone};
@@ -131,7 +130,8 @@ fn both_ways_in_agree_on_every_combination() {
     let mut disagreements = Vec::new();
     for zone in zones {
         for now in nows {
-            let reference = DatumTime::from_utc_and_tz(now.parse().unwrap(), zone).unwrap();
+            let reference =
+                DatumTime::from_utc_and_tz(now.parse::<jiff::Timestamp>().unwrap(), zone).unwrap();
             for yesterday in 0..3 {
                 for quick in 0..3 {
                     for date in dates {
@@ -184,7 +184,7 @@ fn berlin(now: &str, flags: &[&str]) -> String {
             other => panic!("{other:?}"),
         }
     }
-    let now: DateTime<Utc> = now.parse().unwrap();
+    let now: jiff::Timestamp = now.parse().unwrap();
     let reference = DatumTime::from_utc_and_tz(now, "Europe/Berlin").unwrap();
     assert_eq!(disagreement(&a, &reference), None);
     match a.build(&reference) {
@@ -301,8 +301,11 @@ fn what_each_disagreement_was_decided_as() {
 
     // Shifts that add up to nothing leave the instant alone. TimeArgs read
     // the second 02:30 again as the first.
-    let reference =
-        DatumTime::from_utc_and_tz(second_0230.parse().unwrap(), "Europe/Berlin").unwrap();
+    let reference = DatumTime::from_utc_and_tz(
+        second_0230.parse::<jiff::Timestamp>().unwrap(),
+        "Europe/Berlin",
+    )
+    .unwrap();
     let there_and_back = TimeArgs {
         yesterday: 1,
         date: Some("+1".into()),

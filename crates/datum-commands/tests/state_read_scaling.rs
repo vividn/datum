@@ -19,21 +19,18 @@
 //! ```text
 //! cargo test --release -p datum-commands --test state_read_scaling -- --ignored --nocapture
 //! ```
-
-use chrono::{DateTime, Duration, TimeZone, Utc};
 use datum_core::db::Db;
 use datum_core::entry::{Entry, Verb};
 use datum_core::time::DatumTime;
-use datum_parse::time::chrono_compat::timestamp;
-use datum_parse::time::utc_now;
+use datum_parse::time::now_timestamp;
 
 /// The instant every read below is anchored to. Fixed so the two stores
 /// are asked exactly the same question.
-fn anchor() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 14, 12, 0, 0).unwrap()
+fn anchor() -> jiff::Timestamp {
+    "2026-09-14T12:00:00Z".parse::<jiff::Timestamp>().unwrap()
 }
 
-fn datum_time(utc: DateTime<Utc>) -> DatumTime {
+fn datum_time(utc: jiff::Timestamp) -> DatumTime {
     DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 
@@ -49,10 +46,10 @@ fn store(n: usize, fields: usize) -> Db {
 }
 
 /// [`store`]'s rows, `n` of them back from `base`, into `db`.
-fn fill(db: &Db, base: DateTime<Utc>, n: usize, fields: usize) {
+fn fill(db: &Db, base: jiff::Timestamp, n: usize, fields: usize) {
     for i in 1..=n {
         let field = format!("f{}", i % fields);
-        let t = base - Duration::minutes(10 * i as i64);
+        let t = base - jiff::SignedDuration::from_mins(10 * i as i64);
         // Alternate a real switch with a bare occur so both the state
         // timeline and the point renderer have something to chew on.
         let (verb, state) = if i % 3 == 2 {
@@ -153,7 +150,7 @@ fn the_cost_of_a_normal_read_does_not_grow_with_the_history() {
                 db.current_now(&datum_core::db::NowFilter {
                     include_tracked_false: true,
                     include_ignored: true,
-                    snapshot_time: Some(timestamp(at)),
+                    snapshot_time: Some(at),
                     fields: Vec::new(),
                 })
                 .unwrap();
@@ -164,7 +161,7 @@ fn the_cost_of_a_normal_read_does_not_grow_with_the_history() {
             Box::new(|db: &Db| {
                 let names = db.distinct_fields().unwrap();
                 let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                db.batch_state_at(&refs, timestamp(at)).unwrap();
+                db.batch_state_at(&refs, at).unwrap();
             }),
         ),
         (
@@ -220,7 +217,7 @@ fn a_write_and_the_reads_after_it_do_not_grow_with_the_history() {
     let stores = [2_000, 8_000].map(|n| {
         let db = store(n, 8);
         for i in 0..n / 8 {
-            let t = anchor() - Duration::minutes(80 * i as i64 + 5);
+            let t = anchor() - jiff::SignedDuration::from_mins(80 * i as i64 + 5);
             let dot = Entry::new(
                 "coffee",
                 Verb::Point,
@@ -236,7 +233,7 @@ fn a_write_and_the_reads_after_it_do_not_grow_with_the_history() {
                 Verb::Block,
                 None,
                 None,
-                Some(datum_time(t - Duration::minutes(40))),
+                Some(datum_time(t - jiff::SignedDuration::from_mins(40))),
                 datum_core::dur::Dur::parse("PT30M"),
                 "bench",
             );
@@ -272,7 +269,7 @@ fn a_key_edit_does_not_grow_with_the_fields_history() {
     let stores = [2_000, 8_000].map(|n| {
         let db = store(0, 1);
         for i in 1..=n {
-            let t = anchor() - Duration::minutes(10 * i as i64);
+            let t = anchor() - jiff::SignedDuration::from_mins(10 * i as i64);
             let tags = serde_json::json!({ "tags": [format!("t{i}")] });
             let e = Entry::new(
                 "issue",
@@ -303,7 +300,7 @@ fn a_key_edit_does_not_grow_with_the_fields_history() {
 /// larger has six weeks more after it.
 #[test]
 fn a_past_day_does_not_grow_with_the_history_after_it() {
-    let past = anchor() - Duration::days(60);
+    let past = anchor() - jiff::SignedDuration::from_hours(24 * 60);
     let stores = [0, 6_000].map(|after| {
         let db = store(0, 8);
         fill(&db, past, 2_000, 8);
@@ -312,7 +309,9 @@ fn a_past_day_does_not_grow_with_the_history_after_it() {
     });
     let svg = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
     let svg = svg.path().to_str().unwrap();
-    let day = (past - Duration::days(1)).format("%Y-%m-%d").to_string();
+    let day = (past - jiff::SignedDuration::from_hours(24))
+        .strftime("%Y-%m-%d")
+        .to_string();
     let argv = ["dayview", "-d", &day, "--width", "400", "-o", svg];
     let [small, large] = [&stores[0], &stores[1]].map(|db| vm_steps(db, &argv));
     assert!(
@@ -330,15 +329,22 @@ fn a_past_day_does_not_grow_with_the_history_after_it() {
 /// to today by design.
 #[test]
 fn a_past_days_stats_do_not_grow_with_the_history_after_it() {
-    let now = utc_now();
-    let past = now - Duration::days(800);
+    let now = now_timestamp();
+    let past = now - jiff::SignedDuration::from_hours(24 * 800);
     let stores = [0, 6_000].map(|after| {
         let db = Db::open_in_memory().unwrap();
         fill(&db, past, 2_000, 8);
-        fill(&db, past + Duration::days(400), after, 8);
+        fill(
+            &db,
+            past + jiff::SignedDuration::from_hours(24 * 400),
+            after,
+            8,
+        );
         db
     });
-    let day = (past - Duration::days(1)).format("%Y-%m-%d").to_string();
+    let day = (past - jiff::SignedDuration::from_hours(24))
+        .strftime("%Y-%m-%d")
+        .to_string();
     let commands: [&[&str]; 2] = [&["stats", "f1", "-d", &day], &["stats", "-d", &day]];
     for argv in commands {
         let [small, large] = [&stores[0], &stores[1]].map(|db| {
@@ -363,15 +369,17 @@ fn a_past_days_stats_do_not_grow_with_the_history_after_it() {
 /// field of occur dots among it.
 #[test]
 fn stats_with_a_period_does_not_grow_with_the_history() {
-    let now = utc_now();
+    let now = now_timestamp();
     let stores = [0, 6_000].map(|behind| {
         let db = Db::open_in_memory().unwrap();
         fill(&db, now, 2_000, 8);
-        let old = now - Duration::days(400);
+        let old = now - jiff::SignedDuration::from_hours(24 * 400);
         fill(&db, old, behind, 8);
         let dots = (0..250)
-            .map(|i| now - Duration::minutes(80 * i + 5))
-            .chain((0..behind as i64 / 8).map(|i| old - Duration::minutes(80 * i + 5)));
+            .map(|i| now - jiff::SignedDuration::from_mins(80 * i + 5))
+            .chain(
+                (0..behind as i64 / 8).map(|i| old - jiff::SignedDuration::from_mins(80 * i + 5)),
+            );
         for t in dots {
             let dot = Entry::new(
                 "coffee",

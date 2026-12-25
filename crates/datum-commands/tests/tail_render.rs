@@ -7,13 +7,10 @@
 //!
 //! We hit the renderer entry points directly with synthetic entries so the
 //! tests don't depend on the SQLite layer or wall-clock drift.
-
-use chrono::{DateTime, TimeZone, Utc};
 use datum_commands::render::{
     colors::strip_ansi, format_info_line_at, format_state_group, format_table_with,
     table_columns_with, RenderContext, TableArgs, TimeMetricCol,
 };
-use datum_core::time::chrono_compat::timestamp;
 use datum_core::{
     entry::{Entry, Verb},
     ids::QuickRef,
@@ -23,7 +20,9 @@ use datum_test_util::{color_scope, no_color_scope};
 use serde_json::json;
 
 fn dt(y: i32, mo: u32, d: u32, h: u32, m: u32) -> DatumTime {
-    let utc: DateTime<Utc> = Utc.with_ymd_and_hms(y, mo, d, h, m, 0).unwrap();
+    let utc: jiff::Timestamp = format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:00Z")
+        .parse::<jiff::Timestamp>()
+        .unwrap();
     DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 
@@ -245,7 +244,7 @@ fn tail_row_without_at_uses_create_time_with_grey_c_prefix() {
     let mut e = entry_no_time("person", Verb::Point, Some(json!({"name": "john"})));
     // Pin create_time deterministically to today so the relative-day
     // prefix is suppressed and the row starts with the bare 'c' marker.
-    e.create_time = timestamp(Utc.with_ymd_and_hms(2026, 4, 22, 9, 15, 0).unwrap());
+    e.create_time = "2026-04-22T09:15:00Z".parse::<jiff::Timestamp>().unwrap();
 
     let line = strip_ansi(&format_info_line_at(
         &e,
@@ -729,7 +728,9 @@ fn tail_table_no_wrap_under_very_narrow_budget() {
 
 fn dt_off(y: i32, mo: u32, d: u32, h: u32, m: u32, offset_minutes: i32, tz: &str) -> DatumTime {
     DatumTime::from_stored(
-        Utc.with_ymd_and_hms(y, mo, d, h, m, 0).unwrap(),
+        format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:00Z")
+            .parse::<jiff::Timestamp>()
+            .unwrap(),
         offset_minutes,
         Some(tz),
     )

@@ -28,7 +28,6 @@ use datum_core::{
     },
     time::{DatumTime, Zone},
 };
-use datum_parse::time::chrono_compat::{local_naive, timestamp, utc};
 use datum_parse::time::{format_human_duration, ymd, DurationPrecision, TimestampExt};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::Value as JsonValue;
@@ -56,9 +55,9 @@ use crate::commands::field_visuals::dot_glyph;
 /// is supplied by the caller so callers control "what today means"
 /// (testable + zone-correct).
 pub fn format_relative_day_prefix(target: &DatumTime, now: &DatumTime) -> Option<String> {
-    let zone = Zone::of(target).unwrap_or_else(|_| Zone::Fixed(*target.local_time().offset()));
-    let target_date = local_naive(&zone, target.utc()).date();
-    let now_date = local_naive(&zone, now.utc()).date();
+    let zone = Zone::of(target).unwrap_or_else(|_| Zone::Fixed(target.local_time().offset));
+    let target_date = zone.wall(target.utc()).date();
+    let now_date = zone.wall(now.utc()).date();
     let delta = (target_date - now_date).get_days();
     if delta == 0 {
         return None;
@@ -372,8 +371,8 @@ fn compute_trail_state(rows: Option<&FieldStateRows>, entry: &Entry) -> Option<J
         // da-zwct: the block's END is the stored `at` itself —
         // the duration ran up to it — so the trail probe needs no
         // arithmetic and no zone table at all.
-        let end = entry.at.as_ref()?.utc();
-        return rows?.at(timestamp(end), Some(&entry.hid));
+        let end = entry.at.as_ref()?.timestamp();
+        return rows?.at(end, Some(&entry.hid));
     }
     entry_self_trail_state(entry)
 }
@@ -396,8 +395,8 @@ fn compute_ongoing_state(rows: Option<&FieldStateRows>, entry: &Entry) -> Option
     if has_state_badge(entry.verb, entry.dur.as_ref()) {
         return None;
     }
-    let at = entry.at.as_ref()?.utc();
-    rows?.at(timestamp(at), Some(&entry.hid))
+    let at = entry.at.as_ref()?.timestamp();
+    rows?.at(at, Some(&entry.hid))
 }
 
 // ─── State-transition group (§6 / §7) ────────────────────────────────────────
@@ -999,8 +998,8 @@ pub(crate) fn clock_label(local: jiff::civil::DateTime) -> String {
 /// `modify_time`) as a [`DatumTime`] anchored to the host's local offset, so
 /// the same renderer used for occur/end times can format it.
 pub(crate) fn synthesize_local_datumtime(at: Timestamp) -> DatumTime {
-    let offset_minutes = Zone::host().offset_at(at).local_minus_utc() / 60;
-    DatumTime::from_stored(utc(at), offset_minutes, Some("Local"))
+    let offset_minutes = Zone::host().offset_at(at).seconds() / 60;
+    DatumTime::from_stored(at, offset_minutes, Some("Local"))
 }
 
 /// Compress a UTC offset in minutes → `+2` / `-5` / `+1:30` per §3.
@@ -1145,7 +1144,6 @@ pub fn render_entry_line(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, TimeZone, Utc};
     use datum_core::entry::Verb;
 
     #[test]
@@ -1185,7 +1183,9 @@ mod tests {
     }
 
     fn dt(y: i32, mo: u32, d: u32) -> DatumTime {
-        let utc: DateTime<Utc> = Utc.with_ymd_and_hms(y, mo, d, 12, 0, 0).unwrap();
+        let utc: jiff::Timestamp = format!("{y:04}-{mo:02}-{d:02}T12:00:00Z")
+            .parse::<jiff::Timestamp>()
+            .unwrap();
         DatumTime::from_stored(utc, 0, Some("UTC"))
     }
 
@@ -1218,13 +1218,7 @@ mod tests {
     #[test]
     fn relative_day_prefix_follows_the_zone_across_fall_back() {
         let at = |rfc: &str, tz: Option<&str>| {
-            DatumTime::from_stored(
-                DateTime::parse_from_rfc3339(rfc)
-                    .unwrap()
-                    .with_timezone(&Utc),
-                120,
-                tz,
-            )
+            DatumTime::from_stored(rfc.parse::<jiff::Timestamp>().unwrap(), 120, tz)
         };
         let berlin = Some("Europe/Berlin");
         let now = at("2026-10-25T22:30:00Z", berlin);
@@ -1278,12 +1272,12 @@ mod tests {
         // 22:00 UTC on the 21st in Auckland (UTC+12) → 10:00 on the 22nd
         // local; "today" must be 2026-04-22 by the row's local clock.
         let target = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 21, 22, 0, 0).unwrap(),
+            "2026-04-21T22:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             12 * 60,
             Some("Pacific/Auckland"),
         );
         let now_in_utc = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 0, 0, 0).unwrap(),
+            "2026-04-22T00:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );
@@ -1316,12 +1310,12 @@ mod tests {
     fn timestamp_today_has_no_prefix() {
         std::env::set_var("NO_COLOR", "1");
         let target = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 9, 15, 30).unwrap(),
+            "2026-04-22T09:15:30Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );
         let now = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 17, 0, 0).unwrap(),
+            "2026-04-22T17:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );
@@ -1341,7 +1335,7 @@ mod tests {
         // 2026-04-22 00:00 UTC in a +5h zone is 2026-04-22 05:00 local — the
         // displayed date is the local one, mirroring start-of-day stripping.
         let target = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 0, 0, 0).unwrap(),
+            "2026-04-22T00:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             5 * 60,
             Some("Asia/Karachi"),
         );
@@ -1362,12 +1356,12 @@ mod tests {
     fn timestamp_non_p1d_uncertainty_keeps_clock() {
         std::env::set_var("NO_COLOR", "1");
         let target = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 9, 15, 30).unwrap(),
+            "2026-04-22T09:15:30Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );
         let now = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 17, 0, 0).unwrap(),
+            "2026-04-22T17:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );
@@ -1391,7 +1385,7 @@ mod tests {
         std::env::set_var("NO_COLOR", "1");
         let now = dt(2026, 4, 22);
         let same = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 20, 55, 0).unwrap(),
+            "2026-04-22T20:55:00Z".parse::<jiff::Timestamp>().unwrap(),
             120,
             Some("Europe/Berlin"),
         );
@@ -1400,7 +1394,7 @@ mod tests {
             "22:55:00"
         );
         let other = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 8, 15, 0).unwrap(),
+            "2026-04-22T08:15:00Z".parse::<jiff::Timestamp>().unwrap(),
             60,
             Some("Europe/London"),
         );
@@ -1430,14 +1424,14 @@ mod tests {
         std::env::set_var("NO_COLOR", "1");
         // Berlin 12:00 CEST (UTC+2) → UTC 10:00 → NY 06:00 EDT (UTC-4).
         let ny_target = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 10, 0, 0).unwrap(),
+            "2026-04-22T10:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             -4 * 60,
             Some("America/New_York"),
         );
         // "now" is in Berlin — used to verify the relative-day calc
         // also uses the row's local calendar, not the host's.
         let berlin_now = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 10, 0, 0).unwrap(),
+            "2026-04-22T10:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             2 * 60,
             Some("Europe/Berlin"),
         );
@@ -1461,7 +1455,7 @@ mod tests {
 
     fn occur_row(field: &str) -> Entry {
         let ts = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 9, 0, 0).unwrap(),
+            "2026-04-22T09:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );
@@ -1536,7 +1530,7 @@ mod tests {
 
     fn switch_row(field: &str, state: JsonValue) -> Entry {
         let ts = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 4, 22, 9, 0, 0).unwrap(),
+            "2026-04-22T09:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );

@@ -356,7 +356,6 @@ impl Db {
 mod tests {
     use super::*;
     use crate::entry::{Entry, Verb};
-    use crate::time::chrono_compat::utc;
     use crate::time::DatumTime;
 
     fn push(db: &Db, field: &str, secs: i64) {
@@ -367,7 +366,7 @@ mod tests {
             Verb::Switch,
             Some(serde_json::json!("on")),
             None,
-            Some(DatumTime::from_stored(utc(t), 0, Some("UTC"))),
+            Some(DatumTime::from_stored(t, 0, Some("UTC"))),
             None,
             "d1",
         ))

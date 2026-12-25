@@ -12,10 +12,9 @@
 //! of a `getrandom` backend it would otherwise have to configure per
 //! target.
 
-use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 
-use crate::time::DatumTime;
+use crate::time::{DatumTime, Instant};
 
 /// Length of a hid — 12 base36 characters.
 pub const HID_LEN: usize = 12;
@@ -57,8 +56,8 @@ pub const DATE_ONLY_PRECISION: &str = "P1D";
 
 /// An instant as a slug stamp: `YYYY-MM-DDTHH:MM:SS.sssZ`. Millisecond
 /// precision keeps same-field same-second inserts on distinct slugs.
-pub fn render_stamp(t: &DateTime<Utc>) -> String {
-    t.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+pub fn render_stamp(t: impl Into<Instant>) -> String {
+    t.into().text(None, Some(3))
 }
 
 /// How `%at%` renders in a slug.
@@ -69,9 +68,9 @@ pub fn render_stamp(t: &DateTime<Utc>) -> String {
 /// Anything else keeps the full UTC stamp.
 pub fn render_occur_token(t: &DatumTime, precision: Option<&str>) -> String {
     if precision == Some(DATE_ONLY_PRECISION) {
-        t.local_time().format("%Y-%m-%d").to_string()
+        t.local_time().date_text()
     } else {
-        render_stamp(&t.utc())
+        render_stamp(t.utc())
     }
 }
 
@@ -94,7 +93,7 @@ pub fn build_slug(
     field: &str,
     time: Option<&DatumTime>,
     precision: Option<&str>,
-    create_time: &DateTime<Utc>,
+    create_time: impl Into<Instant>,
 ) -> String {
     match time {
         Some(t) => format!("{}:{}", field, render_occur_token(t, precision)),
@@ -170,10 +169,8 @@ pub fn content_hash(inputs: &HashInputs) -> String {
 mod tests {
     use super::*;
 
-    fn at(rfc3339: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(rfc3339)
-            .unwrap()
-            .with_timezone(&Utc)
+    fn at(rfc3339: &str) -> Instant {
+        rfc3339.parse().unwrap()
     }
 
     #[test]
@@ -190,7 +187,7 @@ mod tests {
     #[test]
     fn a_timed_entry_slugs_on_its_at_to_the_millisecond() {
         let t = DatumTime::from_utc_and_tz(at("2026-03-16T09:15:04.250Z"), "UTC").unwrap();
-        let slug = build_slug("coffee", Some(&t), None, &at("2026-03-16T11:00:00Z"));
+        let slug = build_slug("coffee", Some(&t), None, at("2026-03-16T11:00:00Z"));
         assert_eq!(slug, "coffee:2026-03-16T09:15:04.250Z");
     }
 
@@ -204,7 +201,7 @@ mod tests {
             "coffee",
             Some(&t),
             Some(DATE_ONLY_PRECISION),
-            &at("2026-09-01T08:00:00Z"),
+            at("2026-09-01T08:00:00Z"),
         );
         assert_eq!(slug, "coffee:2026-09-01");
     }
@@ -214,12 +211,7 @@ mod tests {
     #[test]
     fn another_precision_keeps_the_full_stamp() {
         let t = DatumTime::from_utc_and_tz(at("2026-03-16T09:15:00Z"), "UTC").unwrap();
-        let slug = build_slug(
-            "coffee",
-            Some(&t),
-            Some("PT5M"),
-            &at("2026-03-16T11:00:00Z"),
-        );
+        let slug = build_slug("coffee", Some(&t), Some("PT5M"), at("2026-03-16T11:00:00Z"));
         assert_eq!(slug, "coffee:2026-03-16T09:15:00.000Z");
     }
 
@@ -227,7 +219,7 @@ mod tests {
     /// not the retired `:unset`; after the time, not before it (da-06jxa).
     #[test]
     fn a_timeless_entry_slugs_on_its_create_time_and_then_a_c_marker() {
-        let slug = build_slug("word", None, None, &at("2026-03-16T11:00:00.125Z"));
+        let slug = build_slug("word", None, None, at("2026-03-16T11:00:00.125Z"));
         assert_eq!(slug, "word:2026-03-16T11:00:00.125Zc");
     }
 

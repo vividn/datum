@@ -22,7 +22,6 @@ use crate::action::Action;
 use crate::db::Db;
 use crate::entry::{Entry, Verb};
 use crate::field_spec::{Alias, FieldSpec, SubfieldSpec};
-use crate::time::chrono_compat::{self, duration};
 use crate::time::{DatumTime, TimestampExt};
 
 thread_local! {
@@ -47,7 +46,7 @@ fn next_default_time() -> DatumTime {
         c.set((now, out));
         out
     });
-    t.at_utc(t.utc() + duration(SignedDuration::from_millis(out - now)))
+    t.at_utc(t.plus(SignedDuration::from_millis(out - now)))
         .unwrap()
 }
 
@@ -116,20 +115,12 @@ impl EntryBuilder {
     }
 
     pub fn time_start_utc(mut self, utc: Timestamp) -> Self {
-        self.start_time = Some(DatumTime::from_stored(
-            chrono_compat::utc(utc),
-            0,
-            Some("UTC"),
-        ));
+        self.start_time = Some(DatumTime::from_stored(utc, 0, Some("UTC")));
         self
     }
 
     pub fn time_end_utc(mut self, utc: Timestamp) -> Self {
-        self.end_time = Some(DatumTime::from_stored(
-            chrono_compat::utc(utc),
-            0,
-            Some("UTC"),
-        ));
+        self.end_time = Some(DatumTime::from_stored(utc, 0, Some("UTC")));
         self
     }
 
@@ -414,7 +405,7 @@ pub fn freeze_time(s: &str) -> TimeGuard {
 /// Pin the machine's time too, `clock::system_timestamp`, which [`freeze_time`]
 /// leaves running as `script --now` does: for a sync's or a vault's stamps.
 pub fn freeze_system_time(s: &str) -> SystemTimeGuard {
-    clock::pin_system(Some(parse_test_time(s).utc()));
+    clock::pin_system(Some(parse_test_time(s).timestamp()));
     SystemTimeGuard { _private: () }
 }
 

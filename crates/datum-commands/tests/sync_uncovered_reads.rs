@@ -6,14 +6,12 @@
 //! for each entry, finds them through the same set; `datum sync check`, which
 //! reads every row, is the control, and must find its scans.
 
-use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::sync::Mutex;
-
-use chrono::{Duration, TimeZone, Utc};
 use datum_core::db::Db;
 use datum_core::entry::{Entry, Verb};
 use datum_core::time::DatumTime;
 use rusqlite::ffi;
+use std::ffi::{c_int, c_uint, c_void, CStr};
+use std::sync::Mutex;
 
 static RAN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -27,8 +25,8 @@ unsafe extern "C" fn traced(_: c_uint, _: *mut c_void, stmt: *mut c_void, _: *mu
 }
 
 fn entry(i: usize) -> Entry {
-    let at =
-        Utc.with_ymd_and_hms(2026, 9, 14, 12, 0, 0).unwrap() - Duration::minutes(10 * i as i64);
+    let at = "2026-09-14T12:00:00Z".parse::<jiff::Timestamp>().unwrap()
+        - jiff::SignedDuration::from_mins(10 * i as i64);
     Entry::new(
         format!("f{}", i % 6),
         Verb::Switch,

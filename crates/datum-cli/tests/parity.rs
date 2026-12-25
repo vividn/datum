@@ -29,7 +29,6 @@ use std::sync::Arc;
 use datum_core::db::Db;
 use datum_core::entry::Verb;
 use datum_core::test_util::entry_builder;
-use datum_parse::time::chrono_compat::{read_as_utc, timestamp};
 use datum_parse::time::clock::{install, uninstall, MockClock};
 use datum_parse::time::{
     count_stacked_flag, parse_date, parse_time, DatumTime, Direction, TimeCtx,
@@ -98,7 +97,9 @@ fn md5_color_goldens_match_canonical_md5() {
 /// Install a `MockClock` for the lifetime of `f`. Cleans up via the same
 /// pattern as `datum-parse::time::tests::with_mocked_today`.
 fn with_mocked_today(today: civil::Date, f: impl FnOnce()) {
-    let utc = read_as_utc(today.at(12, 0, 0, 0));
+    let utc = jiff::tz::Offset::UTC
+        .to_timestamp(today.at(12, 0, 0, 0))
+        .unwrap();
     let dt = DatumTime::from_stored(utc, 0, Some("UTC"));
     let prev = install(Arc::new(MockClock::new(dt)));
     f();
@@ -316,7 +317,7 @@ fn iso_datetime_goldens_route_through_correct_branch() {
                 });
                 // Format with fractional-seconds-suppress-trailing-zeros to match the
                 // golden's compact form. jiff's `Display` includes microseconds.
-                let got = format_instant_compact(timestamp(inst.to_utc()));
+                let got = format_instant_compact(inst.at.timestamp());
                 assert_eq!(
                     got, want,
                     "iso_datetimes[instant] line {lineno} input={input:?}"

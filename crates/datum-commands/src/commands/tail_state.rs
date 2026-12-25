@@ -13,7 +13,6 @@ use datum_core::{
     state::{normalize_state, FieldStateRows, StateValue},
     time::DatumTime,
 };
-use datum_parse::time::chrono_compat::utc;
 use jiff::Timestamp;
 use serde_json::Value as JsonValue;
 
@@ -165,9 +164,9 @@ fn event_time(entry: &Entry, ts: Timestamp) -> DatumTime {
         // With no zone that reads there is no name to have the offset from, so
         // the offset stands.
         occ.timezone()
-            .and_then(|name| DatumTime::from_utc_and_tz(utc(ts), name).ok())
+            .and_then(|name| DatumTime::from_utc_and_tz(ts, name).ok())
             .unwrap_or_else(|| {
-                DatumTime::from_stored(utc(ts), occ.offset_minutes(), occ.timezone())
+                DatumTime::from_stored(ts, occ.offset_minutes(), occ.timezone())
                     .with_uncertainty(occ.uncertainty.clone())
             })
     }
@@ -216,11 +215,11 @@ fn print_blocks(blocks: &[&StateBlock]) {
         let (end, dur_secs) = match &b.end {
             Some(end) => (
                 format_timestamp_ref(end, &now, None, reference),
-                (end.utc() - b.start.utc()).num_seconds(),
+                end.utc().since(b.start.utc()).as_secs(),
             ),
             None => (
                 "ongoing".to_string(),
-                (now.utc() - b.start.utc()).num_seconds(),
+                now.utc().since(b.start.utc()).as_secs(),
             ),
         };
         let dur = format_human_duration(dur_secs, DurationPrecision::Seconds);
@@ -308,14 +307,13 @@ fn print_blocks(blocks: &[&StateBlock]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Duration, TimeZone, Utc};
     use datum_core::entry::Verb;
     use datum_core::test_util::{entry_builder, fresh_db};
-    use datum_core::time::chrono_compat::timestamp;
     use serde_json::json;
 
-    fn t(mins: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 5, 21, 8, 0, 0).unwrap() + Duration::minutes(mins)
+    fn t(mins: i64) -> jiff::Timestamp {
+        "2026-05-21T08:00:00Z".parse::<jiff::Timestamp>().unwrap()
+            + jiff::SignedDuration::from_mins(mins)
     }
 
     #[test]
@@ -337,31 +335,31 @@ mod tests {
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(timestamp(t(0)))
+            .time_start_utc(t(0))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("sad"))
-            .time_start_utc(timestamp(t(30)))
+            .time_start_utc(t(30))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(timestamp(t(60)))
+            .time_start_utc(t(60))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("sad"))
-            .time_start_utc(timestamp(t(90)))
+            .time_start_utc(t(90))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("mood", None).unwrap();
         let blocks = compute_blocks(&entries, &json!("happy"));
         assert_eq!(blocks.len(), 2);
-        assert_eq!(blocks[0].start.utc(), t(0));
-        assert_eq!(blocks[0].end.as_ref().map(|e| e.utc()), Some(t(30)));
-        assert_eq!(blocks[1].start.utc(), t(60));
-        assert_eq!(blocks[1].end.as_ref().map(|e| e.utc()), Some(t(90)));
+        assert_eq!(blocks[0].start.timestamp(), t(0));
+        assert_eq!(blocks[0].end.as_ref().map(|e| e.timestamp()), Some(t(30)));
+        assert_eq!(blocks[1].start.timestamp(), t(60));
+        assert_eq!(blocks[1].end.as_ref().map(|e| e.timestamp()), Some(t(90)));
     }
 
     #[test]
@@ -370,7 +368,7 @@ mod tests {
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(timestamp(t(0)))
+            .time_start_utc(t(0))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("mood", None).unwrap();
@@ -385,7 +383,7 @@ mod tests {
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("sad"))
-            .time_start_utc(timestamp(t(0)))
+            .time_start_utc(t(0))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("mood", None).unwrap();
@@ -400,24 +398,24 @@ mod tests {
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(timestamp(t(0)))
+            .time_start_utc(t(0))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("happy"))
-            .time_start_utc(timestamp(t(30)))
+            .time_start_utc(t(30))
             .insert(&db);
         entry_builder("mood")
             .verb(Verb::Switch)
             .state(json!("sad"))
-            .time_start_utc(timestamp(t(60)))
+            .time_start_utc(t(60))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("mood", None).unwrap();
         let blocks = compute_blocks(&entries, &json!("happy"));
         assert_eq!(blocks.len(), 1);
-        assert_eq!(blocks[0].start.utc(), t(0));
-        assert_eq!(blocks[0].end.as_ref().map(|e| e.utc()), Some(t(60)));
+        assert_eq!(blocks[0].start.timestamp(), t(0));
+        assert_eq!(blocks[0].end.as_ref().map(|e| e.timestamp()), Some(t(60)));
     }
 
     #[test]
@@ -426,24 +424,24 @@ mod tests {
         entry_builder("body")
             .verb(Verb::Switch)
             .state(json!(["vertical", "sit"]))
-            .time_start_utc(timestamp(t(0)))
+            .time_start_utc(t(0))
             .insert(&db);
         entry_builder("body")
             .verb(Verb::Switch)
             .state(json!("vertical"))
-            .time_start_utc(timestamp(t(30)))
+            .time_start_utc(t(30))
             .insert(&db);
 
         let entries = db.entries_for_field_asc("body", None).unwrap();
         // The parallel-state block matches, the bare "vertical" does not.
         let blocks = compute_blocks(&entries, &json!(["vertical", "sit"]));
         assert_eq!(blocks.len(), 1);
-        assert_eq!(blocks[0].start.utc(), t(0));
+        assert_eq!(blocks[0].start.timestamp(), t(0));
 
         // Conversely, bare "vertical" filter matches only the bare-state run.
         let blocks2 = compute_blocks(&entries, &json!("vertical"));
         assert_eq!(blocks2.len(), 1);
-        assert_eq!(blocks2[0].start.utc(), t(30));
+        assert_eq!(blocks2[0].start.timestamp(), t(30));
     }
 
     /// A block-switch row carrying dur + following_state (the builder
@@ -451,7 +449,7 @@ mod tests {
     /// state.rs da-2i8g fixtures).
     fn block_switch(
         field: &str,
-        occur: DateTime<Utc>,
+        occur: jiff::Timestamp,
         primary: &str,
         dur_mins: i64,
         following: &str,
@@ -481,7 +479,7 @@ mod tests {
         let mut lunch = entry_builder("activity")
             .verb(Verb::Switch)
             .state(json!("lunch"))
-            .time_start_utc(timestamp(t(60)))
+            .time_start_utc(t(60))
             .build();
         lunch.create_time = bs.create_time + jiff::SignedDuration::from_secs(1);
         let entries = vec![bs.clone(), lunch];
@@ -490,9 +488,9 @@ mod tests {
         // build_filter exactly like the real command does.
         let end_blocks = compute_blocks(&entries, &build_filter(&["end".to_string()]));
         assert_eq!(end_blocks.len(), 1);
-        assert_eq!(end_blocks[0].start.utc(), t(0));
+        assert_eq!(end_blocks[0].start.timestamp(), t(0));
         assert_eq!(
-            end_blocks[0].end.as_ref().map(|e| e.utc()),
+            end_blocks[0].end.as_ref().map(|e| e.timestamp()),
             Some(t(14)),
             "primary block closes at its at, not at the next entry"
         );
@@ -500,11 +498,11 @@ mod tests {
         let follower = compute_blocks(&entries, &json!("researching"));
         assert_eq!(follower.len(), 1, "follower block exists");
         assert_eq!(
-            follower[0].start.utc(),
+            follower[0].start.timestamp(),
             t(14),
             "follower opens at the block's at"
         );
-        assert_eq!(follower[0].end.as_ref().map(|e| e.utc()), Some(t(60)));
+        assert_eq!(follower[0].end.as_ref().map(|e| e.timestamp()), Some(t(60)));
         // Both opener and the primary's closer are the block-switch row itself.
         assert_eq!(follower[0].opener.hid, bs.hid);
         assert_eq!(end_blocks[0].closer.as_ref().map(|c| &c.hid), Some(&bs.hid));
@@ -518,12 +516,12 @@ mod tests {
             entry_builder("mood")
                 .verb(Verb::Switch)
                 .state(json!("happy"))
-                .time_start_utc(timestamp(t(start)))
+                .time_start_utc(t(start))
                 .insert(&db);
             entry_builder("mood")
                 .verb(Verb::Switch)
                 .state(json!("sad"))
-                .time_start_utc(timestamp(t(gap_state)))
+                .time_start_utc(t(gap_state))
                 .insert(&db);
         }
 
@@ -535,12 +533,12 @@ mod tests {
         // tail the newest N.
         let head = select_blocks(&blocks, 2, true);
         assert_eq!(head.len(), 2);
-        assert_eq!(head[0].start.utc(), t(0));
-        assert_eq!(head[1].start.utc(), t(20));
+        assert_eq!(head[0].start.timestamp(), t(0));
+        assert_eq!(head[1].start.timestamp(), t(20));
 
         let tail = select_blocks(&blocks, 2, false);
         assert_eq!(tail.len(), 2);
-        assert_eq!(tail[0].start.utc(), t(20));
-        assert_eq!(tail[1].start.utc(), t(40));
+        assert_eq!(tail[0].start.timestamp(), t(20));
+        assert_eq!(tail[1].start.timestamp(), t(40));
     }
 }

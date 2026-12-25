@@ -14,7 +14,7 @@ use super::{
 };
 use crate::db::Db;
 use crate::error::{DatumError, Result};
-use crate::time::{ymd, DatumTime};
+use crate::time::{ymd, DatumTime, Instant};
 
 pub struct DurationSumView;
 
@@ -84,7 +84,7 @@ pub(crate) fn local_date_for(at: &str, offset_minutes: i32) -> Result<String> {
 
 /// A stored `at`, its zone unread.
 pub(super) fn stored_at(at: &str, offset_minutes: i32) -> Result<DatumTime> {
-    match at.parse() {
+    match at.parse::<Instant>() {
         Ok(utc) => Ok(DatumTime::from_stored(utc, offset_minutes, None)),
         Err(e) => Err(DatumError::Other(format!("bad at in entries row: {e}"))),
     }

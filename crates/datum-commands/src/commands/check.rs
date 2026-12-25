@@ -1770,7 +1770,7 @@ mod tests {
     }
 
     pub(super) fn t_at(iso: &str) -> DatumTime {
-        let utc: chrono::DateTime<chrono::Utc> = iso.parse().unwrap();
+        let utc: datum_core::time::Instant = iso.parse().unwrap();
         DatumTime::from_stored(utc, 0, Some("UTC"))
     }
 

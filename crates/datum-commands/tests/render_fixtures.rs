@@ -16,8 +16,6 @@
 //! uncoloured space. These fixtures pin the layout (state-cell body,
 //! `¢`/dot glyphs, separator counts) without asserting on exact colour
 //! bytes — that's the visual-tuning surface.
-
-use chrono::{DateTime, TimeZone, Utc};
 use datum_commands::render::{
     action::{format_info_line, RenderContext},
     colors::{strip_ansi, visible_width},
@@ -38,12 +36,16 @@ use datum_test_util::{color_scope, no_color_scope};
 /// Fixed timestamp — 2026-04-22T17:00:00Z. Tests only care about relative
 /// ordering and never the wall clock, so hard-coding keeps output stable.
 fn fixed_time(h: u32, m: u32, s: u32) -> DatumTime {
-    let utc: DateTime<Utc> = Utc.with_ymd_and_hms(2026, 4, 22, h, m, s).unwrap();
+    let utc: jiff::Timestamp = format!("2026-04-22T{h:02}:{m:02}:{s:02}Z")
+        .parse::<jiff::Timestamp>()
+        .unwrap();
     DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 
 fn future_time(h: u32, m: u32) -> DatumTime {
-    let utc: DateTime<Utc> = Utc.with_ymd_and_hms(2099, 1, 1, h, m, 0).unwrap();
+    let utc: jiff::Timestamp = format!("2099-01-01T{h:02}:{m:02}:00Z")
+        .parse::<jiff::Timestamp>()
+        .unwrap();
     DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 

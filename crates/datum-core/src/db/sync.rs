@@ -86,8 +86,7 @@ use crate::field_spec::FieldSpec;
 use crate::history::{self, ChangeKind};
 use crate::ids::{Hid, Slug};
 use crate::migrations::{peek_schema_version, CURRENT_SCHEMA_VERSION};
-use crate::time::{chrono_compat::utc, rfc3339};
-use crate::time::{now_timestamp, parse_millis, system_timestamp, TimestampExt};
+use crate::time::{self, now_timestamp, parse_millis, rfc3339, system_timestamp, TimestampExt};
 
 pub mod account;
 mod admitting;
@@ -2980,7 +2979,7 @@ impl Db {
                         match gone {
                             true => {
                                 let at = pre.deleted_at.unwrap_or_else(now_timestamp);
-                                set.insert("deleted_at".into(), json!(utc(at)));
+                                set.insert("deleted_at".into(), json!(time::Instant::from(at)));
                             }
                             false => unset.push(json!("deleted_at")),
                         }

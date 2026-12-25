@@ -28,13 +28,12 @@
 //! ours, and they happen twice a year without any entry marking them. Keying
 //! on zone identity instead of on offset changes is both simpler and correct.
 
-use chrono::FixedOffset;
-use jiff::tz::{AmbiguousOffset, TimeZone, TimeZoneDatabase};
+use jiff::tz::{AmbiguousOffset, Offset, TimeZone, TimeZoneDatabase};
 use jiff::{civil, SignedDuration, Timestamp};
 
 use crate::error::{ParseError, Result};
-use crate::time::chrono_compat::{self, fixed_offset, read_as_utc, timestamp, utc};
 use crate::time::datum_time::DatumTime;
+use crate::time::instant::{offset_of, offset_text, Instant};
 
 /// The zone a local time is to be read in: a named IANA zone (whose DST
 /// rules `jiff` knows) or a bare fixed offset.
@@ -48,7 +47,7 @@ pub enum Zone {
     /// A named IANA zone, with DST rules.
     Iana(TimeZone),
     /// A bare UTC offset — the zone name is unknown.
-    Fixed(FixedOffset),
+    Fixed(Offset),
 }
 
 /// Minutes east of UTC for a fixed offset spelled `+2`, `-3:30`, `+0530`,
@@ -101,9 +100,7 @@ impl Zone {
     pub fn named(name: &str) -> Result<Self> {
         let unknown = || ParseError::InvalidTime(format!("Unknown timezone: {name}"));
         match fixed_offset_minutes(name) {
-            Some(m) => FixedOffset::east_opt(m * 60)
-                .map(Zone::Fixed)
-                .ok_or_else(unknown),
+            Some(m) => offset_of(m * 60).map(Zone::Fixed).ok_or_else(unknown),
             None => iana(name).map(Zone::Iana).ok_or_else(unknown),
         }
     }
@@ -113,7 +110,7 @@ impl Zone {
     pub fn of(t: &DatumTime) -> Result<Self> {
         match t.timezone() {
             Some(name) => Zone::named(name),
-            None => Ok(Zone::Fixed(*t.local_time().offset())),
+            None => Ok(Zone::Fixed(t.local_time().offset)),
         }
     }
 
@@ -139,21 +136,26 @@ impl Zone {
     pub fn name(&self) -> String {
         match self {
             Zone::Iana(tz) => tz.iana_name().unwrap_or("UTC").to_string(),
-            Zone::Fixed(off) => off.to_string(),
+            Zone::Fixed(off) => offset_text(*off),
         }
     }
 
     /// The UTC offset this zone produces at a given instant.
-    pub fn offset_at(&self, at: Timestamp) -> FixedOffset {
+    pub fn offset_at(&self, at: Timestamp) -> Offset {
         match self {
-            Zone::Iana(tz) => fixed_offset(tz.to_offset(at)),
+            Zone::Iana(tz) => tz.to_offset(at),
             Zone::Fixed(off) => *off,
         }
     }
 
     /// The wall-clock reading this zone shows at `at`.
     pub fn local_naive(&self, at: Timestamp) -> civil::DateTime {
-        chrono_compat::local_naive(self, utc(at))
+        self.offset_at(at).to_datetime(at)
+    }
+
+    /// [`local_naive`](Self::local_naive), also past [`Timestamp`]'s range.
+    pub fn wall(&self, at: Instant) -> civil::DateTime {
+        at.civil(self.offset_at(at.timestamp()))
     }
 
     /// Read `naive` as a wall-clock reading in this zone.
@@ -162,20 +164,25 @@ impl Zone {
     /// new call sites cannot quietly re-derive it. A reading past
     /// [`Timestamp`]'s range (9999-12-30T22:00Z) is its edge.
     pub fn resolve(&self, naive: civil::DateTime) -> Resolved {
-        let at = |offset| timestamp(read_as_utc(naive) - offset);
+        let at = |offset: Offset| {
+            (offset.to_timestamp(naive)).unwrap_or(match naive.year() {
+                ..0 => Timestamp::MIN,
+                _ => Timestamp::MAX,
+            })
+        };
         let tz = match self {
             Zone::Iana(tz) => tz,
             Zone::Fixed(offset) => return Resolved::Unique(at(*offset)),
         };
         match tz.to_ambiguous_timestamp(naive).offset() {
-            AmbiguousOffset::Unambiguous { offset } => Resolved::Unique(at(fixed_offset(offset))),
+            AmbiguousOffset::Unambiguous { offset } => Resolved::Unique(at(offset)),
             AmbiguousOffset::Fold { before, after } => Resolved::Ambiguous {
-                first: at(fixed_offset(before)),
-                second: at(fixed_offset(after)),
+                first: at(before),
+                second: at(after),
             },
             // Read with the offset after the gap, `naive` is just before it.
             AmbiguousOffset::Gap { after, .. } => {
-                let before_gap = at(fixed_offset(after));
+                let before_gap = at(after);
                 let change = tz.following(before_gap).next();
                 Resolved::Nonexistent {
                     transition: change.map_or(before_gap, |c| c.timestamp()),
@@ -190,11 +197,11 @@ impl Zone {
 /// as it is.
 #[cfg(feature = "native")]
 pub fn on_readers_clock(at: &str, clock: &str) -> String {
-    let Ok(t) = chrono::DateTime::parse_from_rfc3339(at) else {
+    let Ok(t) = crate::time::LocalTime::parse(at, true) else {
         return at.to_string();
     };
     let zone = Zone::host();
-    let t = chrono_compat::local_naive(&zone, t.to_utc());
+    let t = zone.wall(t.at);
     let today = zone.local_naive(DatumTime::now().timestamp()).date();
     let format = if t.date() == today {
         clock.to_string()
@@ -206,8 +213,7 @@ pub fn on_readers_clock(at: &str, clock: &str) -> String {
 
 /// The result of reading a local wall-clock time in a zone.
 ///
-/// Modelled on `chrono::LocalResult`, but carrying the one fact it
-/// throws away — *where* the gap was — so [`Resolved::for_boundary`] can
+/// It carries *where* a gap was, so [`Resolved::for_boundary`] can
 /// clamp to it rather than guess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resolved {
@@ -355,10 +361,10 @@ impl ZoneTimeline {
     /// offset)` holds until the next one's start. A run ends where a wall
     /// clock jumps: at a move to another zone, or at a change the zone's
     /// own rules make (DST), found to the second. Never empty.
-    pub fn offsets(&self, from: Timestamp, to: Timestamp) -> Vec<(Timestamp, FixedOffset)> {
+    pub fn offsets(&self, from: Timestamp, to: Timestamp) -> Vec<(Timestamp, Offset)> {
         let at = |secs: i64| Timestamp::from_second(secs).unwrap_or(from);
         let mut runs = vec![(from, self.zone_at(from).offset_at(from))];
-        let mut push = |t: Timestamp, offset: FixedOffset| {
+        let mut push = |t: Timestamp, offset: Offset| {
             if runs.last().is_some_and(|run| run.1 != offset) {
                 runs.push((t, offset));
             }
@@ -477,7 +483,7 @@ mod tests {
     /// reading resolves uniquely. This is the `at_tz IS NULL` path.
     #[test]
     fn fixed_offset_is_always_unique() {
-        let z = Zone::Fixed(FixedOffset::east_opt(330 * 60).unwrap());
+        let z = Zone::Fixed(offset_of(330 * 60).unwrap());
         assert_eq!(
             z.resolve(naive("2024-03-10T02:30:00")),
             Resolved::Unique(utc("2024-03-09T21:00:00Z"))
@@ -486,14 +492,20 @@ mod tests {
 
     #[test]
     fn zone_of_datum_time_prefers_the_name_and_falls_back_to_the_offset() {
-        let named =
-            DatumTime::from_utc_and_tz("2024-06-15T12:00:00Z".parse().unwrap(), "America/Chicago");
+        let named = DatumTime::from_utc_and_tz(
+            "2024-06-15T12:00:00Z".parse::<jiff::Timestamp>().unwrap(),
+            "America/Chicago",
+        );
         assert_eq!(Zone::of(&named.unwrap()).unwrap(), chicago());
 
-        let unnamed = DatumTime::from_stored("2024-06-15T12:00:00Z".parse().unwrap(), 330, None);
+        let unnamed = DatumTime::from_stored(
+            "2024-06-15T12:00:00Z".parse::<jiff::Timestamp>().unwrap(),
+            330,
+            None,
+        );
         assert_eq!(
             Zone::of(&unnamed).unwrap(),
-            Zone::Fixed(FixedOffset::east_opt(330 * 60).unwrap())
+            Zone::Fixed(offset_of(330 * 60).unwrap())
         );
     }
 
@@ -599,7 +611,7 @@ mod tests {
     /// and where the person moved, and nowhere else.
     #[test]
     fn offsets_are_runs_cut_at_dst_and_at_a_move() {
-        let east = |h: i32| FixedOffset::east_opt(h * 3600).unwrap();
+        let east = |h: i32| offset_of(h * 3600).unwrap();
         let berlin = Zone::named("Europe/Berlin").unwrap();
         let tl = ZoneTimeline::new(
             [

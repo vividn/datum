@@ -13,7 +13,6 @@ native = ["dep:iana-time-zone"]
 test-util = ["native"]
 
 [dependencies]
-chrono = { workspace = true }
 jiff = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

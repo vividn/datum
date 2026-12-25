@@ -9,7 +9,6 @@
 //! vocabulary reaches all four surfaces for free.
 
 use anyhow::{anyhow, Result};
-use datum_parse::time::chrono_compat::timestamp;
 use datum_parse::time::{
     add_days, parse_date, parse_duration, parse_time, DatumTime, TimeBuilder, TimeCtx, Zone,
 };
@@ -97,9 +96,9 @@ fn parse_bound(s: &str, edge: Edge) -> Result<Timestamp> {
     if !s.starts_with(['+', '-']) {
         if let Ok(dur) = parse_duration(s) {
             // Through `DatumTime::now`, like every other clock read in the
-            // codebase — `utc_now()` would ignore an installed clock and
+            // codebase — `now_timestamp()` would ignore an installed clock and
             // make `--since 1h` disagree with `-t -60` under a test clock.
-            return Ok(timestamp(DatumTime::now().plus(-dur)));
+            return Ok(DatumTime::now().plus(-dur).timestamp());
         }
     }
     if let Some(date) = bound_date(s) {

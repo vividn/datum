@@ -62,10 +62,9 @@ impl TimeCtx {
     /// name one day though midnight passes between them (da-5pvv4).
     #[cfg(feature = "native")]
     pub fn at_instant(at: jiff::Timestamp) -> Self {
-        use crate::time::chrono_compat;
         let clock = crate::time::clock::now();
         // The clock's own zone, already a name `Zone::named` reads.
-        let clock = clock.at_utc(chrono_compat::utc(at)).unwrap_or(clock);
+        let clock = clock.at_utc(at).unwrap_or(clock);
         Self::at(clock.civil())
     }
 

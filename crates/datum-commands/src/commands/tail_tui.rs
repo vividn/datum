@@ -563,7 +563,6 @@ fn restore_terminal() {
 mod tests {
     use super::*;
     use datum_core::test_util::{entry_builder, freeze_time, fresh_db};
-    use datum_core::time::chrono_compat::timestamp;
 
     fn slugs(n: usize) -> Vec<String> {
         (0..n).map(|i| format!("f:{i:04}")).collect()
@@ -599,7 +598,7 @@ mod tests {
     fn off_screen_dated_rows_do_not_shift_visible_rows() {
         let _clock = freeze_time("2026-05-01T12:00:00Z");
         let db = fresh_db();
-        let today: chrono::DateTime<chrono::Utc> = "2026-05-01T09:00:00Z".parse().unwrap();
+        let today: jiff::Timestamp = "2026-05-01T09:00:00Z".parse().unwrap();
 
         // Row 0 is weeks old, so its time cell carries a date. Rows 1..
         // are all from today and render a bare clock.
@@ -608,7 +607,7 @@ mod tests {
             .insert(&db)];
         buffer.extend((0..8).map(|i| {
             entry_builder("mood")
-                .time_start_utc(timestamp(today + chrono::Duration::minutes(i)))
+                .time_start_utc(today + jiff::SignedDuration::from_mins(i))
                 .insert(&db)
         }));
 

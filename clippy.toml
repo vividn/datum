@@ -8,7 +8,6 @@
 # So the guarantee is a lint, not a note: reinventing the conversion fails CI.
 # `resolve.rs` itself carries a scoped `#[allow]` — it is the wrapper.
 disallowed-methods = [
-    { path = "chrono::TimeZone::from_local_datetime", reason = "use datum_parse::time::Zone::resolve, then Resolved::for_boundary() (da-ztae) — .single() silently drops the two DST cases" },
     { path = "jiff::civil::Date::in_tz", reason = "use datum_parse::time::Zone::resolve, then Resolved::for_boundary() (da-ztae) — jiff's own reads a repeated or skipped time by its policy, not ours" },
     { path = "jiff::civil::Date::to_zoned_datetime", reason = "use datum_parse::time::Zone::resolve, then Resolved::for_boundary() (da-ztae) — jiff's own reads a repeated or skipped time by its policy, not ours" },
     { path = "jiff::civil::DateTime::in_tz", reason = "use datum_parse::time::Zone::resolve, then Resolved::for_boundary() (da-ztae) — jiff's own reads a repeated or skipped time by its policy, not ours" },
@@ -17,15 +16,13 @@ disallowed-methods = [
 
     # Every now is read through `datum_parse::time::clock` (da_e1mj03mz), so a
     # frozen clock freezes it; `clock.rs` carries the scoped `#[allow]`s.
-    { path = "chrono::Utc::now", reason = "use datum_parse::time::utc_now() or DatumTime::now(); system_now() for what another machine judges (da_e1mj03mz)" },
-    { path = "chrono::Local::now", reason = "use datum_parse::time::DatumTime::now().local_time() (da_e1mj03mz)" },
     { path = "jiff::Timestamp::now", reason = "use datum_parse::time::now_timestamp(); system_timestamp() for what another machine judges (da_e1mj03mz)" },
     { path = "jiff::ZonedDateTime::now", reason = "use datum_parse::time::now_timestamp() or DatumTime::now(); system_timestamp() for what another machine judges (da_e1mj03mz)" },
     # std's clock too, and n0_future's, which is another type in a browser alone
     # (da_vjfrql5n); datum-sync-wire's `since_epoch` carries its one `#[allow]`.
-    { path = "std::time::SystemTime::now", reason = "use datum_parse::time::system_now(), or datum_sync_wire's unix_now() (da_vjfrql5n)" },
-    { path = "std::time::SystemTime::elapsed", reason = "use datum_parse::time::system_now(), or datum_sync_wire's unix_now() (da_vjfrql5n)" },
-    { path = "n0_future::time::SystemTime::now", reason = "use datum_parse::time::system_now(), or datum_sync_wire's unix_now() (da_vjfrql5n)" },
+    { path = "std::time::SystemTime::now", reason = "use datum_parse::time::system_timestamp(), or datum_sync_wire's unix_now() (da_vjfrql5n)" },
+    { path = "std::time::SystemTime::elapsed", reason = "use datum_parse::time::system_timestamp(), or datum_sync_wire's unix_now() (da_vjfrql5n)" },
+    { path = "n0_future::time::SystemTime::now", reason = "use datum_parse::time::system_timestamp(), or datum_sync_wire's unix_now() (da_vjfrql5n)" },
 
     # A transaction opens in `db::write` alone (da-8i7f0): what a write reads
     # and computes happens on a View before the lock, and the lock is held
@@ -42,11 +39,22 @@ disallowed-methods = [
     { path = "rusqlite::Savepoint::new", reason = "open a write only through Db::write / compute_then_write (da-8i7f0)" },
 ]
 
-# The reader's zone likewise has one source: `Zone::host()` / `DatumTime::now()`,
-# which honour `TZ`. `chrono::Local` knows no zone under wasm32-wasip1, so in the
-# browser it is UTC — the nowview's clock and the dayview's today read UTC there
-# while every entry was stamped in the page's zone (da-y6qj). `host_offset` in
-# `clock.rs` carries a scoped `#[allow]` — it is the fallback for a nameless host.
+# Times are jiff's (da_pkcwt3bx), and what jiff can't hold is
+# `datum_parse::time::Instant`: chrono is refused whole, so it can't come back.
+# The reader's zone has one source, `Zone::host()` / `DatumTime::now()` (da-y6qj).
 disallowed-types = [
-    { path = "chrono::Local", reason = "use datum_parse::time::Zone::host() or DatumTime::now() (da-y6qj) — chrono::Local is UTC under wasm32-wasip1" },
+    { path = "chrono::DateTime", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::NaiveDateTime", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::NaiveDate", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::NaiveTime", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::NaiveWeek", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::TimeDelta", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::Duration", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::Months", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::Days", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::Utc", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::Local", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::FixedOffset", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::Weekday", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
+    { path = "chrono::Month", reason = "use jiff, or datum_parse::time (da_pkcwt3bx)" },
 ]

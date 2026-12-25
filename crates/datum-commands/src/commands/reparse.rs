@@ -50,7 +50,6 @@ use datum_core::{
 };
 use datum_parse::alias::expand_into_sides;
 use datum_parse::input::TimeArgs;
-use datum_parse::time::chrono_compat::utc;
 use datum_parse::time::{now_timestamp, TimestampExt};
 use datum_parse::{parse_argv, ParseError};
 use serde_json::Value as JsonValue;
@@ -160,7 +159,7 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
             Some(at) => at,
             None => (rows.iter().find_map(|r| r.at.clone()))
                 .or_else(|| entry.at.clone())
-                .or_else(|| DatumTime::now().at_utc(utc(entry.create_time)).ok()),
+                .or_else(|| DatumTime::now().at_utc(entry.create_time).ok()),
         };
         row.field = shape.field;
         row.state = shape.state;
@@ -250,7 +249,7 @@ fn replay_side(
             (Some(_), None, Some(DurSpan::Of(d))) => t.at_utc(t.plus(-*d))?,
             _ => t.clone(),
         },
-        None => DatumTime::now().at_utc(utc(entry.create_time))?,
+        None => DatumTime::now().at_utc(entry.create_time)?,
     };
     // da-1ppce: a wall time a fall-back night repeats was answered when it
     // was logged, and the line does not say which: each key takes the
@@ -268,7 +267,7 @@ fn replay_side(
         let held = (entry.data.as_ref())
             .and_then(|d| d.pointer(&format!("/{}", key.replace('.', "/"))))
             .and_then(DatumTime::from_v2_json);
-        later.insert(key, held.is_some_and(|t| t.utc() == readings.second));
+        later.insert(key, held.is_some_and(|t| t.utc() == readings.second.at));
     };
     let stated = (parsed.extra_data.as_ref())
         .and_then(|d| d.get("at"))

@@ -28,7 +28,6 @@ use datum_core::shape::{is_inactive_state, is_off_state};
 use datum_core::state::FieldStateRows;
 use datum_core::time::ZoneTimeline;
 use datum_layout::dayview::{BlockFill, DayviewBlock, DayviewPoint, LabelAt, MarkLabel};
-use datum_parse::time::chrono_compat::{local_naive, timestamp};
 use datum_parse::time::{format_human_duration, DurationPrecision, TimestampExt};
 use serde_json::Value as JsonValue;
 
@@ -561,8 +560,8 @@ pub(crate) fn title_marks(
     zones: &ZoneTimeline,
 ) {
     let clock = |ms: i64| {
-        chrono::DateTime::from_timestamp_millis(ms)
-            .map(|t| clock_label(local_naive(zones.zone_at(timestamp(t)), t)))
+        super::render_helpers::from_millis(ms)
+            .map(|t| clock_label(zones.zone_at(t).local_naive(t)))
             .unwrap_or_default()
     };
     let name = |state: &Option<String>| mark_name(field, state);
@@ -632,7 +631,7 @@ pub(crate) fn name_marks(
 pub(crate) fn stub_entry(
     field: &str,
     verb: Verb,
-    occur_utc: chrono::DateTime<chrono::Utc>,
+    occur_utc: jiff::Timestamp,
     dur: Option<&str>,
     state: Option<JsonValue>,
     following_state: Option<JsonValue>,
@@ -664,7 +663,6 @@ pub(crate) fn stub_regions(entries: &[Entry], open_end_ms: i64) -> Vec<SwitchReg
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
 
     #[test]
     fn rgb_to_hex_lowercase_six_digit() {
@@ -755,7 +753,11 @@ mod tests {
     /// the block's to draw — and the last runs to the open end.
     #[test]
     fn switch_regions_chain_across_all_switching_verbs() {
-        let t = |h: u32| Utc.with_ymd_and_hms(2026, 4, 27, h, 0, 0).unwrap();
+        let t = |h: u32| {
+            format!("2026-04-27T{h:02}:00:00Z")
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+        };
         let ms = |h: u32| t(h).timestamp_millis();
         let s = |v: &str| Some(JsonValue::String(v.into()));
         let entries = vec![
@@ -793,7 +795,11 @@ mod tests {
     /// (da_eelfpnf3).
     #[test]
     fn a_repeated_state_names_the_repeat_from_its_instant() {
-        let t = |h: u32| Utc.with_ymd_and_hms(2026, 4, 27, h, 0, 0).unwrap();
+        let t = |h: u32| {
+            format!("2026-04-27T{h:02}:00:00Z")
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+        };
         let ms = |h: u32| t(h).timestamp_millis();
         let s = |v: &str| Some(JsonValue::String(v.into()));
         let entries = vec![
@@ -822,7 +828,7 @@ mod tests {
     /// renders at the instant it logged).
     #[test]
     fn a_switch_at_the_open_end_still_draws() {
-        let t = Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap();
+        let t = "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let s = Some(JsonValue::String("happy".into()));
         let entries = vec![stub_entry("mood", Verb::Switch, t, None, s, None)];
         let now = t.timestamp_millis();
@@ -839,7 +845,11 @@ mod tests {
     /// its trailing edge, and a region begins there.
     #[test]
     fn a_block_continues_the_region_it_interrupts() {
-        let t = |h: u32| Utc.with_ymd_and_hms(2026, 4, 27, h, 0, 0).unwrap();
+        let t = |h: u32| {
+            format!("2026-04-27T{h:02}:00:00Z")
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+        };
         let ms = |h: u32| t(h).timestamp_millis();
         let s = |v: &str| Some(JsonValue::String(v.into()));
         let entries = vec![
@@ -869,7 +879,7 @@ mod tests {
     /// TRAILING edge and the duration is how long it lasted up to it.
     #[test]
     fn block_renders_the_duration_before_its_at() {
-        let occur = Utc.with_ymd_and_hms(2026, 4, 27, 12, 30, 0).unwrap();
+        let occur = "2026-04-27T12:30:00Z".parse::<jiff::Timestamp>().unwrap();
         let entries = vec![stub_entry(
             "lunch",
             Verb::Block,
@@ -878,12 +888,12 @@ mod tests {
             Some(JsonValue::String("eating".into())),
             None,
         )];
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(&entries, day_end);
@@ -914,7 +924,7 @@ mod tests {
     fn block_crossing_day_boundary_emits_full_interval() {
         // 2-hour block ENDING at 01:00 on day-2 → it began at 23:00 on
         // day-1 and reaches back over the boundary (da-zwct).
-        let occur = Utc.with_ymd_and_hms(2026, 4, 28, 1, 0, 0).unwrap();
+        let occur = "2026-04-28T01:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let entries = vec![stub_entry(
             "sleep",
             Verb::Block,
@@ -923,12 +933,12 @@ mod tests {
             Some(JsonValue::String("dozing".into())),
             None,
         )];
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_start = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 29, 0, 0, 0)
+        let day_end = "2026-04-29T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(&entries, day_end);
@@ -957,7 +967,7 @@ mod tests {
     /// distinct colors, the two emitted regions must hold distinct fills.
     #[test]
     fn block_switch_emits_block_plus_following_region_with_distinct_colors() {
-        let occur = Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap();
+        let occur = "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let entries = vec![stub_entry(
             "mood",
             Verb::BlockSwitch,
@@ -966,12 +976,12 @@ mod tests {
             Some(JsonValue::String("groggy".into())),
             Some(JsonValue::String("focused".into())),
         )];
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(&entries, day_end);
@@ -1011,7 +1021,7 @@ mod tests {
     /// region opening at occur colored by `following_state`.
     #[test]
     fn point_switch_emits_dot_plus_following_region() {
-        let occur = Utc.with_ymd_and_hms(2026, 4, 27, 14, 30, 0).unwrap();
+        let occur = "2026-04-27T14:30:00Z".parse::<jiff::Timestamp>().unwrap();
         let entries = vec![stub_entry(
             "task",
             Verb::PointSwitch,
@@ -1020,12 +1030,12 @@ mod tests {
             Some(JsonValue::String("commit".into())),
             Some(JsonValue::String("review".into())),
         )];
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(&entries, day_end);
@@ -1051,8 +1061,8 @@ mod tests {
     /// region at the switch's at, not at day_end.
     #[test]
     fn block_switch_following_region_ends_at_next_switch() {
-        let bs_occur = Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap();
-        let switch_occur = Utc.with_ymd_and_hms(2026, 4, 27, 14, 0, 0).unwrap();
+        let bs_occur = "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap();
+        let switch_occur = "2026-04-27T14:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let entries = vec![
             stub_entry(
                 "mood",
@@ -1071,12 +1081,12 @@ mod tests {
                 None,
             ),
         ];
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(&entries, day_end);
@@ -1115,7 +1125,7 @@ mod tests {
     fn block_switch_outlasting_the_window_emits_no_following_band() {
         // Block-switch at 23:00 — two hours of "groggy" reaching back to
         // 21:00 — in a strip that stops at 22:00.
-        let bs_occur = Utc.with_ymd_and_hms(2026, 4, 27, 23, 0, 0).unwrap();
+        let bs_occur = "2026-04-27T23:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let entries = vec![stub_entry(
             "mood",
             Verb::BlockSwitch,
@@ -1124,12 +1134,12 @@ mod tests {
             Some(JsonValue::String("groggy".into())),
             Some(JsonValue::String("focused".into())),
         )];
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let window_end = Utc
-            .with_ymd_and_hms(2026, 4, 27, 22, 0, 0)
+        let window_end = "2026-04-27T22:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(&entries, window_end);
@@ -1160,12 +1170,12 @@ mod tests {
 
     /// The three rows `start work -t 09:00`, `end work 5 -t 10:00`,
     /// `end work -t 12:00` as the CLI stores them.
-    fn work_with_a_false_block(hole_occur: chrono::DateTime<Utc>) -> Vec<Entry> {
+    fn work_with_a_false_block(hole_occur: jiff::Timestamp) -> Vec<Entry> {
         vec![
             stub_entry(
                 "work",
                 Verb::Switch,
-                Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap(),
+                "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 None,
                 Some(JsonValue::Bool(true)),
                 None,
@@ -1181,7 +1191,7 @@ mod tests {
             stub_entry(
                 "work",
                 Verb::Switch,
-                Utc.with_ymd_and_hms(2026, 4, 27, 12, 0, 0).unwrap(),
+                "2026-04-27T12:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 None,
                 Some(JsonValue::Bool(false)),
                 None,
@@ -1190,12 +1200,12 @@ mod tests {
     }
 
     fn render_work(entries: &[Entry]) -> Vec<DayviewBlock> {
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(entries, day_end);
@@ -1213,7 +1223,8 @@ mod tests {
     }
 
     fn ms(hour: u32, minute: u32) -> i64 {
-        Utc.with_ymd_and_hms(2026, 4, 27, hour, minute, 0)
+        format!("2026-04-27T{hour:02}:{minute:02}:00Z")
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis()
     }
@@ -1223,7 +1234,7 @@ mod tests {
     #[test]
     fn false_block_is_a_hole_that_cuts_the_enclosing_region() {
         let blocks = render_work(&work_with_a_false_block(
-            Utc.with_ymd_and_hms(2026, 4, 27, 10, 0, 0).unwrap(),
+            "2026-04-27T10:00:00Z".parse::<jiff::Timestamp>().unwrap(),
         ));
         assert_eq!(blocks.len(), 2, "the region is split, not painted over");
         assert_eq!(
@@ -1255,7 +1266,7 @@ mod tests {
     #[test]
     fn false_block_at_a_regions_edge_trims_it() {
         let blocks = render_work(&work_with_a_false_block(
-            Utc.with_ymd_and_hms(2026, 4, 27, 9, 5, 0).unwrap(),
+            "2026-04-27T09:05:00Z".parse::<jiff::Timestamp>().unwrap(),
         ));
         assert_eq!(blocks.len(), 1);
         assert_eq!(
@@ -1271,7 +1282,7 @@ mod tests {
             stub_entry(
                 "work",
                 Verb::Switch,
-                Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap(),
+                "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 None,
                 Some(JsonValue::Bool(true)),
                 None,
@@ -1279,7 +1290,7 @@ mod tests {
             stub_entry(
                 "work",
                 Verb::Block,
-                Utc.with_ymd_and_hms(2026, 4, 27, 12, 0, 0).unwrap(),
+                "2026-04-27T12:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 Some("PT4H"),
                 Some(JsonValue::Bool(false)),
                 None,
@@ -1287,7 +1298,7 @@ mod tests {
             stub_entry(
                 "work",
                 Verb::Switch,
-                Utc.with_ymd_and_hms(2026, 4, 27, 12, 0, 0).unwrap(),
+                "2026-04-27T12:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 None,
                 Some(JsonValue::Bool(false)),
                 None,
@@ -1303,7 +1314,7 @@ mod tests {
         let entries = vec![stub_entry(
             "work",
             Verb::Block,
-            Utc.with_ymd_and_hms(2026, 4, 27, 10, 0, 0).unwrap(),
+            "2026-04-27T10:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             Some("PT5M"),
             Some(JsonValue::String(
                 datum_core::shape::TRACKED_STATE_VALUE.into(),
@@ -1317,7 +1328,7 @@ mod tests {
     /// null / IGNORED) emits the leading block but no following region.
     #[test]
     fn block_switch_with_unrendered_following_state_emits_only_leading_block() {
-        let occur = Utc.with_ymd_and_hms(2026, 4, 27, 12, 0, 0).unwrap();
+        let occur = "2026-04-27T12:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let entries = vec![stub_entry(
             "mood",
             Verb::BlockSwitch,
@@ -1326,12 +1337,12 @@ mod tests {
             Some(JsonValue::String("hungry".into())),
             Some(JsonValue::Bool(false)),
         )];
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(&entries, day_end);

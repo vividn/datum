@@ -304,7 +304,7 @@ fn the_week_flags_read_the_week_start_config() {
         .state(serde_json::json!("coding"))
         .time_start(
             datum_core::time::DatumTime::from_utc_and_tz(
-                "2026-05-20T10:00:00Z".parse().unwrap(),
+                "2026-05-20T10:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 "UTC",
             )
             .unwrap(),

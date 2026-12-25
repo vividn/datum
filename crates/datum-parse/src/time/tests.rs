@@ -331,12 +331,8 @@ fn relative_time_sign_future_vs_past() {
 fn iso_datetime_z_suffix() {
     let t = parse_time("2024-03-16T15:30:00Z", TimeCtx::now()).unwrap();
     let dt = t.iso_instant.expect("iso_instant");
-    assert_eq!(
-        dt,
-        chrono::DateTime::parse_from_rfc3339("2024-03-16T15:30:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc)
-    );
+    let want: jiff::Timestamp = "2024-03-16T15:30:00Z".parse().unwrap();
+    assert_eq!(dt.at.timestamp(), want);
     assert!(t.iso_naive.is_none());
     assert!(t.absolute.is_none());
     assert!(t.offset.is_none());
@@ -347,12 +343,17 @@ fn iso_datetime_offset_suffix() {
     let t = parse_time("2024-03-16T15:30:00+02:00", TimeCtx::now()).unwrap();
     let dt = t.iso_instant.expect("iso_instant");
     // 15:30 at +02:00 ↔ 13:30 UTC.
-    assert_eq!(
-        dt,
-        chrono::DateTime::parse_from_rfc3339("2024-03-16T13:30:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc)
-    );
+    let want: jiff::Timestamp = "2024-03-16T13:30:00Z".parse().unwrap();
+    assert_eq!(dt.at.timestamp(), want);
+}
+
+/// What the reader of a stored column takes and a typed time does not.
+#[test]
+fn iso_datetime_is_typed_stricter_than_stored() {
+    for text in ["2024-03-16T15 :30+02:00", "2024-03-16T15:30:00 UTC"] {
+        let read = parse_time(text, TimeCtx::now());
+        assert!(!read.is_ok_and(|t| t.iso_instant.is_some()), "{text}");
+    }
 }
 
 #[test]
@@ -361,7 +362,7 @@ fn iso_datetime_high_precision_fractional_seconds() {
     let dt = t.iso_instant.expect("iso_instant");
     // Fractional seconds carry through the parse.
     assert_eq!(
-        dt.timestamp_subsec_nanos(),
+        dt.at.timestamp().subsec_nanosecond(),
         123_456_789,
         "expected nanosecond precision to survive parse"
     );
@@ -391,8 +392,8 @@ fn with_mocked_today<F: FnOnce()>(today: jiff::civil::Date, f: F) {
     use crate::time::clock::{install, uninstall, MockClock};
     use crate::time::DatumTime;
     use std::sync::Arc;
-    let utc = chrono_compat::read_as_utc(today.at(12, 0, 0, 0));
-    let dt = DatumTime::from_stored(utc, 0, Some("UTC"));
+    let noon = jiff::tz::Offset::UTC.to_timestamp(today.at(12, 0, 0, 0));
+    let dt = DatumTime::from_stored(noon.unwrap(), 0, Some("UTC"));
     install(Arc::new(MockClock::new(dt)));
     f();
     uninstall();

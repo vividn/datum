@@ -30,7 +30,9 @@ use datum_core::kit_color_rule::{self, ColorRule, RowLookup};
 use datum_core::visible::visible;
 use datum_parse::input::{handle_data_args, DataArgs, Show};
 use datum_parse::spec_keys::parse_key_decl;
-use datum_parse::time::{format_human_duration, parse_rfc3339, DatumTime, DurationPrecision};
+use datum_parse::time::{
+    format_human_duration, parse_rfc3339, DatumTime, DurationPrecision, LocalTime,
+};
 use jiff::Timestamp;
 use serde_json::{Map, Value as JsonValue};
 use std::collections::HashMap;
@@ -520,8 +522,8 @@ fn json_to_plain(v: &JsonValue) -> String {
 /// A smart date under `--iso-times`: an instant to the second in its own
 /// offset, a date as it is (da-9rda8).
 fn iso_smart_date(v: &JsonValue, today: jiff::civil::Date) -> String {
-    match v.as_str().map(chrono::DateTime::parse_from_rfc3339) {
-        Some(Ok(dt)) => dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+    match v.as_str().map(|s| LocalTime::parse(s, true)) {
+        Some(Ok(t)) => t.to_rfc3339_secs(),
         _ => dates::date_cell(json_to_plain(v), today),
     }
 }

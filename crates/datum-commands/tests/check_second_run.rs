@@ -5,14 +5,12 @@
 //! The first run, which walks every entry, is the control: the same reading
 //! must find its scans.
 
-use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::sync::Mutex;
-
-use chrono::{DateTime, Duration, TimeZone, Utc};
 use datum_core::db::Db;
 use datum_core::entry::{Entry, Verb};
 use datum_core::time::DatumTime;
 use rusqlite::ffi;
+use std::ffi::{c_int, c_uint, c_void, CStr};
+use std::sync::Mutex;
 
 /// The statements the traced run made, as written.
 static RAN: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -26,8 +24,9 @@ unsafe extern "C" fn traced(_: c_uint, _: *mut c_void, stmt: *mut c_void, _: *mu
     0
 }
 
-fn at(i: usize) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 14, 12, 0, 0).unwrap() - Duration::minutes(10 * i as i64)
+fn at(i: usize) -> jiff::Timestamp {
+    "2026-09-14T12:00:00Z".parse::<jiff::Timestamp>().unwrap()
+        - jiff::SignedDuration::from_mins(10 * i as i64)
 }
 
 fn zoned(i: usize, zone: &str) -> DatumTime {

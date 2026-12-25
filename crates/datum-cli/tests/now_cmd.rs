@@ -22,7 +22,7 @@ use datum_core::db::{
 use datum_core::entry::{Entry, Verb};
 use datum_core::test_util::{entry_builder, fresh_db};
 use datum_core::time::{DatumTime, Zone};
-use datum_parse::time::{now_timestamp, system_now};
+use datum_parse::time::{now_timestamp, system_timestamp};
 use jiff::SignedDuration;
 use serde_json::{json, Value as JsonValue};
 
@@ -458,25 +458,13 @@ fn now_dispatches_end_to_end_via_run_cli() {
 /// readable. We construct an entry whose start_time is well over 3 days
 /// in the past; the rendered "last seen" must include the ISO-date prefix
 /// rather than an hours-only ago string.
-/// da-07l3: the test used to compute its expected date via
-/// `stale_utc.with_timezone(&chrono::Local)`, which is DST-aware. The
-/// renderer goes through `DatumTime::local_time()`, which uses
-/// `FixedOffset::east_opt(offset_minutes * 60)` — the offset captured
-/// at "now" with no DST awareness. On a 60-day stale entry crossing
-/// the spring/fall DST cutover, the two computations disagree by one
-/// hour and (when that hour straddles midnight) by one day, flaking
-/// the assertion. Now `expected` runs through the exact same
-/// `FixedOffset` the renderer uses so the date strings can never
-/// drift apart.
+/// `expected` takes the offset the renderer uses, so the two dates agree
+/// across a DST change too (da-07l3).
 #[test]
 fn render_old_stopped_field_uses_iso_date_prefix() {
     let now = DatumTime::now();
     let stale_utc = now.timestamp() - SignedDuration::from_hours(1440);
-    let stale = DatumTime::from_stored(
-        datum_parse::time::chrono_compat::utc(stale_utc),
-        now.offset_minutes(),
-        now.timezone(),
-    );
+    let stale = DatumTime::from_stored(stale_utc, now.offset_minutes(), now.timezone());
     let tf = [tracked("nightlight")];
     let mut latest = HashMap::new();
     latest.insert(
@@ -494,10 +482,8 @@ fn render_old_stopped_field_uses_iso_date_prefix() {
     // The renderer reads the stale instant at its own offset in now's
     // zone, which may be across a DST change from now's (da-wd6r5).
     let render_offset = Zone::of(&now).unwrap().offset_at(stale_utc);
-    let expected = datum_parse::time::chrono_compat::utc(stale_utc)
-        .with_timezone(&render_offset)
-        .format("%Y-%m-%d")
-        .to_string();
+    let expected = render_offset.to_datetime(stale_utc).strftime("%Y-%m-%d");
+    let expected = expected.to_string();
     assert!(
         plain.contains(&expected),
         "expected ISO-date prefix {expected:?} in last-seen column, got:\n{plain}"
@@ -528,8 +514,8 @@ fn render_p1d_entry_shows_bare_date_in_last_seen_column() {
     // Midnight's own offset, as the insert path stores it: on a DST-change
     // day now's offset is the other side of the change (da-wd6r5).
     let day_start = DatumTime::from_stored(
-        datum_parse::time::chrono_compat::utc(local_today_utc),
-        zone.offset_at(local_today_utc).local_minus_utc() / 60,
+        local_today_utc,
+        zone.offset_at(local_today_utc).seconds() / 60,
         now.timezone(),
     );
     let tf = [tracked("birthday")];
@@ -579,7 +565,9 @@ fn render_p1d_entry_keeps_its_date_past_a_dst_change() {
             "2026-10-31",
         ),
     ] {
-        let at = |iso: &str| DatumTime::from_utc_and_tz(iso.parse().unwrap(), tz).unwrap();
+        let at = |iso: &str| {
+            DatumTime::from_utc_and_tz(iso.parse::<jiff::Timestamp>().unwrap(), tz).unwrap()
+        };
         let prev = install(std::sync::Arc::new(MockClock::new(at(now))));
         let tf = [tracked("birthday")];
         let mut latest = HashMap::new();
@@ -1176,7 +1164,7 @@ fn run_datum(db: &std::path::Path, env: &[(&str, &str)], args: &[&str]) -> Strin
 /// 40 minutes after midnight printed `-1d 23:52` for `20m ago` and the
 /// column widened (da-0ekq7). IANA's `Etc/GMT` signs are inverted.
 fn noon_zone() -> String {
-    let secs = system_now().timestamp();
+    let secs = system_timestamp().as_second();
     let offset = 12 - secs / 3600 % 24;
     format!("Etc/GMT{:+}", -offset)
 }

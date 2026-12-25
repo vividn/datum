@@ -255,7 +255,7 @@ mod tests {
     fn the_spellings_are_zones_keeping_one_clock() {
         assert!(SPELLINGS.windows(2).all(|w| w[0].0 < w[1].0));
         let offset = |zone: &str, month: u32| {
-            let at = format!("2025-{month:02}-01T00:00:00Z").parse();
+            let at = format!("2025-{month:02}-01T00:00:00Z").parse::<jiff::Timestamp>();
             DatumTime::from_utc_and_tz(at.unwrap(), zone)
                 .unwrap()
                 .offset_minutes()

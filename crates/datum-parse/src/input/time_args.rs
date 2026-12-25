@@ -354,11 +354,11 @@ fn edit_distance(a: &str, b: &str) -> usize {
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
 
     /// Fixed "now" matching datum's test harness: 2020-05-10 15:25:30Z.
     fn reference_now() -> DatumTime {
-        let utc: DateTime<Utc> = "2020-05-10T15:25:30Z".parse().unwrap();
+        let utc: Timestamp = "2020-05-10T15:25:30Z".parse().unwrap();
         DatumTime::from_utc_and_tz(utc, "UTC").unwrap()
     }
 
@@ -367,8 +367,8 @@ mod tests {
     }
 
     fn assert_utc(got: &TimeFromArgs, expected: &str) {
-        let expected: DateTime<Utc> = expected.parse().unwrap();
-        assert_eq!(got.time.as_ref().unwrap().utc(), expected);
+        let expected: Timestamp = expected.parse().unwrap();
+        assert_eq!(got.time.as_ref().unwrap().timestamp(), expected);
     }
 
     // ── returns "now" unchanged ─────────────────────────────────────────
@@ -432,8 +432,8 @@ mod tests {
         a.time = Some("2024-03-16T15:30:00.123456789Z".into());
         let got = build(a);
         let utc = got.time.unwrap().utc();
-        assert_eq!(utc.timestamp(), 1_710_603_000);
-        assert_eq!(utc.timestamp_subsec_nanos(), 123_456_789);
+        assert_eq!(utc.timestamp().as_second(), 1_710_603_000);
+        assert_eq!(utc.timestamp().subsec_nanosecond(), 123_456_789);
     }
 
     #[test]
@@ -522,7 +522,7 @@ mod tests {
         // Each name reads back as the offset it says, `Etc/GMT`'s POSIX sign
         // included, so a row holding either resolves (no migration).
         let at = DatumTime::from_utc_and_tz;
-        let utc = "2024-06-18T20:42:00Z".parse().unwrap();
+        let utc: Timestamp = "2024-06-18T20:42:00Z".parse().unwrap();
         assert_eq!(at(utc, "UTC+2").unwrap().offset_minutes(), 120);
         assert_eq!(at(utc, "UTC-9:30").unwrap().offset_minutes(), -570);
         assert_eq!(at(utc, "Etc/GMT-2").unwrap().offset_minutes(), 120);
@@ -637,7 +637,7 @@ mod tests {
         ] {
             let err = a.build(&reference_now()).expect_err("no clock");
             assert!(err.to_string().contains("needs a clock"), "{a:?}: {err}");
-            let ctx = TimeCtx::at(crate::time::chrono_compat::civil(&reference_now().utc()));
+            let ctx = TimeCtx::at(reference_now().civil());
             assert!(a.builder_anchored(ctx).is_ok(), "{a:?}");
         }
         // A clock, by any spelling, or no day.
@@ -661,7 +661,9 @@ mod tests {
     #[test]
     fn a_day_shift_is_a_calendar_day_beside_a_dst_change() {
         let berlin = |now: &str, a: TimeArgs| {
-            let now = DatumTime::from_utc_and_tz(now.parse().unwrap(), "Europe/Berlin").unwrap();
+            let now =
+                DatumTime::from_utc_and_tz(now.parse::<Timestamp>().unwrap(), "Europe/Berlin")
+                    .unwrap();
             let t = a.build(&now).unwrap().time.unwrap();
             t.civil().strftime("%F %T").to_string()
         };
@@ -848,7 +850,7 @@ mod tests {
     #[test]
     fn iana_tz_before_and_after_dst() {
         // Chicago DST in 2018 began 2018-03-11. Before: UTC-6; after: UTC-5.
-        let utc: DateTime<Utc> = "2020-05-10T15:25:30Z".parse().unwrap();
+        let utc: Timestamp = "2020-05-10T15:25:30Z".parse().unwrap();
         let reference = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
 
         let mut a = TimeArgs::default();
@@ -956,7 +958,7 @@ mod tests {
     fn direction_future_at_tie_picks_tomorrow() {
         // Reference at exactly 03:00:00 → `-t 3+` resolves into the future,
         // i.e. tomorrow 03:00. Documented tie-break.
-        let utc: DateTime<Utc> = "2020-05-10T03:00:00Z".parse().unwrap();
+        let utc: Timestamp = "2020-05-10T03:00:00Z".parse().unwrap();
         let reference = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         let mut a = TimeArgs::default();
         a.time = Some("3+".into());
@@ -967,7 +969,7 @@ mod tests {
     fn direction_past_at_tie_picks_yesterday() {
         // Symmetric tie-break for `-`: at exactly 03:00:00, `-t 3-`
         // resolves into the past (yesterday 03:00).
-        let utc: DateTime<Utc> = "2020-05-10T03:00:00Z".parse().unwrap();
+        let utc: Timestamp = "2020-05-10T03:00:00Z".parse().unwrap();
         let reference = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         let mut a = TimeArgs::default();
         a.time = Some("3-".into());
@@ -978,7 +980,7 @@ mod tests {
     fn direction_one_second_before_candidate_treated_as_past() {
         // 02:59:59 — candidate 03:00 is one second in the future.
         // `-t 3+` keeps today; `-t 3-` rolls back to yesterday.
-        let utc: DateTime<Utc> = "2020-05-10T02:59:59Z".parse().unwrap();
+        let utc: Timestamp = "2020-05-10T02:59:59Z".parse().unwrap();
         let reference = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         let mut a = TimeArgs::default();
         a.time = Some("3+".into());
@@ -992,7 +994,7 @@ mod tests {
     fn direction_one_second_after_candidate_treated_as_future() {
         // 03:00:01 — candidate 03:00 is one second in the past.
         // `-t 3+` rolls forward to tomorrow; `-t 3-` keeps today.
-        let utc: DateTime<Utc> = "2020-05-10T03:00:01Z".parse().unwrap();
+        let utc: Timestamp = "2020-05-10T03:00:01Z".parse().unwrap();
         let reference = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         let mut a = TimeArgs::default();
         a.time = Some("3+".into());
@@ -1193,8 +1195,8 @@ mod tests {
             ("-3d", "2020-05-07T15:25:30Z"),
         ] {
             let got = time_in_chicago(t).unwrap_or_else(|e| panic!("{t:?}: {e}"));
-            let want: DateTime<Utc> = want.parse().unwrap();
-            assert_eq!(got.time.unwrap().utc(), want, "-t {t:?}");
+            let want: Timestamp = want.parse().unwrap();
+            assert_eq!(got.time.unwrap().timestamp(), want, "-t {t:?}");
         }
     }
 

@@ -18,7 +18,6 @@
 //! file is whole and the slot's previous file removed only after that, so a
 //! run killed anywhere leaves an index naming whole files.
 
-use datum_parse::time::chrono_compat::utc;
 use jiff::{SignedDuration, Timestamp};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -353,8 +352,7 @@ fn rotate(
             // Slot 0's own period, or a clock that went back before it.
             _ => {
                 let until = first.backup_time.plus(SignedDuration::from_secs(every));
-                let doc =
-                    json!({ "slot": null, "until": utc(until), "written": [], "removed": [] });
+                let doc = json!({ "slot": null, "until": datum_parse::time::Instant::from(until), "written": [], "removed": [] });
                 let text = match now < first.backup_time {
                     true => format!(
                         "The clock is behind slot 0's backup ({}): nothing written.\n",

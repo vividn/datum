@@ -4,6 +4,7 @@
 //! update_core / log_entry can share the per-batch state-probe cache without
 //! pulling in the dispatch shell.
 
+use datum_parse::time::{Instant, Zone};
 use jiff::Timestamp;
 use std::collections::{HashMap, HashSet};
 
@@ -12,7 +13,6 @@ use datum_core::{
     entry::Entry,
     field_spec::{resolve_positions, FieldSpec, ResolvedPosition},
 };
-use datum_parse::time::chrono_compat::timestamp;
 
 use crate::render::RenderContext;
 
@@ -42,10 +42,17 @@ pub(crate) fn field_positions(
     Ok(resolve_positions(&all, fields.iter().map(|f| f.to_string())).positions)
 }
 
+/// The midnight a UTC clock reads `day` at.
+pub(crate) fn utc_midnight(day: jiff::civil::Date) -> Timestamp {
+    Zone::Fixed(jiff::tz::Offset::UTC)
+        .resolve(day.into())
+        .for_boundary()
+}
+
 /// The instant `ms` after 1970, at [`Timestamp`]'s edge past its range;
-/// `None` past chrono's.
+/// `None` past an [`Instant`]'s.
 pub(crate) fn from_millis(ms: i64) -> Option<Timestamp> {
-    chrono::DateTime::from_timestamp_millis(ms).map(timestamp)
+    Instant::from_millis(ms).map(Instant::timestamp)
 }
 
 /// Query window shared by the live render surfaces — dayview's day builder
@@ -176,7 +183,6 @@ pub(crate) fn rasterize_to_png(svg_xml: &str) -> anyhow::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
     use datum_core::test_util::{entry_builder, fresh_db};
     use datum_parse::time::now_timestamp;
 
@@ -186,11 +192,11 @@ mod tests {
     #[test]
     fn table_contexts_carry_resolvable_quick_ordinals() {
         let db = fresh_db();
-        let base: chrono::DateTime<Utc> = "2026-05-01T12:00:00Z".parse().unwrap();
+        let base: jiff::Timestamp = "2026-05-01T12:00:00Z".parse().unwrap();
         let entries: Vec<Entry> = (0..4)
             .map(|i| {
                 entry_builder("mood")
-                    .time_start_utc(timestamp(base + chrono::Duration::minutes(i)))
+                    .time_start_utc(base + jiff::SignedDuration::from_mins(i))
                     .insert(&db)
             })
             .collect();
@@ -218,15 +224,13 @@ mod tests {
     #[test]
     fn table_contexts_mark_a_row_with_supersedees() {
         let db = fresh_db();
-        let base: chrono::DateTime<Utc> = "2026-05-01T12:00:00Z".parse().unwrap();
-        let winner = entry_builder("mood")
-            .time_start_utc(timestamp(base))
-            .insert(&db);
+        let base: jiff::Timestamp = "2026-05-01T12:00:00Z".parse().unwrap();
+        let winner = entry_builder("mood").time_start_utc(base).insert(&db);
         let bystander = entry_builder("mood")
-            .time_start_utc(timestamp(base + chrono::Duration::minutes(5)))
+            .time_start_utc(base + jiff::SignedDuration::from_mins(5))
             .insert(&db);
         let loser = entry_builder("mood")
-            .time_start_utc(timestamp(base + chrono::Duration::minutes(9)))
+            .time_start_utc(base + jiff::SignedDuration::from_mins(9))
             .insert(&db);
         db.conn()
             .execute(
@@ -251,11 +255,11 @@ mod tests {
     #[test]
     fn the_pure_ordinal_map_agrees_with_the_query() {
         let db = fresh_db();
-        let base: chrono::DateTime<Utc> = "2026-05-01T12:00:00Z".parse().unwrap();
+        let base: jiff::Timestamp = "2026-05-01T12:00:00Z".parse().unwrap();
         let mut entries: Vec<Entry> = (0..6)
             .map(|i| {
                 entry_builder(if i % 2 == 0 { "mood" } else { "work" })
-                    .time_start_utc(timestamp(base + chrono::Duration::minutes(i)))
+                    .time_start_utc(base + jiff::SignedDuration::from_mins(i))
                     .insert(&db)
             })
             .collect();
@@ -263,7 +267,7 @@ mod tests {
         // exercised rather than assumed.
         entries.push(
             entry_builder("aaa")
-                .time_start_utc(timestamp(base + chrono::Duration::minutes(5)))
+                .time_start_utc(base + jiff::SignedDuration::from_mins(5))
                 .insert(&db),
         );
         assert_eq!(

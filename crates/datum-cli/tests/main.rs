@@ -74,6 +74,7 @@ mod e2e_subprocess;
 mod edit_cmd;
 mod ensure_last_state;
 mod env_table_coverage;
+mod exact_times;
 mod field_arrays;
 mod field_conflict;
 mod field_key_slot;

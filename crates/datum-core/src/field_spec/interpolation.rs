@@ -32,7 +32,6 @@ use serde_json::Value as JsonValue;
 
 use crate::entry::{Entry, SHORT_HID_LEN};
 use crate::error::{DatumError, Result};
-use crate::time::chrono_compat::utc;
 use crate::time::DatumTime;
 
 /// Default delimiter used when `--id-delimiter` is not provided.
@@ -371,12 +370,11 @@ pub fn column_value(key: &str, ctx: &InterpolationContext) -> Option<String> {
         // `field:<at>` of the same instant.
         "create_time" => ctx
             .create_time
-            .map(|t| format!("{}c", entry_id::render_stamp(&utc(*t))))
+            .map(|t| format!("{}c", entry_id::render_stamp(*t)))
             .unwrap_or_default(),
-        "modify_time" => prefix_when_present(
-            ctx.modify_time.map(|t| entry_id::render_stamp(&utc(*t))),
-            'm',
-        ),
+        "modify_time" => {
+            prefix_when_present(ctx.modify_time.map(|t| entry_id::render_stamp(*t)), 'm')
+        }
         _ => match key.strip_prefix("hid:").map(str::parse::<usize>) {
             Some(Ok(n)) if n >= SHORT_HID_LEN => ctx.hid.chars().take(n).collect(),
             Some(_) => String::new(),
@@ -855,7 +853,7 @@ mod tests {
     #[test]
     fn interpolate_at_has_no_suffix() {
         let dt: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
-        let occur = DatumTime::from_utc_and_tz(utc(dt), "UTC").unwrap();
+        let occur = DatumTime::from_utc_and_tz(dt, "UTC").unwrap();
         let ctx = InterpolationContext {
             field: "f",
             extra_data: None,
@@ -883,7 +881,7 @@ mod tests {
     fn interpolate_at_renders_bare_local_date_for_p1d() {
         // 2026-09-01 00:00 in Europe/Berlin == 2026-08-31T22:00:00Z.
         let dt: Timestamp = "2026-08-31T22:00:00Z".parse().unwrap();
-        let occur = DatumTime::from_utc_and_tz(utc(dt), "Europe/Berlin").unwrap();
+        let occur = DatumTime::from_utc_and_tz(dt, "Europe/Berlin").unwrap();
         let ctx = InterpolationContext {
             at: Some(&occur),
             at_uncertainty: Some("P1D"),
@@ -898,7 +896,7 @@ mod tests {
     #[test]
     fn interpolate_at_keeps_full_stamp_for_other_precisions() {
         let dt: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
-        let occur = DatumTime::from_utc_and_tz(utc(dt), "UTC").unwrap();
+        let occur = DatumTime::from_utc_and_tz(dt, "UTC").unwrap();
         let ctx = InterpolationContext {
             at: Some(&occur),
             at_uncertainty: Some("PT5M"),
@@ -1079,7 +1077,7 @@ mod tests {
     #[test]
     fn interpolate_camelcase_occurtime_aliases_at() {
         let dt: Timestamp = "2026-05-13T15:00:00Z".parse().unwrap();
-        let occur = DatumTime::from_utc_and_tz(utc(dt), "UTC").unwrap();
+        let occur = DatumTime::from_utc_and_tz(dt, "UTC").unwrap();
         let ctx = InterpolationContext {
             field: "task",
             extra_data: None,

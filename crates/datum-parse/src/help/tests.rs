@@ -1211,7 +1211,7 @@ fn build_time_args(argv: &str) -> crate::Result<crate::input::time_args::TimeFro
     // parse as the entry's state, not as time.
     assert!(args.rest.is_empty(), "`{argv}` leaves {:?} over", args.rest);
     let now = crate::DatumTime::from_utc_and_tz(
-        "2020-05-10T15:25:30Z".parse().unwrap(),
+        "2020-05-10T15:25:30Z".parse::<jiff::Timestamp>().unwrap(),
         "America/Chicago",
     )?;
     args.time.build(&now)

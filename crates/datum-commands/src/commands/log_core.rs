@@ -18,8 +18,7 @@ use datum_core::{
 };
 use datum_parse::input::{split_key_value, TimeArgs};
 use datum_parse::spec_keys::{parse_key_decl, KeyKind, SpecKeyWords};
-use datum_parse::time::chrono_compat::utc;
-use datum_parse::time::{now_timestamp, utc_now};
+use datum_parse::time::now_timestamp;
 use jiff::Timestamp;
 use serde_json::{json, Value as JsonValue};
 use std::collections::BTreeMap;
@@ -222,7 +221,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         }
     }
     let created = (args.time.omit_timestamp)
-        .then(|| now.at_utc(utc(crate::args::own_create_time(now.timestamp()))))
+        .then(|| now.at_utc(crate::args::own_create_time(now.timestamp())))
         .transpose()?;
     let base = match &created {
         Some(now) if args.time.timezone.is_none() => Some(now.clone()),
@@ -1162,7 +1161,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             declare.as_ref(),
             Some(&|tx, e| {
                 if let (true, Some(t)) = (edit_at_now, e.at.as_mut()) {
-                    *t = t.at_utc(t.utc().max(utc_now()))?;
+                    *t = t.at_utc(t.utc().max(now_timestamp().into()))?;
                     if let Some(id) = e.id_structure.clone() {
                         let body = field_spec::interpolate(
                             &id,
@@ -2729,12 +2728,10 @@ mod tests {
                 later,
                 ..TimeArgs::default()
             };
-            build_time_from_flags(&time, datum_parse::time::chrono_compat::timestamp(at))
-                .unwrap()
-                .utc()
+            build_time_from_flags(&time, at).unwrap().utc()
         };
         let first = read(false);
-        clock.advance(chrono::Duration::seconds(2));
+        clock.advance(jiff::SignedDuration::from_secs(2));
         let second = read(true);
         uninstall();
         assert_eq!(first, second);
@@ -2773,7 +2770,7 @@ mod tests {
         let base = build_time_from_flags(&args.time, DatumTime::now().timestamp()).unwrap();
         let dur = parse_duration("8h").unwrap();
         let end_utc = base.plus(dur);
-        let diff_secs = (end_utc - base.utc()).num_seconds();
+        let diff_secs = end_utc.since(base.utc()).as_secs();
         assert_eq!(diff_secs, 8 * 3600);
         // Ensure dispatch doesn't error
         log_entry(Action::Start, args, &db).unwrap();
@@ -2798,26 +2795,25 @@ mod tests {
     /// end_time=11:00` producing dur=11h.
     #[test]
     fn parse_add_time_value_clock_time_anchors_to_base_date() {
-        use chrono::{TimeZone, Utc};
         let base = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 5, 21, 13, 31, 12).unwrap(),
+            "2026-05-21T13:31:12Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );
         // Post-infer normalized form.
         let got = parse_add_time_value(&JsonValue::String("11:00:00".into()), &base).unwrap();
-        let want = Utc.with_ymd_and_hms(2026, 5, 21, 11, 0, 0).unwrap();
-        assert_eq!(got.utc(), want, "expected 11:00 today, got {got:?}");
+        let want = "2026-05-21T11:00:00Z".parse::<jiff::Timestamp>().unwrap();
+        assert_eq!(got.timestamp(), want, "expected 11:00 today, got {got:?}");
 
         // Pre-infer raw form lands here too.
         let got = parse_add_time_value(&JsonValue::String("11:00".into()), &base).unwrap();
-        assert_eq!(got.utc(), want);
+        assert_eq!(got.timestamp(), want);
 
         // Plain integer → hour.
         let got = parse_add_time_value(&JsonValue::String("8".into()), &base).unwrap();
         assert_eq!(
-            got.utc(),
-            Utc.with_ymd_and_hms(2026, 5, 21, 8, 0, 0).unwrap()
+            got.timestamp(),
+            "2026-05-21T08:00:00Z".parse::<jiff::Timestamp>().unwrap()
         );
     }
 
@@ -2825,28 +2821,27 @@ mod tests {
     /// duration" semantics — the clock-time path must not regress them.
     #[test]
     fn parse_add_time_value_signed_duration_still_shifts_base() {
-        use chrono::{TimeZone, Utc};
         let base = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 5, 21, 13, 31, 12).unwrap(),
+            "2026-05-21T13:31:12Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );
         let got = parse_add_time_value(&JsonValue::String("-5m".into()), &base).unwrap();
         assert_eq!(
-            got.utc(),
-            Utc.with_ymd_and_hms(2026, 5, 21, 13, 26, 12).unwrap()
+            got.timestamp(),
+            "2026-05-21T13:26:12Z".parse::<jiff::Timestamp>().unwrap()
         );
 
         let got = parse_add_time_value(&JsonValue::String("+1h".into()), &base).unwrap();
         assert_eq!(
-            got.utc(),
-            Utc.with_ymd_and_hms(2026, 5, 21, 14, 31, 12).unwrap()
+            got.timestamp(),
+            "2026-05-21T14:31:12Z".parse::<jiff::Timestamp>().unwrap()
         );
 
         let got = parse_add_time_value(&JsonValue::String("-30s".into()), &base).unwrap();
         assert_eq!(
-            got.utc(),
-            Utc.with_ymd_and_hms(2026, 5, 21, 13, 30, 42).unwrap()
+            got.timestamp(),
+            "2026-05-21T13:30:42Z".parse::<jiff::Timestamp>().unwrap()
         );
     }
 
@@ -2855,9 +2850,8 @@ mod tests {
     /// fallback added to the base, is refused.
     #[test]
     fn parse_add_time_value_is_the_t_grammar_and_no_more() {
-        use chrono::{TimeZone, Utc};
         let base = DatumTime::from_utc_and_tz(
-            Utc.with_ymd_and_hms(2026, 10, 25, 11, 0, 0).unwrap(),
+            "2026-10-25T11:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             "Europe/Berlin",
         )
         .unwrap();
@@ -2866,8 +2860,8 @@ mod tests {
         // Across the DST change the offset is the instant's, not the base's.
         let got = parse("2026-10-01T10:00:00+02:00").unwrap();
         assert_eq!(
-            got.utc(),
-            Utc.with_ymd_and_hms(2026, 10, 1, 8, 0, 0).unwrap()
+            got.timestamp(),
+            "2026-10-01T08:00:00Z".parse::<jiff::Timestamp>().unwrap()
         );
         assert_eq!((got.offset_minutes(), base.offset_minutes()), (120, 60));
 

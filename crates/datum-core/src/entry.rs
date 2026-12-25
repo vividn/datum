@@ -17,7 +17,6 @@ use datum_parse::entry_id;
 use crate::dur::{Dur, DurSpan};
 use crate::error::DatumError;
 use crate::ids::{Hid, Slug};
-use crate::time::chrono_compat::{timestamp, utc};
 use crate::time::rfc3339::serde_utc;
 use crate::time::{now_timestamp, DatumTime};
 
@@ -492,7 +491,7 @@ impl Entry {
     pub fn leading_edge_utc(&self) -> Option<Timestamp> {
         let occur = self.at.as_ref()?;
         Some(match self.dur.as_ref().map(|d| &d.span) {
-            Some(DurSpan::Of(d)) => timestamp(occur.plus(-*d)),
+            Some(DurSpan::Of(d)) => occur.plus(-*d).timestamp(),
             _ => occur.timestamp(),
         })
     }
@@ -513,7 +512,7 @@ impl Entry {
         let occur = self.at.as_ref()?;
         // The offset at the start, which a DST change can part from the end's.
         // Render-only path — drop to None on unknown-tz.
-        occur.at_utc(utc(self.computed_start_utc()?)).ok()
+        occur.at_utc(self.computed_start_utc()?).ok()
     }
 
     /// Coarse shape classifier derived from `dur`. Replaces the v=19
@@ -599,12 +598,7 @@ pub(crate) fn compat_dur_secs(s: &str) -> Option<i64> {
 /// insert path overrides it with the field's `id_structure` template.
 pub fn build_slug(field: &str, time: Option<&DatumTime>, create_time: &Timestamp) -> Slug {
     let precision = time.and_then(|t| t.uncertainty.as_deref());
-    Slug(entry_id::build_slug(
-        field,
-        time,
-        precision,
-        &utc(*create_time),
-    ))
+    Slug(entry_id::build_slug(field, time, precision, *create_time))
 }
 
 #[cfg(test)]
@@ -613,7 +607,11 @@ mod tests {
     use crate::time::DatumTime;
 
     fn fixed_time() -> DatumTime {
-        DatumTime::from_utc_and_tz("2026-01-02T03:04:05Z".parse().unwrap(), "UTC").unwrap()
+        DatumTime::from_utc_and_tz(
+            "2026-01-02T03:04:05Z".parse::<jiff::Timestamp>().unwrap(),
+            "UTC",
+        )
+        .unwrap()
     }
 
     /// The SQL clause hides a row whose marker is JSON `true` or `1`, and

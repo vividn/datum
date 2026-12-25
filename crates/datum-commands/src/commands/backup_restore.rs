@@ -1196,8 +1196,8 @@ mod tests {
         value: serde_json::Value,
         extra: Option<serde_json::Value>,
     ) -> datum_core::entry::Entry {
-        let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let utc = base + chrono::Duration::seconds(secs_offset);
+        let base: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
+        let utc = base + jiff::SignedDuration::from_secs(secs_offset);
         let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new(field, Verb::Point, Some(value), extra, Some(t), None, "d1")
     }
@@ -1529,8 +1529,8 @@ mod tests {
         // Pre-populate dst with the SAME logical row from a different device.
         // Same content_hash, different client_id.
         let dst = Db::open_in_memory().unwrap();
-        let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let t = DatumTime::from_stored(base + chrono::Duration::seconds(100), 0, Some("UTC"));
+        let base: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
+        let t = DatumTime::from_stored(base + jiff::SignedDuration::from_secs(100), 0, Some("UTC"));
         let dup = Entry::new(
             "mood",
             Verb::Point,
@@ -2612,8 +2612,8 @@ mod tests {
             .filter(|e| e.field == "notes")
             .collect();
         assert_eq!(live.len(), 1);
-        let retimed = notes.at.as_ref().unwrap().utc() + chrono::Duration::hours(1);
-        assert_eq!(live[0].at.as_ref().unwrap().utc(), retimed);
+        let retimed = notes.at.as_ref().unwrap().timestamp() + jiff::SignedDuration::from_hours(1);
+        assert_eq!(live[0].at.as_ref().unwrap().timestamp(), retimed);
         std::fs::remove_file(&path).ok();
     }
 
@@ -2641,9 +2641,9 @@ mod tests {
         let n = 10_000usize;
         let entries: Vec<_> = (0..n)
             .map(|i| {
-                let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
+                let base: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
                 let t = DatumTime::from_stored(
-                    base + chrono::Duration::seconds(i as i64),
+                    base + jiff::SignedDuration::from_secs(i as i64),
                     0,
                     Some("UTC"),
                 );

@@ -1,6 +1,5 @@
 //! `DatumTime` — the canonical timestamp stored on every entry.
 
-use chrono::{DateTime, Datelike, Utc};
 use jiff::civil;
 use jiff::tz::{Offset, TimeZone};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
@@ -9,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::entry_id::DATE_ONLY_PRECISION;
 use crate::error::Result;
 use crate::time::builder::{in_calendar, outside_calendar};
-use crate::time::chrono_compat::{self, duration, timestamp, utc};
 use crate::time::date::ymd;
+use crate::time::instant::{offset_of, Instant, LocalTime};
 use crate::time::resolve::{iana, Zone};
 
 /// A time as stored: jiff's [`ZonedDateTime`], an instant in a zone, whose offset is
@@ -53,7 +52,7 @@ pub struct DatumTime {
 /// A [`DatumTime`] as JSON says it (`edit`, `jsonl`, an entry in a file).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Row {
-    utc: DateTime<Utc>,
+    utc: Instant,
     offset_minutes: i32,
     timezone: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -78,6 +77,13 @@ impl From<DatumTime> for Row {
     }
 }
 
+/// Its zone unknown.
+impl From<LocalTime> for DatumTime {
+    fn from(t: LocalTime) -> Self {
+        DatumTime::from_stored(t.at, t.offset.seconds() / 60, None)
+    }
+}
+
 /// By instant, offset and zone name: `ZonedDateTime`'s own is by instant alone.
 impl PartialEq for DatumTime {
     fn eq(&self, other: &Self) -> bool {
@@ -99,8 +105,13 @@ impl DatumTime {
     /// The time a row says, exactly: its instant, its offset in minutes and
     /// its zone name, `None` where the zone is unknown. To name a zone and have
     /// its offset, [`from_utc_and_tz`](Self::from_utc_and_tz).
-    pub fn from_stored(utc: DateTime<Utc>, offset_minutes: i32, timezone: Option<&str>) -> Self {
-        let at = timestamp(utc);
+    pub fn from_stored(
+        utc: impl Into<Instant>,
+        offset_minutes: i32,
+        timezone: Option<&str>,
+    ) -> Self {
+        let utc = utc.into();
+        let at = utc.timestamp();
         let zone = timezone
             .and_then(iana)
             .filter(|zone| zone.to_offset(at).seconds() / 60 == offset_minutes)
@@ -123,11 +134,9 @@ impl DatumTime {
 
     /// Construct `DatumTime` from a UTC instant and a zone name
     /// ([`Zone::named`]). Returns `InvalidTime` if the name isn't recognised.
-    pub fn from_utc_and_tz(utc: DateTime<Utc>, timezone: &str) -> Result<Self> {
-        let offset = Zone::named(timezone)?
-            .offset_at(timestamp(utc))
-            .local_minus_utc()
-            / 60;
+    pub fn from_utc_and_tz(utc: impl Into<Instant>, timezone: &str) -> Result<Self> {
+        let utc = utc.into();
+        let offset = (Zone::named(timezone)?.offset_at(utc.timestamp())).seconds() / 60;
         Ok(Self::from_stored(utc, offset, Some(timezone)))
     }
 
@@ -136,11 +145,11 @@ impl DatumTime {
         self
     }
 
-    fn says(&self) -> (DateTime<Utc>, i32, Option<&str>) {
+    fn says(&self) -> (Instant, i32, Option<&str>) {
         match self.row.as_deref() {
             Some(r) => (r.utc, r.offset_minutes, r.timezone.as_deref()),
             None => (
-                utc(self.zoned.timestamp()),
+                self.zoned.timestamp().into(),
                 self.zoned.offset().seconds() / 60,
                 self.zoned.time_zone().iana_name(),
             ),
@@ -153,8 +162,8 @@ impl DatumTime {
         self.zoned.timestamp()
     }
 
-    /// The instant.
-    pub fn utc(&self) -> DateTime<Utc> {
+    /// The instant, exactly.
+    pub fn utc(&self) -> Instant {
         self.says().0
     }
 
@@ -178,7 +187,7 @@ impl DatumTime {
     /// This time moved to `utc` in its own zone, with the zone's offset there,
     /// or in the same offset where the zone is unknown. Returns `InvalidTime`
     /// if its zone isn't a name [`Zone::named`] reads.
-    pub fn at_utc(&self, utc: DateTime<Utc>) -> Result<Self> {
+    pub fn at_utc(&self, utc: impl Into<Instant>) -> Result<Self> {
         let moved = match self.timezone() {
             Some(name) => Self::from_utc_and_tz(utc, name)?,
             None => Self::from_stored(utc, self.offset_minutes(), None),
@@ -190,7 +199,7 @@ impl DatumTime {
     /// `InvalidTime`, naming where it would land, on a day no typed time may
     /// have ([`TimeBuilder::in_range`](super::TimeBuilder::in_range)).
     pub fn shifted(&self, by: SignedDuration) -> Result<Self> {
-        let Some(utc) = self.utc().checked_add_signed(duration(by)) else {
+        let Some(utc) = self.utc().checked_add(by) else {
             return Err(outside_calendar(format!(
                 "{} shifted by {by:#}",
                 self.utc()
@@ -209,17 +218,17 @@ impl DatumTime {
         }
     }
 
-    fn placed(&self, utc: DateTime<Utc>) -> Result<Self> {
-        // `civil` cannot read the last day of chrono's own range.
-        if utc.year().abs() <= 9999 {
-            let moved = self.at_utc(utc)?;
-            let day = moved.civil().date();
-            return match in_calendar(day) {
-                true => Ok(moved),
-                false => Err(outside_calendar(ymd(day))),
-            };
+    fn placed(&self, utc: Instant) -> Result<Self> {
+        // At its edge, `civil` cannot say the day.
+        if [civil::DateTime::MIN, civil::DateTime::MAX].contains(&utc.civil(Offset::UTC)) {
+            return Err(outside_calendar(utc));
         }
-        Err(outside_calendar(utc))
+        let moved = self.at_utc(utc)?;
+        let day = moved.civil().date();
+        match in_calendar(day) {
+            true => Ok(moved),
+            false => Err(outside_calendar(ymd(day))),
+        }
     }
 
     /// A whole day rather than an instant: its uncertainty is the date-only
@@ -232,28 +241,25 @@ impl DatumTime {
     /// full day, whole days are calendar days in its zone, so one is 23 or
     /// 25 h across a DST change; any other duration is elapsed time. Past the
     /// calendar it is the calendar's edge.
-    pub fn plus(&self, by: SignedDuration) -> DateTime<Utc> {
+    pub fn plus(&self, by: SignedDuration) -> Instant {
         self.days_after(by)
-            .or_else(|| self.utc().checked_add_signed(duration(by)))
+            .or_else(|| self.utc().checked_add(by))
             .unwrap_or(match by.is_negative() {
-                true => DateTime::<Utc>::MIN_UTC,
-                false => DateTime::<Utc>::MAX_UTC,
+                true => Instant::MIN,
+                false => Instant::MAX,
             })
     }
 
     /// Midnight whole calendar days `by` from a full day, `None` for any other
     /// start or duration, or past `civil`'s years.
-    fn days_after(&self, by: SignedDuration) -> Option<DateTime<Utc>> {
+    fn days_after(&self, by: SignedDuration) -> Option<Instant> {
         let whole = by.as_secs() % 86_400 == 0 && by.subsec_nanos() == 0;
         if !self.is_full_day() || by.is_zero() || !whole {
             return None;
         }
         let zone = Zone::of(self).ok()?;
-        let day = chrono_compat::local_naive(&zone, self.utc())
-            .date()
-            .checked_add(by)
-            .ok()?;
-        Some(utc(zone.resolve(day.into()).for_boundary()))
+        let day = zone.wall(self.utc()).date().checked_add(by).ok()?;
+        Some(zone.resolve(day.into()).for_boundary().into())
     }
 
     /// The duration from `start` to this time, none where it is before it:
@@ -263,7 +269,7 @@ impl DatumTime {
             true => (self.civil().date())
                 .duration_since(start.civil().date())
                 .as_secs(),
-            false => (self.utc() - start.utc()).num_seconds(),
+            false => self.utc().since(start.utc()).as_secs(),
         };
         SignedDuration::from_secs(secs.max(0))
     }
@@ -276,23 +282,21 @@ impl DatumTime {
         let Some(name) = self.timezone() else {
             return Ok(None);
         };
-        Ok(Some(
-            Zone::named(name)?
-                .offset_at(self.timestamp())
-                .local_minus_utc()
-                / 60,
-        ))
+        let offset = Zone::named(name)?.offset_at(self.timestamp());
+        Ok(Some(offset.seconds() / 60))
     }
 
-    pub fn local_time(&self) -> DateTime<chrono::FixedOffset> {
-        let offset = chrono::FixedOffset::east_opt(self.offset_minutes().saturating_mul(60))
-            .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
-        self.utc().with_timezone(&offset)
+    /// The instant on its own clock; on UTC's where the offset is no clock's.
+    pub fn local_time(&self) -> LocalTime {
+        LocalTime {
+            at: self.utc(),
+            offset: offset_of(self.offset_minutes().saturating_mul(60)).unwrap_or(Offset::UTC),
+        }
     }
 
     /// What the wall clock read, in its own zone.
     pub fn civil(&self) -> civil::DateTime {
-        chrono_compat::civil(&self.local_time())
+        self.local_time().civil()
     }
 
     /// The instant as v2's `toDatumTime` writes it into an entry's data:
@@ -306,7 +310,7 @@ impl DatumTime {
             _ => serde_json::json!(f64::from(minutes) / 60.0),
         };
         let mut v = serde_json::json!({
-            "utc": self.utc().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
+            "utc": self.utc().text(None, Some(3)),
             "o": o,
         });
         if let Some(tz) = self.timezone() {
@@ -323,7 +327,7 @@ impl DatumTime {
     ///
     /// [`to_v2_json`]: Self::to_v2_json
     pub fn from_v2_json(v: &serde_json::Value) -> Option<Self> {
-        let utc = v.get("utc")?.as_str()?.parse().ok()?;
+        let utc: Instant = v.get("utc")?.as_str()?.parse().ok()?;
         let offset = v["o"].as_f64().map_or(0, |o| (o * 60.0).round() as i32);
         Some(DatumTime::from_stored(utc, offset, v["tz"].as_str()))
     }
@@ -350,8 +354,9 @@ impl DatumTime {
 mod tests {
     use super::*;
 
-    fn at(s: &str) -> DateTime<Utc> {
-        s.parse::<DateTime<Utc>>().unwrap()
+    /// Read by jiff, not by the parser under test.
+    fn at(s: &str) -> Timestamp {
+        s.parse().unwrap()
     }
 
     /// da_he4rvtji: the last day is the wall clock's, and a stored time past
@@ -361,7 +366,8 @@ mod tests {
         let t = |utc, tz| DatumTime::from_utc_and_tz(at(utc), tz).unwrap();
         let hours = SignedDuration::from_hours;
         let last = t("9999-12-29T12:00:00Z", "UTC");
-        assert_eq!(last.shifted(hours(11)).unwrap().utc(), last.plus(hours(11)));
+        let later = at("9999-12-29T23:00:00Z");
+        assert_eq!(last.shifted(hours(11)).unwrap().timestamp(), later);
         assert!(last.shifted(hours(12)).is_err());
         assert!(t("9999-12-29T12:00:00Z", "Asia/Tokyo")
             .shifted(hours(3))
@@ -369,11 +375,12 @@ mod tests {
         for by in [SignedDuration::MIN, SignedDuration::MAX] {
             assert!(last.shifted(by).is_err());
         }
-        let edge = DateTime::<Utc>::MAX_UTC - last.utc();
-        assert!(last.shifted(hours(edge.num_hours())).is_err());
-        let past = t("+10240-09-12T08:00:00Z", "UTC");
+        let edge = Instant::MAX.since(last.utc());
+        assert!(last.shifted(hours(edge.as_hours())).is_err());
+        let past: Instant = "+10240-09-12T08:00:00Z".parse().unwrap();
+        let past = DatumTime::from_utc_and_tz(past, "UTC").unwrap();
         let back = past.shifted(hours(-24 * 3_000_000)).unwrap();
-        assert_eq!(back.utc(), past.utc() - chrono::Duration::days(3_000_000));
+        assert_eq!(back.timestamp(), at("2026-12-23T08:00:00Z"));
     }
 
     /// A move takes the zone's offset at the new instant: winter (CST) to
@@ -396,9 +403,22 @@ mod tests {
             (DatumTime::from_utc_and_tz(at(s), "Europe/Berlin").unwrap())
                 .with_uncertainty(Some("P1D".into()))
         };
-        for (from, to, hours) in [
-            ("2026-03-28T23:00:00Z", "2026-03-29T22:00:00Z", 23),
-            ("2026-10-24T22:00:00Z", "2026-10-25T23:00:00Z", 25),
+        // `later` is 24 h and half a second after `from`, `earlier` 24 h before `to`.
+        for (from, to, hours, later, earlier) in [
+            (
+                "2026-03-28T23:00:00Z",
+                "2026-03-29T22:00:00Z",
+                23,
+                "2026-03-29T23:00:00.5Z",
+                "2026-03-28T22:00:00Z",
+            ),
+            (
+                "2026-10-24T22:00:00Z",
+                "2026-10-25T23:00:00Z",
+                25,
+                "2026-10-25T22:00:00.5Z",
+                "2026-10-24T23:00:00Z",
+            ),
         ] {
             let (from, to) = (full(from), full(to));
             assert_eq!((from.plus(day), to.plus(-day)), (to.utc(), from.utc()));
@@ -406,11 +426,10 @@ mod tests {
             assert_eq!(from.since(&to), SignedDuration::ZERO);
             assert_eq!(to.plus(SignedDuration::ZERO), to.utc());
             let half = SignedDuration::from_millis(500);
-            let elapsed = chrono::Duration::milliseconds(86_400_500);
-            assert_eq!(from.plus(day + half), from.utc() + elapsed);
+            assert_eq!(from.plus(day + half), at(later).into());
 
             let (from, to) = (from.with_uncertainty(None), to.with_uncertainty(None));
-            assert_eq!(to.plus(-day), to.utc() - chrono::Duration::hours(24));
+            assert_eq!(to.plus(-day), at(earlier).into());
             assert_eq!(to.since(&from), SignedDuration::from_hours(hours));
         }
     }
@@ -420,8 +439,8 @@ mod tests {
     fn a_duration_past_the_calendar_reaches_its_edge() {
         let t = DatumTime::from_stored(at("2026-01-01T00:00:00Z"), 0, None);
         for t in [t.clone().with_uncertainty(Some("P1D".into())), t] {
-            assert_eq!(t.plus(SignedDuration::MIN), DateTime::<Utc>::MIN_UTC);
-            assert_eq!(t.plus(SignedDuration::MAX), DateTime::<Utc>::MAX_UTC);
+            assert_eq!(t.plus(SignedDuration::MIN), Instant::MIN);
+            assert_eq!(t.plus(SignedDuration::MAX), Instant::MAX);
         }
     }
 
@@ -429,6 +448,7 @@ mod tests {
     /// instant says it.
     #[test]
     fn a_stored_time_reads_back_as_stored() {
+        let at = |s: &str| s.parse::<Instant>().unwrap();
         for (utc, offset, zone) in [
             (
                 "2024-01-15T12:00:00.123456789Z",

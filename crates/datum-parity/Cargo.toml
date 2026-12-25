@@ -23,7 +23,7 @@ toml = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
-chrono = { workspace = true }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 jiff = { workspace = true }
 regex-lite = { workspace = true }
 # Reads both runtimes' dayview SVG as a drawing, not as bytes (da-ma5pr).
@@ -32,7 +32,9 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 
 # `tests/approvals.rs` reads `Utc::now`, and only a commit vividn signs may change
-# it (.forgejo/workflows/approvals.yml), so clippy.toml's methods go unchecked in
-# this crate, which is tests alone (da_e1mj03mz).
+# it (.forgejo/workflows/approvals.yml), so chrono stays here until then, and
+# clippy.toml's methods and types go unchecked in this crate, which is tests alone
+# (da_e1mj03mz, da_pkcwt3bx).
 [lints.clippy]
 disallowed_methods = "allow"
+disallowed_types = "allow"

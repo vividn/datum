@@ -134,7 +134,7 @@ fn render_column(col: &str, e: &Entry) -> String {
         "at" => match &e.at {
             Some(t) => {
                 if e.at_uncertainty() == Some("P1D") {
-                    t.local_time().format("%Y-%m-%d").to_string()
+                    t.local_time().date_text()
                 } else {
                     t.utc().to_rfc3339()
                 }
@@ -218,7 +218,6 @@ mod tests {
     use datum_core::dur::Dur;
     use datum_core::entry::Verb;
     use datum_core::ids::{Hid, Slug};
-    use datum_core::time::chrono_compat::timestamp;
     use serde_json::json;
 
     fn empty_entry() -> Entry {
@@ -236,16 +235,8 @@ mod tests {
             lat: None,
             lon: None,
             location: None,
-            create_time: timestamp(
-                chrono::DateTime::parse_from_rfc3339("2026-05-13T09:15:00Z")
-                    .unwrap()
-                    .with_timezone(&chrono::Utc),
-            ),
-            modify_time: timestamp(
-                chrono::DateTime::parse_from_rfc3339("2026-05-13T09:16:00Z")
-                    .unwrap()
-                    .with_timezone(&chrono::Utc),
-            ),
+            create_time: "2026-05-13T09:15:00Z".parse::<jiff::Timestamp>().unwrap(),
+            modify_time: "2026-05-13T09:16:00Z".parse::<jiff::Timestamp>().unwrap(),
             client_id: "dev-1".to_string(),
             id_structure: None,
             field_structure: None,
@@ -328,9 +319,7 @@ mod tests {
     fn at_p1d_renders_as_bare_date() {
         let mut e = empty_entry();
         e.at = Some(datum_core::time::DatumTime::from_stored(
-            chrono::DateTime::parse_from_rfc3339("2026-05-12T19:00:00Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
+            "2026-05-12T19:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             5 * 60,
             Some("Asia/Karachi"),
         ));
@@ -491,9 +480,7 @@ mod tests {
     fn at_non_p1d_keeps_rfc3339() {
         let mut e = empty_entry();
         e.at = Some(datum_core::time::DatumTime::from_stored(
-            chrono::DateTime::parse_from_rfc3339("2026-05-13T09:15:30Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
+            "2026-05-13T09:15:30Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         ));

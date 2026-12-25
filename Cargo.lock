@@ -534,7 +534,6 @@ version = "3.3.0-beta"
 dependencies = [
  "anyhow",
  "blake2",
- "chrono",
  "data-encoding",
  "datum-cli",
  "datum-commands",
@@ -563,7 +562,6 @@ name = "datum-commands"
 version = "3.3.0-beta"
 dependencies = [
  "anyhow",
- "chrono",
  "crossterm",
  "datum-core",
  "datum-layout",
@@ -595,7 +593,6 @@ name = "datum-core"
 version = "3.3.0-beta"
 dependencies = [
  "aes-gcm",
- "chrono",
  "data-encoding",
  "datum-core",
  "datum-parse",
@@ -646,7 +643,6 @@ dependencies = [
 name = "datum-parse"
 version = "3.3.0-beta"
 dependencies = [
- "chrono",
  "datum-test-util",
  "iana-time-zone",
  "jiff",

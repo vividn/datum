@@ -661,7 +661,11 @@ fn ms(iso: &str) -> i64 {
 fn at_clock<T>(iso: &str, f: impl FnOnce() -> T) -> T {
     use datum_parse::time::clock::{install, uninstall, MockClock};
     let prev = install(std::sync::Arc::new(MockClock::new(
-        datum_parse::time::DatumTime::from_stored(iso.parse().unwrap(), 0, Some("UTC")),
+        datum_parse::time::DatumTime::from_stored(
+            iso.parse::<jiff::Timestamp>().unwrap(),
+            0,
+            Some("UTC"),
+        ),
     )));
     let out = f();
     uninstall();

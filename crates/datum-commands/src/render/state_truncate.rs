@@ -353,10 +353,9 @@ mod tests {
     use serde_json::json;
 
     fn switch_entry(field: &str, value: serde_json::Value) -> Entry {
-        use chrono::{TimeZone, Utc};
         use datum_core::time::DatumTime;
         let t = DatumTime::from_stored(
-            Utc.with_ymd_and_hms(2026, 5, 22, 14, 30, 0).unwrap(),
+            "2026-05-22T14:30:00Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );

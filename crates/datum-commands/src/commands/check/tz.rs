@@ -285,20 +285,15 @@ fn zone_columns(e: &Entry) -> [String; 4] {
     let Some(t) = e.at.as_ref() else {
         return ["—".into(), "—".into(), "—".into(), e.short_uid()];
     };
-    const AT: &str = "%Y-%m-%d %H:%M:%S";
-    let clock = (t.offset_minutes().checked_mul(60)).and_then(chrono::FixedOffset::east_opt);
-    let (time, offset) = match clock {
-        Some(clock) => {
-            let at = t.utc().with_timezone(&clock);
-            (at.format(AT).to_string(), at.format("%:z").to_string())
-        }
-        None => (
-            t.utc().format(AT).to_string(),
-            format!("{:+}m", t.offset_minutes()),
-        ),
+    let local = t.local_time();
+    let text = local.to_rfc3339_secs().replace('T', " ");
+    let (time, offset) = text.split_at(text.len() - "+00:00".len());
+    let offset = match local.offset.seconds() / 60 == t.offset_minutes() {
+        true => offset.to_string(),
+        false => format!("{:+}m", t.offset_minutes()),
     };
     let zone = t.timezone().map_or("—".into(), |z| visible(z).into_owned());
-    [time, offset, zone, e.short_uid()]
+    [time.to_string(), offset, zone, e.short_uid()]
 }
 
 /// The rows of `entries` whose zone is not the one the `timezone` field holds
@@ -436,7 +431,7 @@ mod tests {
     use super::super::tests::{all, t_at};
     use super::*;
     use datum_core::entry::Verb;
-    use datum_core::time::DatumTime;
+    use datum_core::time::{DatumTime, TimestampExt};
 
     /// `timezone_field`'s `SPELLINGS` is drawn from the tzdb jiff-tzdb ships,
     /// whose links no running code can read. A new one changes offsets too. So:
@@ -463,8 +458,8 @@ mod tests {
             (seed >> 33) % n
         };
         let zones = ["Europe/Berlin", "America/New_York", "Asia/Tokyo"];
-        let base = t_at("2026-01-01T00:00:00+00:00").utc();
-        let at = |i: u64| base + chrono::Duration::minutes(10 * i as i64);
+        let base = t_at("2026-01-01T00:00:00+00:00").timestamp();
+        let at = |i: u64| base + jiff::SignedDuration::from_mins(10 * i as i64);
         let hids = |found: Vec<(Entry, String, String)>| -> BTreeSet<String> {
             found.into_iter().map(|(e, ..)| e.hid.to_string()).collect()
         };
@@ -498,10 +493,10 @@ mod tests {
                     |r| r.get(0),
                 )
                 .unwrap();
-            let to = (at(next(40)) + chrono::Duration::minutes(5)).to_rfc3339();
+            let to = (at(next(40)) + jiff::SignedDuration::from_mins(5)).to_rfc3339();
             match next(3) {
                 0 => {
-                    let t = at(next(40)) + chrono::Duration::minutes(3);
+                    let t = at(next(40)) + jiff::SignedDuration::from_mins(3);
                     let t = DatumTime::from_utc_and_tz(t, zones[next(3) as usize]);
                     let e =
                         Entry::new("walk", Verb::Point, None, None, Some(t.unwrap()), None, "d");
@@ -577,7 +572,8 @@ mod tests {
             } else {
                 "Asia/Tokyo"
             };
-            let at = t_at("2024-01-15T00:00:00+00:00").utc() + chrono::Duration::hours(h as i64);
+            let at = t_at("2024-01-15T00:00:00+00:00").timestamp()
+                + jiff::SignedDuration::from_hours(h as i64);
             let occur = DatumTime::from_utc_and_tz(at, tz).unwrap();
             let entry = Entry::new_legacy("work", Verb::Point, None, None, Some(occur), None, "d1");
             db.insert_entry(&entry).unwrap();

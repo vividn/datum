@@ -857,7 +857,8 @@ fn db_with_hashable_rows() -> Db {
     use crate::time::DatumTime;
 
     let db = Db::open_in_memory().unwrap();
-    let at = |s: &str| DatumTime::from_utc_and_tz(s.parse().unwrap(), "UTC").unwrap();
+    let at =
+        |s: &str| DatumTime::from_utc_and_tz(s.parse::<jiff::Timestamp>().unwrap(), "UTC").unwrap();
 
     let point = crate::entry::Entry::new(
         "coffee",
@@ -987,7 +988,13 @@ fn soft_delete_and_undelete_keep_the_content_hash_in_step() {
         Verb::Point,
         None,
         None,
-        Some(DatumTime::from_utc_and_tz("2026-01-02T03:04:05Z".parse().unwrap(), "UTC").unwrap()),
+        Some(
+            DatumTime::from_utc_and_tz(
+                "2026-01-02T03:04:05Z".parse::<jiff::Timestamp>().unwrap(),
+                "UTC",
+            )
+            .unwrap(),
+        ),
         None,
         "dev",
     );
@@ -1021,8 +1028,11 @@ fn legacy_file_db(path: &std::path::Path, version: u32) {
         None,
         None,
         Some(
-            crate::time::DatumTime::from_utc_and_tz("2026-01-02T03:04:05Z".parse().unwrap(), "UTC")
-                .unwrap(),
+            crate::time::DatumTime::from_utc_and_tz(
+                "2026-01-02T03:04:05Z".parse::<jiff::Timestamp>().unwrap(),
+                "UTC",
+            )
+            .unwrap(),
         ),
         None,
         "dev",

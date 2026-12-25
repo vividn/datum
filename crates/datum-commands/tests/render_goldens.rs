@@ -28,8 +28,6 @@
 //! ```bash
 //! DATUM_UPDATE_GOLDENS=1 cargo test -p datum-commands --test render_goldens
 //! ```
-
-use chrono::{DateTime, TimeZone, Utc};
 use datum_commands::commands::field_visuals::block_fill_for_value;
 use datum_commands::render::{
     action::{format_info_line_at, RenderContext},
@@ -58,15 +56,19 @@ use datum_test_util::color_scope;
 /// Pinned wall-clock for the terminal fixtures — matches the timestamps in
 /// `render_fixtures.rs`. Fixed so the relative-day prefix is deterministic.
 fn fixed_time(h: u32, m: u32, s: u32) -> DatumTime {
-    let utc: DateTime<Utc> = Utc.with_ymd_and_hms(2026, 4, 22, h, m, s).unwrap();
+    let utc: jiff::Timestamp = format!("2026-04-22T{h:02}:{m:02}:{s:02}Z")
+        .parse::<jiff::Timestamp>()
+        .unwrap();
     DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 
 /// Pinned future timestamp (always 2099) — drives the "future-time
 /// underline" branch of the timestamp formatter without depending on
-/// `utc_now()`.
+/// `now_timestamp()`.
 fn future_time(h: u32, m: u32) -> DatumTime {
-    let utc: DateTime<Utc> = Utc.with_ymd_and_hms(2099, 1, 1, h, m, 0).unwrap();
+    let utc: jiff::Timestamp = format!("2099-01-01T{h:02}:{m:02}:00Z")
+        .parse::<jiff::Timestamp>()
+        .unwrap();
     DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 
@@ -74,7 +76,7 @@ fn future_time(h: u32, m: u32) -> DatumTime {
 /// `fixed_time`, so the relative-day prefix collapses to None for all
 /// past-day fixtures and `future_time` reliably triggers the future branch.
 fn fixed_now() -> DatumTime {
-    let utc: DateTime<Utc> = Utc.with_ymd_and_hms(2026, 4, 22, 23, 0, 0).unwrap();
+    let utc: jiff::Timestamp = "2026-04-22T23:00:00Z".parse::<jiff::Timestamp>().unwrap();
     DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 

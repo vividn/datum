@@ -21,7 +21,7 @@ fn utc(s: &str) -> Timestamp {
 
 /// A point at `at` (RFC 3339) carrying the zone `tz`, and its hid.
 fn point_in(db: &datum_core::db::Db, field: &str, at: &str, tz: &str) -> String {
-    let t = datum_core::time::DatumTime::from_utc_and_tz(at.parse().unwrap(), tz).unwrap();
+    let t = datum_core::time::DatumTime::from_utc_and_tz(utc(at), tz).unwrap();
     let e = entry_builder(field).time_start(t).state(json!(1));
     e.insert(db).hid.to_string()
 }
@@ -78,7 +78,7 @@ fn retime_positional_and_t_are_read_from_the_entrys_own_time() {
 fn retime_flags_read_from_now_and_r_or_a_positional_from_the_entry() {
     use datum_parse::time::clock::{install, uninstall, MockClock};
     let now = datum_core::time::DatumTime::from_utc_and_tz(
-        "2026-11-10T18:00:00Z".parse().unwrap(),
+        "2026-11-10T18:00:00Z".parse::<jiff::Timestamp>().unwrap(),
         "UTC",
     );
     let prev = install(std::sync::Arc::new(MockClock::new(now.unwrap())));
@@ -221,7 +221,7 @@ fn retime_batch_reads_each_entry_from_its_own_time() {
 fn retime_relative_time_keeps_the_uncertainty_a_clock_time_replaces() {
     let db = fresh_db();
     let mut t = datum_core::time::DatumTime::from_utc_and_tz(
-        "2026-10-05T07:15:00Z".parse().unwrap(),
+        "2026-10-05T07:15:00Z".parse::<jiff::Timestamp>().unwrap(),
         "Europe/Berlin",
     )
     .unwrap();
@@ -749,7 +749,10 @@ fn retime_a_day_back_keeps_the_entrys_clock_and_d_makes_it_all_day() {
     // A period keeps its length, ending at its own clock a day back.
     let db = fresh_db();
     let tz = |at: &str| {
-        datum_core::time::DatumTime::from_utc_and_tz(at.parse().unwrap(), "Europe/Berlin")
+        datum_core::time::DatumTime::from_utc_and_tz(
+            at.parse::<jiff::Timestamp>().unwrap(),
+            "Europe/Berlin",
+        )
     };
     let walk = entry_builder("walk")
         .time_start(tz("2026-10-26T13:00:00Z").unwrap())

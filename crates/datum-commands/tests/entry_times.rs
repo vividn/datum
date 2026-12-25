@@ -1,18 +1,15 @@
 //! What an entry's three times say (da_e1mj03mz): `at` is when it happened, as
 //! the time flags name it; `create_time` is when it was logged, whatever they
 //! name; `modify_time` is when it was last written.
-
-use chrono::{DateTime, Utc};
 use datum_commands::cmd::dispatch_argv;
 use datum_core::db::Db;
 use datum_core::entry::Entry;
 use datum_core::test_util::{advance_time, freeze_system_time, freeze_time, fresh_db};
-use datum_parse::time::chrono_compat::timestamp;
-use datum_parse::time::{system_now, utc_now};
+use datum_parse::time::{now_timestamp, system_timestamp};
 
 const NOW: &str = "2026-03-10T12:00:00Z";
 
-fn t(s: &str) -> DateTime<Utc> {
+fn t(s: &str) -> jiff::Timestamp {
     s.parse().unwrap()
 }
 
@@ -43,9 +40,9 @@ fn the_time_flags_move_at_and_never_the_create_time() {
         (" -d 2026-04-01 -t 10:00", "2026-04-01T10:00:00Z"),
     ] {
         let e = logged(&format!("moment coffee -z UTC{flags}"));
-        assert_eq!(e.at.unwrap().utc(), t(at), "at of{flags}");
-        assert_eq!(e.create_time, timestamp(t(NOW)), "create_time of{flags}");
-        assert_eq!(e.modify_time, timestamp(t(NOW)), "modify_time of{flags}");
+        assert_eq!(e.at.unwrap().timestamp(), t(at), "at of{flags}");
+        assert_eq!(e.create_time, t(NOW), "create_time of{flags}");
+        assert_eq!(e.modify_time, t(NOW), "modify_time of{flags}");
     }
 }
 
@@ -53,15 +50,18 @@ fn the_time_flags_move_at_and_never_the_create_time() {
 fn a_period_a_day_and_a_record_are_created_now_too() {
     let _g = freeze_time(NOW);
     let period = logged("on nap 30m -z UTC -y -t 10:00");
-    assert_eq!(period.at.as_ref().unwrap().utc(), t("2026-03-09T10:00:00Z"));
+    assert_eq!(
+        period.at.as_ref().unwrap().timestamp(),
+        t("2026-03-09T10:00:00Z")
+    );
     let day = logged("moment trip -z UTC -y");
-    assert!(day.at.as_ref().unwrap().utc() < t("2026-03-10T00:00:01Z"));
+    assert!(day.at.as_ref().unwrap().timestamp() < t("2026-03-10T00:00:01Z"));
     let record = logged("record book emma");
     assert!(record.at.is_none());
     for e in [period, day, record] {
         assert_eq!(
             (e.create_time, e.modify_time),
-            (timestamp(t(NOW)), timestamp(t(NOW))),
+            (t(NOW), t(NOW)),
             "{}",
             e.field
         );
@@ -75,7 +75,7 @@ fn an_update_and_a_delete_move_the_modify_time_alone() {
     run(&db, "moment coffee -z UTC -y -t 10:00");
     let hid = db.entries_for_field("coffee", None).unwrap()[0].hid.clone();
     let times = || {
-        let time = |column: &str| -> Option<DateTime<Utc>> {
+        let time = |column: &str| -> Option<jiff::Timestamp> {
             let sql = format!("SELECT {column} FROM entries WHERE hid = ?1");
             let read = |r: &rusqlite::Row| r.get::<_, Option<String>>(0);
             db.conn()
@@ -106,13 +106,13 @@ fn an_ops_clock_is_the_machines_under_a_frozen_now() {
     let _g = freeze_time("2099-01-01T00:00:00Z");
     let _s = freeze_system_time(NOW);
     assert_eq!(
-        (utc_now(), system_now()),
+        (now_timestamp(), system_timestamp()),
         (t("2099-01-01T00:00:00Z"), t(NOW))
     );
     let db = fresh_db();
     run(&db, "moment coffee");
     let e = db.entries_for_field("coffee", None).unwrap().remove(0);
-    assert_eq!(e.create_time, timestamp(t("2099-01-01T00:00:00Z")));
+    assert_eq!(e.create_time, t("2099-01-01T00:00:00Z"));
     let hlc: String = db
         .conn()
         .query_row("SELECT MAX(hlc) FROM ops", [], |r| r.get(0))

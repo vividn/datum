@@ -23,14 +23,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, FixedOffset};
 use datum_core::db::{Db, GroupColumn, ListParams, TimeMetric};
 use datum_core::shape::{is_inactive_state, is_off_state};
 use datum_core::state::{FieldStateRows, StateChange};
 use datum_core::time::DatumTime;
 use datum_core::visible::visible;
 use datum_parse::input::TimeArgs;
-use datum_parse::time::chrono_compat::{timestamp, utc};
 use jiff::civil::{Date, Weekday};
 use jiff::{SignedDuration, Timestamp, ToSpan};
 use serde_json::Value as JsonValue;
@@ -44,7 +42,7 @@ use crate::render::colors::{field_hex, paint, parse_hex, Rgb};
 use crate::render::term_layout::clip_lines;
 use datum_parse::time::{
     add_days, format_human_duration, resolve_timezone, ymd_hm, Direction, DurationPrecision,
-    TimeCtx, TimestampExt, Zone, ZoneTimeline,
+    LocalTime, TimeCtx, TimestampExt, Zone, ZoneTimeline,
 };
 
 mod cache;
@@ -81,8 +79,8 @@ pub struct StatsResult {
     /// `None` when the window counts no entry. It is the instant the entry
     /// is counted by, so a block's is its END (da-zwct): its leading edge
     /// may lie before the window, which bounds are never outside of.
-    pub earliest: Option<DateTime<FixedOffset>>,
-    pub latest: Option<DateTime<FixedOffset>>,
+    pub earliest: Option<DatumTime>,
+    pub latest: Option<DatumTime>,
     /// Longest-duration first; ties broken by state name.
     pub states: Vec<StateStat>,
     /// How often, for a field that took no time in the window — an occur
@@ -241,8 +239,8 @@ pub struct AllFieldsStats {
     pub total_count: usize,
     pub tracked_duration_seconds: i64,
     /// [`StatsResult::earliest`] / [`StatsResult::latest`] across every field.
-    pub earliest: Option<DateTime<FixedOffset>>,
-    pub latest: Option<DateTime<FixedOffset>>,
+    pub earliest: Option<DatumTime>,
+    pub latest: Option<DatumTime>,
     /// `Some` for `stats a,b`, whose rows include a field with no entries.
     pub pooled: Option<Pooled>,
 }
@@ -307,7 +305,8 @@ pub fn compute_pooled(args: &StatsArgs, db: &Db) -> Result<AllFieldsStats> {
     let (union_seconds, sets) = stretches(&spans);
     let from = all
         .earliest
-        .map(|first| start.unwrap_or(timestamp(first.to_utc())));
+        .as_ref()
+        .map(|first| start.unwrap_or(first.timestamp()));
     let span = from.map(|from| (end.min(DatumTime::now().timestamp()) - from).as_secs());
     all.pooled = Some(Pooled {
         fields: args.pool.clone(),
@@ -450,8 +449,14 @@ fn ranked(
     let mut fields: Vec<FieldStat> = Vec::new();
     let (mut earliest, mut latest) = (None, None);
     for (name, client, color, r) in rows {
-        earliest = earliest.into_iter().chain(r.earliest).min();
-        latest = latest.into_iter().chain(r.latest).max();
+        earliest = earliest
+            .into_iter()
+            .chain(r.earliest)
+            .min_by_key(DatumTime::utc);
+        latest = latest
+            .into_iter()
+            .chain(r.latest)
+            .max_by_key(DatumTime::utc);
         if r.total_count == 0 && r.tracked_duration_seconds == 0 {
             continue;
         }
@@ -750,8 +755,8 @@ struct Tally {
     dur: BTreeMap<String, i64>,
     count: BTreeMap<String, usize>,
     class: BTreeMap<String, StateClass>,
-    earliest: Option<DateTime<FixedOffset>>,
-    latest: Option<DateTime<FixedOffset>>,
+    earliest: Option<LocalTime>,
+    latest: Option<LocalTime>,
 }
 
 impl Tally {
@@ -871,8 +876,8 @@ impl Tally {
             total_count,
             total_duration_seconds,
             tracked_duration_seconds,
-            earliest,
-            latest,
+            earliest: earliest.map(DatumTime::from),
+            latest: latest.map(DatumTime::from),
             states,
             frequency: None,
             rate: None,
@@ -883,7 +888,7 @@ impl Tally {
         // A window that names its start is divided by all of it, so seven
         // named days divide by seven whichever hour the first entry fell at
         // (da-9hori); one with none from its first counted entry.
-        let from = earliest.map(|first| start.unwrap_or(timestamp(first.to_utc())));
+        let from = earliest.map(|first| start.unwrap_or(first.at.timestamp()));
         let span = from.map(|from| (end.min(now) - from).as_secs());
         r.frequency = span.filter(|_| !timed).map(|s| Frequency::new(count, s));
         // How often, so a state no entry logged has no row, in the text or the
@@ -1583,7 +1588,7 @@ struct TimelineRow {
     class: StateClass,
     occur: Timestamp,
     /// `occur` in the zone the entry was logged in.
-    local: DateTime<FixedOffset>,
+    local: LocalTime,
     /// The client that wrote it.
     client: String,
 }
@@ -1687,7 +1692,8 @@ fn render_text(r: &StatsResult) -> String {
     if r.frequency.is_some() {
         let since = r
             .earliest
-            .map(|t| t.format("%Y-%m-%d").to_string())
+            .as_ref()
+            .map(|t| t.local_time().date_text())
             .unwrap_or_default();
         let (name, count) = match &r.selected_state {
             Some(sel) => (format!("{}:{}", r.field, visible(sel)), r.states[0].count),
@@ -1908,8 +1914,8 @@ fn render_all_json(r: &AllFieldsStats) -> String {
     let mut out = serde_json::json!({
         "total_count": r.total_count,
         "tracked_duration_seconds": r.tracked_duration_seconds,
-        "earliest": r.earliest.map(|t| t.to_rfc3339()),
-        "latest": r.latest.map(|t| t.to_rfc3339()),
+        "earliest": r.earliest.as_ref().map(|t| t.local_time().to_rfc3339()),
+        "latest": r.latest.as_ref().map(|t| t.local_time().to_rfc3339()),
     });
     match &r.field {
         Some(field) => {
@@ -1978,8 +1984,8 @@ fn render_json(r: &StatsResult) -> String {
             "total_count": r.total_count,
             "total_duration_seconds": r.total_duration_seconds,
             "tracked_duration_seconds": r.tracked_duration_seconds,
-            "earliest": r.earliest.map(|t| t.to_rfc3339()),
-            "latest": r.latest.map(|t| t.to_rfc3339()),
+            "earliest": r.earliest.as_ref().map(|t| t.local_time().to_rfc3339()),
+            "latest": r.latest.as_ref().map(|t| t.local_time().to_rfc3339()),
             "states": states,
             "frequency": r.frequency.as_ref().map(frequency_json),
             "rate": r.rate.as_ref().map(rate_json),
@@ -2398,14 +2404,14 @@ mod tests {
 
     #[test]
     fn json_carries_the_window_bounds_and_null_when_it_counts_nothing() {
-        let at = DateTime::parse_from_rfc3339("2026-06-15T04:00:00-05:00").unwrap();
+        let at = DatumTime::from(LocalTime::parse("2026-06-15T04:00:00-05:00", true).unwrap());
         let one = StatsResult {
             field: "coffee".into(),
             selected_state: None,
             total_count: 1,
             total_duration_seconds: 0,
             tracked_duration_seconds: 0,
-            earliest: Some(at),
+            earliest: Some(at.clone()),
             latest: Some(at),
             states: vec![],
             frequency: None,
@@ -2447,7 +2453,7 @@ mod tests {
         let base = utc("2026-01-01T00:00:00Z");
         let at = |min: i64| {
             let t = base + SignedDuration::from_mins(min);
-            DatumTime::from_stored(datum_parse::time::chrono_compat::utc(t), 0, Some("UTC"))
+            DatumTime::from_stored(t, 0, Some("UTC"))
         };
         let now = 1000;
         install(Arc::new(MockClock::new(at(now))));

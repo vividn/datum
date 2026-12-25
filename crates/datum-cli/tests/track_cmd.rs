@@ -12,10 +12,7 @@ use datum_core::db::{Db, NowFilter};
 use datum_core::shape::TRACKED_STATE_VALUE;
 use datum_core::test_util::{advance_time, fresh_db, set_time};
 use datum_core::time::DatumTime;
-use datum_parse::time::{
-    chrono_compat::{duration, utc},
-    now_timestamp,
-};
+use datum_parse::time::now_timestamp;
 use jiff::SignedDuration;
 use serde_json::{json, Value as JsonValue};
 
@@ -118,14 +115,14 @@ fn track_reads_the_state_on_the_clock_it_writes_with() {
 
     let db = fresh_db();
     let clock = std::sync::Arc::new(MockClock::new(
-        DatumTime::from_utc_and_tz(utc(now_timestamp() + SignedDuration::from_hours(24)), "UTC")
+        DatumTime::from_utc_and_tz(now_timestamp() + SignedDuration::from_hours(24), "UTC")
             .unwrap(),
     ));
     install(clock.clone());
     run_cli(&["track", "nap", "--verb", "occur"], &db).unwrap();
-    clock.advance(duration(SignedDuration::from_mins(1)));
+    clock.advance(SignedDuration::from_mins(1));
     run_cli(&["ignore", "nap"], &db).unwrap();
-    clock.advance(duration(SignedDuration::from_mins(1)));
+    clock.advance(SignedDuration::from_mins(1));
     let tracked = run_cli(&["track", "nap"], &db);
     uninstall();
     tracked.unwrap();

@@ -1309,7 +1309,7 @@ mod tests {
             state,
             None,
             Some(DatumTime::from_stored(
-                occur.parse().unwrap(),
+                occur.parse::<jiff::Timestamp>().unwrap(),
                 0,
                 Some("UTC"),
             )),

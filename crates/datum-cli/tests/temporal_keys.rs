@@ -356,7 +356,7 @@ fn other_time_keys_stay_in_data() {
     assert_eq!(occur_utc(&e), "2026-09-10T12:00:00+00:00", "logged now");
     let wake = &e.data.as_ref().expect("data")["wake_time"];
     let wake = datum_parse::time::DatumTime::from_v2_json(wake).expect("an instant");
-    assert_eq!(wake.local_time().time().to_string(), "07:00:00");
+    assert_eq!(wake.civil().time().to_string(), "07:00:00");
 }
 
 /// da-1ekos: a `+` duration runs forward from the entry's time, so

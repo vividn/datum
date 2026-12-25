@@ -10,7 +10,7 @@ use std::time::Instant;
 use datum_core::db::{ConflictStrategy, Db};
 use datum_core::dur::Dur;
 use datum_core::entry::{Entry, Verb};
-use datum_core::time::{chrono_compat, DatumTime};
+use datum_core::time::DatumTime;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
@@ -23,7 +23,7 @@ fn populate(db: &Db, n: usize) {
     let entries: Vec<Entry> = (1..=n)
         .map(|i| {
             let t = DatumTime::from_stored(
-                chrono_compat::utc(base - SignedDuration::from_mins(10 * i as i64)),
+                base - SignedDuration::from_mins(10 * i as i64),
                 0,
                 Some("UTC"),
             );

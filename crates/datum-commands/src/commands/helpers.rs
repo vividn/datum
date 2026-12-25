@@ -1243,7 +1243,7 @@ mod tests {
         field_spec::{FieldSpec, SubfieldSpec, SubfieldType},
         time::DatumTime,
     };
-    use datum_parse::time::utc_now;
+    use datum_parse::time::{now_timestamp, TimestampExt};
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -1252,12 +1252,11 @@ mod tests {
     /// distinguishable in the listing meant to sequence them.
     #[test]
     fn version_rows_distinguish_same_minute_edits() {
-        use chrono::TimeZone;
         let _lock = datum_test_util::env_lock();
         let _nc = datum_test_util::ScopedEnv::set("NO_COLOR", "1");
 
         let now = DatumTime::from_stored(
-            chrono::Utc.with_ymd_and_hms(2026, 6, 4, 12, 0, 0).unwrap(),
+            "2026-06-04T12:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             0,
             Some("UTC"),
         );
@@ -1491,7 +1490,7 @@ mod tests {
     fn confirm_within_protection_window_skips_prompt() {
         let db = Db::open_in_memory().unwrap();
         let hid = seed_entry_with_hid(&db, "mood");
-        // set_last_docs stamps the pointer with utc_now(), well within
+        // set_last_docs stamps the pointer with now_timestamp(), well within
         // the protection window.
         set_last_docs(&db, &[hid]).unwrap();
         let mut stdin = std::io::Cursor::new(Vec::<u8>::new());
@@ -1514,7 +1513,8 @@ mod tests {
         // `last_docs` stores `time` as an RFC-3339 string; we rewrite
         // it directly so the test doesn't have to wait 15 minutes.
         set_last_docs(db, std::slice::from_ref(hid)).unwrap();
-        let stale = utc_now() - chrono::Duration::minutes(PROTECTION_WINDOW_MINUTES + 5);
+        let stale =
+            now_timestamp() - jiff::SignedDuration::from_mins(PROTECTION_WINDOW_MINUTES + 5);
         db.conn()
             .execute(
                 "UPDATE last_docs SET time = ?1",

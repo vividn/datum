@@ -105,7 +105,7 @@ fn haystack(entry: &Entry) -> Option<String> {
 mod tests {
     use datum_core::entry::{Entry, Verb};
     use datum_core::time::DatumTime;
-    use datum_parse::time::utc_now;
+    use datum_parse::time::now_timestamp;
     use regex_lite::Regex;
 
     use super::*;
@@ -116,8 +116,8 @@ mod tests {
         value: serde_json::Value,
         extra: Option<serde_json::Value>,
     ) -> Entry {
-        let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let utc = base + chrono::Duration::seconds(secs_offset);
+        let base: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
+        let utc = base + jiff::SignedDuration::from_secs(secs_offset);
         let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new_legacy(field, Verb::Point, Some(value), extra, Some(t), None, "d1")
     }
@@ -320,7 +320,7 @@ mod tests {
     fn grep_finds_far_future_entries() {
         use datum_core::db::Db;
         let db = Db::open_in_memory().unwrap();
-        let utc = utc_now() + chrono::Duration::days(730);
+        let utc = now_timestamp() + jiff::SignedDuration::from_hours(24 * 730);
         let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         db.insert_entry(&Entry::new_legacy(
             "plan",

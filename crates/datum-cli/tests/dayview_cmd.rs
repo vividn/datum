@@ -802,7 +802,9 @@ fn a_state_switched_on_before_the_fetch_buffer_is_carried_into_the_day() {
 
 /// A dot logged at `utc` by a clock in `zone`.
 fn dot_in(db: &datum_core::db::Db, utc: &str, zone: &str) {
-    let at = datum_core::time::DatumTime::from_utc_and_tz(utc.parse().unwrap(), zone).unwrap();
+    let at =
+        datum_core::time::DatumTime::from_utc_and_tz(utc.parse::<jiff::Timestamp>().unwrap(), zone)
+            .unwrap();
     entry_builder("water").time_start(at).insert(db);
 }
 

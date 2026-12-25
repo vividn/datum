@@ -275,7 +275,6 @@ mod tests {
         use crate::render::action::RenderContext;
         use crate::render::colors::field_hex;
         use crate::render::{action_lines_at, Outcome};
-        use chrono::{TimeZone, Utc};
         use datum_core::action::Action;
         use datum_core::entry::{Entry, Verb};
         use datum_core::field_spec::{FieldSpec, SpecRegistry};
@@ -285,7 +284,9 @@ mod tests {
 
         fn at(hour: u32) -> DatumTime {
             DatumTime::from_stored(
-                Utc.with_ymd_and_hms(2026, 9, 15, hour, 30, 0).unwrap(),
+                format!("2026-09-15T{hour:02}:30:00Z")
+                    .parse::<jiff::Timestamp>()
+                    .unwrap(),
                 0,
                 Some("UTC"),
             )

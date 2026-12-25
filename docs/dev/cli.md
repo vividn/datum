@@ -46,7 +46,7 @@ How a line of `datum` is read, and what every command does alike. Its rules hold
   just before and those after do (a row just after a move, da-rtbzh) — a spike,
   where a move is a step — only where the `timezone` field holds no zone,
   `tz_off_declared` saying what is off where it holds one (da-oljxo)
-- `TZ` is read as chrono reads it (`host_iana_tz_name`, da-4nsb5): a tzdb name or a tzfile's path
+- `TZ` (`host_iana_tz_name`, da-4nsb5): a tzdb name or a tzfile's path
   is the zone; a POSIX form no name spells (`UTC-5`, POSIX's sign, so +05:00; `<+22>-22`; a rule with
   its dates) is its offset now, fixed, with no zone name; empty is UTC. One that cannot be read
   takes the host's zone and says so once on stderr, and the log goes on

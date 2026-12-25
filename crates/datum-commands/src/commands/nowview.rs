@@ -37,7 +37,6 @@ use datum_layout::nowview_svg::{
     strip_slot, with_xml_declaration, wrap_svg_in_html,
 };
 use datum_parse::cli::DayviewOrientation;
-use datum_parse::time::chrono_compat::local_naive;
 use datum_parse::time::dur::parse_duration;
 use datum_parse::time::{DatumTime, TimestampExt};
 use serde_json::Value as JsonValue;
@@ -808,7 +807,7 @@ fn push_switch_region_terminal(
 }
 
 /// `t` on the reader's clock — the zone `DatumTime::now()` stamps with, which
-/// in the browser is the page's `TZ` (`chrono::Local` is UTC there, da-y6qj).
+/// in the browser is the page's `TZ` (da-y6qj).
 /// The clock strip's marks over all `layout` draws (da-b9glf): each instant
 /// the host's clock reads a whole number of its step at, `HH:MM`, and `:SS`
 /// between whole minutes. A clock the zone moved reads as it was lived, so a
@@ -824,9 +823,9 @@ fn clock_marks(layout: &datum_layout::dayview::DayviewLayout) -> Vec<ClockMark> 
     let first = (day.start_ms + by * 1000 - 1).div_euclid(by * 1000);
     let last = day.end_ms.div_euclid(by * 1000);
     (first..=last)
-        .filter_map(|k| chrono::DateTime::from_timestamp_millis(k * by * 1000))
+        .filter_map(|k| super::render_helpers::from_millis(k * by * 1000))
         .filter_map(|t| {
-            let local = local_naive(&zone, t);
+            let local = zone.local_naive(t);
             let s = second_of_day(local);
             (s % step == 0).then(|| ClockMark {
                 ms: t.timestamp_millis(),
@@ -870,10 +869,9 @@ fn format_local_hh_mm_ss(t: Timestamp) -> String {
 mod tests {
     use super::*;
     use crate::commands::field_visuals::{stub_entry, stub_regions};
-    use chrono::{TimeZone, Utc};
     use datum_core::action::Action;
     use datum_core::entry::Verb;
-    use datum_parse::time::{chrono_compat::timestamp, utc_now};
+    use datum_parse::time::now_timestamp;
 
     /// da-5flt: the time flags resolve at every render, so each `--watch`
     /// redraw (`compute_now` again) centres `-q` on the clock of THAT redraw.
@@ -886,7 +884,7 @@ mod tests {
         let mut args = NowviewArgs::default();
         args.time.quick = 1;
         let first = compute_now(&args, &db).unwrap();
-        clock.advance(chrono::Duration::minutes(1));
+        clock.advance(jiff::SignedDuration::from_mins(1));
         let second = compute_now(&args, &db).unwrap();
         uninstall();
         let (a, b) = (first.at.unwrap(), second.at.unwrap());
@@ -915,7 +913,7 @@ mod tests {
             "test",
         ))
         .unwrap();
-        clock.advance(chrono::Duration::seconds(30));
+        clock.advance(jiff::SignedDuration::from_secs(30));
         let args = |history: &str| NowviewArgs {
             history: Some(history.into()),
             ahead: Some(history.into()),
@@ -966,8 +964,8 @@ mod tests {
             .map(|s| s * 1000)
             .filter(|ms| *ms >= day.start_ms)
             .filter(|ms| {
-                let t = Utc.timestamp_millis_opt(*ms).single().unwrap();
-                second_of_day(local_naive(&zone, t)) % step == 0
+                let t = jiff::Timestamp::from_millisecond(*ms).unwrap();
+                second_of_day(zone.local_naive(t)) % step == 0
             })
             .collect();
         let got: Vec<i64> = clock_marks(&layout).iter().map(|m| m.ms).collect();
@@ -1009,7 +1007,7 @@ mod tests {
 
     /// da-jy9r: the clock is 24-hour `HH:MM` — two digits, a colon, two
     /// digits — at an hour below 10 as well as above. The readings are pinned,
-    /// not `utc_now()`, so a suite that runs at 02:57 sees what one that runs
+    /// not `now_timestamp()`, so a suite that runs at 02:57 sees what one that runs
     /// at 14:04 sees.
     #[test]
     fn format_local_hh_mm_pads_both_halves() {
@@ -1052,7 +1050,7 @@ mod tests {
         db.save_field_spec(&FieldSpec::new("visible", Action::Occur))
             .unwrap();
 
-        let now = utc_now();
+        let now = now_timestamp();
         let dt = DatumTime::from_utc_and_tz(now, "UTC").unwrap();
         for f in ["muted", "visible"] {
             db.insert_entry(&Entry::new(
@@ -1067,7 +1065,7 @@ mod tests {
             .unwrap();
         }
 
-        let fields = build_dayview_fields(&db, timestamp(now), 60.0, false).unwrap();
+        let fields = build_dayview_fields(&db, now, 60.0, false).unwrap();
         let names: Vec<&str> = fields.iter().map(|f| f.field.as_str()).collect();
         assert!(names.contains(&"visible"), "names = {names:?}");
         assert!(
@@ -1093,8 +1091,9 @@ mod tests {
         spec.presentation.z_index = Some(0.7);
         db.save_field_spec(&spec).unwrap();
 
-        let now = utc_now();
-        let dt = DatumTime::from_utc_and_tz(now - chrono::Duration::minutes(15), "UTC").unwrap();
+        let now = now_timestamp();
+        let dt =
+            DatumTime::from_utc_and_tz(now - jiff::SignedDuration::from_mins(15), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "focus",
             Verb::Switch,
@@ -1106,7 +1105,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_dayview_fields(&db, timestamp(now), 30.0, false).unwrap();
+        let fields = build_dayview_fields(&db, now, 30.0, false).unwrap();
         let focus = fields.iter().find(|f| f.field == "focus").unwrap();
         assert!((focus.y_frac - 0.4).abs() < 1e-9);
         assert!((focus.height_frac - 0.25).abs() < 1e-9);
@@ -1127,8 +1126,9 @@ mod tests {
         spec.color = Some("#643200".into());
         db.save_field_spec(&spec).unwrap();
 
-        let now = utc_now();
-        let dt = DatumTime::from_utc_and_tz(now - chrono::Duration::minutes(10), "UTC").unwrap();
+        let now = now_timestamp();
+        let dt =
+            DatumTime::from_utc_and_tz(now - jiff::SignedDuration::from_mins(10), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "caffeine",
             Verb::Point,
@@ -1140,7 +1140,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_dayview_fields(&db, timestamp(now), 30.0, false).unwrap();
+        let fields = build_dayview_fields(&db, now, 30.0, false).unwrap();
         let c = fields.iter().find(|f| f.field == "caffeine").unwrap();
         assert_eq!(c.points.len(), 1);
         assert_eq!(c.points[0].fg_color, "#643200");
@@ -1159,7 +1159,7 @@ mod tests {
         spec.presentation.render = Some(Render::All(false));
         db.save_field_spec(&spec).unwrap();
 
-        let now = utc_now();
+        let now = now_timestamp();
         let dt = DatumTime::from_utc_and_tz(now, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "background_telemetry",
@@ -1172,7 +1172,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_fields(&db, timestamp(now), 60.0).unwrap();
+        let fields = build_fields(&db, now, 60.0).unwrap();
         assert!(fields.iter().all(|f| f.field != "background_telemetry"));
     }
 
@@ -1180,8 +1180,7 @@ mod tests {
     /// occur] — da-zwct: the duration precedes the stored instant.
     #[test]
     fn terminal_block_renders_the_duration_before_its_at() {
-        use chrono::TimeZone;
-        let occur = Utc.with_ymd_and_hms(2026, 4, 27, 12, 30, 0).unwrap();
+        let occur = "2026-04-27T12:30:00Z".parse::<jiff::Timestamp>().unwrap();
         let entries = vec![stub_entry(
             "lunch",
             Verb::Block,
@@ -1190,8 +1189,8 @@ mod tests {
             Some(JsonValue::String("eating".into())),
             None,
         )];
-        let now_ms = Utc
-            .with_ymd_and_hms(2026, 4, 27, 13, 0, 0)
+        let now_ms = "2026-04-27T13:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(&entries, now_ms);
@@ -1212,21 +1211,20 @@ mod tests {
     #[test]
     fn terminal_false_block_is_the_same_hole_the_dayview_punches() {
         use crate::commands::field_visuals::render_field_visuals;
-        use chrono::TimeZone;
 
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let entries = vec![
             stub_entry(
                 "work",
                 Verb::Switch,
-                Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap(),
+                "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 None,
                 Some(JsonValue::Bool(true)),
                 None,
@@ -1234,7 +1232,7 @@ mod tests {
             stub_entry(
                 "work",
                 Verb::Block,
-                Utc.with_ymd_and_hms(2026, 4, 27, 10, 0, 0).unwrap(),
+                "2026-04-27T10:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 Some("PT5M"),
                 Some(JsonValue::Bool(false)),
                 None,
@@ -1242,7 +1240,7 @@ mod tests {
             stub_entry(
                 "work",
                 Verb::Switch,
-                Utc.with_ymd_and_hms(2026, 4, 27, 12, 0, 0).unwrap(),
+                "2026-04-27T12:00:00Z".parse::<jiff::Timestamp>().unwrap(),
                 None,
                 Some(JsonValue::Bool(false)),
                 None,
@@ -1268,7 +1266,8 @@ mod tests {
         assert_eq!(terminal_spans, dayview_spans);
 
         let at = |h, m| {
-            Utc.with_ymd_and_hms(2026, 4, 27, h, m, 0)
+            format!("2026-04-27T{h:02}:{m:02}:00Z")
+                .parse::<jiff::Timestamp>()
                 .unwrap()
                 .timestamp_millis()
         };
@@ -1281,8 +1280,7 @@ mod tests {
     /// Terminal-shape PointSwitch emits a dot AND opens a switch region.
     #[test]
     fn terminal_point_switch_emits_dot_and_following_region() {
-        use chrono::TimeZone;
-        let occur = Utc.with_ymd_and_hms(2026, 4, 27, 10, 0, 0).unwrap();
+        let occur = "2026-04-27T10:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let entries = vec![stub_entry(
             "task",
             Verb::PointSwitch,
@@ -1291,8 +1289,8 @@ mod tests {
             Some(JsonValue::String("commit".into())),
             Some(JsonValue::String("review".into())),
         )];
-        let now_ms = Utc
-            .with_ymd_and_hms(2026, 4, 27, 12, 0, 0)
+        let now_ms = "2026-04-27T12:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let regions = stub_regions(&entries, now_ms);
@@ -1314,8 +1312,9 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         db.set_state_color("mood", "happy", "#112233").unwrap();
 
-        let now = utc_now();
-        let old = DatumTime::from_utc_and_tz(now - chrono::Duration::hours(10), "UTC").unwrap();
+        let now = now_timestamp();
+        let old =
+            DatumTime::from_utc_and_tz(now - jiff::SignedDuration::from_hours(10), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "mood",
             Verb::Switch,
@@ -1328,14 +1327,14 @@ mod tests {
         .unwrap();
 
         // history 1.0 min → 4-minute fetch window; the entry is far outside.
-        let fields = build_fields(&db, timestamp(now), 1.0).unwrap();
+        let fields = build_fields(&db, now, 1.0).unwrap();
         let mood = fields
             .iter()
             .find(|f| f.field == "mood")
             .expect("field with pre-window state must not be omitted");
         assert_eq!(mood.blocks.len(), 1, "blocks = {:?}", mood.blocks);
         let block = &mood.blocks[0];
-        let window_start_ms = (now - chrono::Duration::seconds(240)).timestamp_millis();
+        let window_start_ms = (now - jiff::SignedDuration::from_secs(240)).timestamp_millis();
         assert_eq!(block.start_ms, window_start_ms);
         // da-zwct: the switch never ended, so its region runs a
         // millisecond past the window rather than closing on the
@@ -1353,9 +1352,10 @@ mod tests {
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let now = utc_now();
-        let old = DatumTime::from_utc_and_tz(now - chrono::Duration::hours(10), "UTC").unwrap();
-        let recent_utc = now - chrono::Duration::minutes(2);
+        let now = now_timestamp();
+        let old =
+            DatumTime::from_utc_and_tz(now - jiff::SignedDuration::from_hours(10), "UTC").unwrap();
+        let recent_utc = now - jiff::SignedDuration::from_mins(2);
         let recent = DatumTime::from_utc_and_tz(recent_utc, "UTC").unwrap();
         for (t, state) in [(old, "away"), (recent, "back")] {
             db.insert_entry(&Entry::new(
@@ -1370,7 +1370,7 @@ mod tests {
             .unwrap();
         }
 
-        let fields = build_fields(&db, timestamp(now), 1.0).unwrap();
+        let fields = build_fields(&db, now, 1.0).unwrap();
         let f = fields.iter().find(|f| f.field == "presence").unwrap();
         assert_eq!(f.blocks.len(), 2, "blocks = {:?}", f.blocks);
         assert_eq!(f.blocks[0].state_label.as_deref(), Some("away"));
@@ -1387,8 +1387,9 @@ mod tests {
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let now = utc_now();
-        let old = DatumTime::from_utc_and_tz(now - chrono::Duration::hours(10), "UTC").unwrap();
+        let now = now_timestamp();
+        let old =
+            DatumTime::from_utc_and_tz(now - jiff::SignedDuration::from_hours(10), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "mood",
             Verb::Switch,
@@ -1401,7 +1402,7 @@ mod tests {
         .unwrap();
 
         // history 60 min → fetch buffer 4h; the entry is at -10h.
-        let fields = build_dayview_fields(&db, timestamp(now), 60.0, false).unwrap();
+        let fields = build_dayview_fields(&db, now, 60.0, false).unwrap();
         let mood = fields
             .iter()
             .find(|f| f.field == "mood")
@@ -1427,8 +1428,9 @@ mod tests {
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let now = utc_now();
-        let old = DatumTime::from_utc_and_tz(now - chrono::Duration::hours(10), "UTC").unwrap();
+        let now = now_timestamp();
+        let old =
+            DatumTime::from_utc_and_tz(now - jiff::SignedDuration::from_hours(10), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "screen",
             Verb::Switch,
@@ -1440,7 +1442,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_fields(&db, timestamp(now), 1.0).unwrap();
+        let fields = build_fields(&db, now, 1.0).unwrap();
         assert!(
             fields.iter().all(|f| f.field != "screen"),
             "off-state field must stay hidden",
@@ -1458,9 +1460,9 @@ mod tests {
         let mut spec = FieldSpec::new("coffee", Action::Occur);
         spec.color = Some("#8d5524".into());
         db.save_field_spec(&spec).unwrap();
-        let now = utc_now();
+        let now = now_timestamp();
         let occur = datum_core::time::DatumTime::from_utc_and_tz(
-            now - chrono::Duration::minutes(25),
+            now - jiff::SignedDuration::from_mins(25),
             "UTC",
         )
         .unwrap();
@@ -1475,7 +1477,7 @@ mod tests {
         ))
         .unwrap();
 
-        let fields = build_fields(&db, timestamp(now), 60.0).unwrap();
+        let fields = build_fields(&db, now, 60.0).unwrap();
         let band = render_nowview_terminal(
             &fields,
             &TerminalConfig {
@@ -1505,7 +1507,7 @@ mod tests {
         use datum_layout::nowview_terminal::{render_nowview_terminal, TerminalConfig};
 
         let db = Db::open_in_memory().unwrap();
-        let now = utc_now();
+        let now = now_timestamp();
         let occur = datum_core::time::DatumTime::from_utc_and_tz(now, "UTC").unwrap();
         let mut e = datum_core::entry::Entry::new(
             "posture",
@@ -1521,7 +1523,7 @@ mod tests {
 
         // The same knobs `cmd_now`'s band uses: an hour of history, a
         // five-minute now panel.
-        let fields = build_fields(&db, timestamp(now), 60.0).unwrap();
+        let fields = build_fields(&db, now, 60.0).unwrap();
         let band = render_nowview_terminal(
             &fields,
             &TerminalConfig {

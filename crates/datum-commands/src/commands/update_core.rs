@@ -13,7 +13,6 @@ use datum_core::{
     time::DatumTime,
 };
 use datum_parse::combine::{combine, Combine, Conflict};
-use datum_parse::time::chrono_compat::utc;
 use serde_json::Value as JsonValue;
 
 use crate::{
@@ -298,7 +297,7 @@ pub fn update_batch_from_args(
         }
         let base = e.at.clone().unwrap_or_else(|| {
             let now = DatumTime::now();
-            now.at_utc(utc(e.create_time)).unwrap_or(now)
+            now.at_utc(e.create_time).unwrap_or(now)
         });
         let spec = specs[&e.field].as_ref();
         let parse = |later: &_| {
@@ -1011,7 +1010,7 @@ mod tests {
         extra: Option<JsonValue>,
     ) -> Entry {
         use datum_core::time::DatumTime;
-        let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
+        let t: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
         let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new(field, verb, value, extra, Some(dt), None, "d1");
         db.insert_entry(&e).unwrap();
@@ -1662,8 +1661,8 @@ mod tests {
 
         assert_eq!(outcome.old_slug.as_deref(), Some(e.slug.as_str()));
         assert_eq!(outcome.entry.slug, "coffee:2026-05-01T10:00:00.000Z");
-        let want_utc: chrono::DateTime<chrono::Utc> = "2026-05-01T10:00:00Z".parse().unwrap();
-        assert_eq!(outcome.entry.at.as_ref().unwrap().utc(), want_utc,);
+        let want_utc: jiff::Timestamp = "2026-05-01T10:00:00Z".parse().unwrap();
+        assert_eq!(outcome.entry.at.as_ref().unwrap().timestamp(), want_utc,);
         let _ = DatumTime::now;
     }
 

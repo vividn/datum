@@ -263,9 +263,11 @@ fn plant(category: &str) -> Plant {
                     (20, json!(["a", "b"]), json!(["a"])),
                     (10, json!(["a", "c"]), json!(["a"])),
                 ] {
-                    let at =
-                        DatumTime::from_utc_and_tz(hour(0) + chrono::Duration::minutes(min), "UTC")
-                            .unwrap();
+                    let at = DatumTime::from_utc_and_tz(
+                        hour(0) + jiff::SignedDuration::from_mins(min),
+                        "UTC",
+                    )
+                    .unwrap();
                     let moment = Some(datum_core::dur::Dur::moment());
                     let mut e = Entry::new(
                         field,
@@ -491,9 +493,9 @@ fn log(field: &str, state: &str) -> Entry {
 }
 
 /// The hour `h` of a day in 2024.
-fn hour(h: usize) -> chrono::DateTime<chrono::Utc> {
-    let day: chrono::DateTime<chrono::Utc> = "2024-01-15T00:00:00Z".parse().unwrap();
-    day + chrono::Duration::hours(h as i64)
+fn hour(h: usize) -> jiff::Timestamp {
+    let day: jiff::Timestamp = "2024-01-15T00:00:00Z".parse().unwrap();
+    day + jiff::SignedDuration::from_hours(h as i64)
 }
 
 /// A moment of `field` at the hour `h`, in `zone`.

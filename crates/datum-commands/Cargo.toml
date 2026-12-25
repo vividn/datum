@@ -43,7 +43,6 @@ sha2 = { workspace = true }
 # small, and no dependencies of its own.
 minisign-verify = "0.3.0"
 anyhow = { workspace = true }
-chrono = { workspace = true }
 jiff = { workspace = true }
 regex-lite = { workspace = true }
 unicode-width = { workspace = true }

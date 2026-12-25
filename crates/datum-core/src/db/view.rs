@@ -732,9 +732,11 @@ mod tests {
     fn local_today_is_the_clocks_day_in_its_zone() {
         use datum_parse::time::clock::{self, MockClock};
         let db = db();
-        let at =
-            DatumTime::from_utc_and_tz("2026-09-09T22:30:00Z".parse().unwrap(), "Europe/Berlin")
-                .unwrap();
+        let at = DatumTime::from_utc_and_tz(
+            "2026-09-09T22:30:00Z".parse::<jiff::Timestamp>().unwrap(),
+            "Europe/Berlin",
+        )
+        .unwrap();
         clock::install(Arc::new(MockClock::new(at)));
         let r = db.execute_read_only("SELECT local_today()");
         clock::uninstall();

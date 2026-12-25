@@ -453,7 +453,7 @@ mod tests {
         value: Option<JsonValue>,
         extra: Option<JsonValue>,
     ) -> Entry {
-        let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
+        let t: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
         let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new_legacy(field, verb, value, extra, Some(dt), None, "d1");
         db.insert_entry(&e).unwrap();
@@ -802,7 +802,7 @@ mod tests {
             .unwrap();
         let before = db.get_entry(stamped_slug.as_str()).unwrap();
 
-        let new_time: chrono::DateTime<chrono::Utc> = "2026-05-01T10:00:00Z".parse().unwrap();
+        let new_time: jiff::Timestamp = "2026-05-01T10:00:00Z".parse().unwrap();
         let new_dt = DatumTime::from_stored(new_time, 0, Some("UTC"));
         let payload = editor_payload(&before, |doc| {
             doc["at"] = serde_json::to_value(&new_dt).unwrap();

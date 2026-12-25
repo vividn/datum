@@ -213,7 +213,7 @@ fn half_hour_offset_flag_applies() {
             "-z {spec}"
         );
         assert_eq!(
-            start.local_time().format("%H:%M").to_string(),
+            start.civil().strftime("%H:%M").to_string(),
             "12:00",
             "-z {spec}"
         );
@@ -853,8 +853,8 @@ fn relative_time_beside_a_named_day_needs_a_clock() {
         run_cli(&[&["occur", "x"], flags].concat(), &db).expect("a clock, or no day");
     }
     let at = |e: &datum_core::entry::Entry| {
-        let t = e.at.as_ref().unwrap().local_time();
-        t.format("%F %R").to_string()
+        let t = e.at.as_ref().unwrap().civil();
+        t.strftime("%F %R").to_string()
     };
     assert_eq!(logged().len(), 4);
     assert!(logged().iter().any(|e| at(e) == "2026-10-05 18:24"));
@@ -913,8 +913,8 @@ fn relative_at_key_beside_a_named_day_needs_a_clock() {
         run_cli(&[&["occur", "x"], args].concat(), &db).expect("a clock, or no day");
     }
     let at = |e: &datum_core::entry::Entry| {
-        let t = e.at.as_ref().unwrap().local_time();
-        t.format("%F %R").to_string()
+        let t = e.at.as_ref().unwrap().civil();
+        t.strftime("%F %R").to_string()
     };
     assert_eq!(logged().len(), 4);
     for want in ["2026-10-05 18:24", "2026-10-06 18:30"] {

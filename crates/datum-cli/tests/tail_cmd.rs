@@ -12,7 +12,7 @@ use datum_core::db::{Db, ListParams, TimeMetric};
 use datum_core::entry::{Entry, Verb};
 use datum_core::test_util::fresh_db;
 use datum_core::time::DatumTime;
-use datum_parse::time::{chrono_compat::utc, now_timestamp, TimestampExt};
+use datum_parse::time::{now_timestamp, TimestampExt};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
@@ -27,11 +27,7 @@ fn anchor() -> Timestamp {
 }
 
 fn t_at(mins: i64) -> DatumTime {
-    DatumTime::from_stored(
-        utc(anchor() + SignedDuration::from_mins(mins)),
-        0,
-        Some("UTC"),
-    )
+    DatumTime::from_stored(anchor() + SignedDuration::from_mins(mins), 0, Some("UTC"))
 }
 
 fn insert(db: &Db, field: &str, verb: Verb, mins: i64) -> Entry {
@@ -684,7 +680,7 @@ fn t12_t_now_excludes_future() {
         Verb::Point,
         Some(json!("future")),
         None,
-        Some(DatumTime::from_stored(utc(future_utc), 0, Some("UTC"))),
+        Some(DatumTime::from_stored(future_utc, 0, Some("UTC"))),
         None,
         "d1",
     );
@@ -737,7 +733,7 @@ fn t14_timezone_aware_day_window() {
     // Insert a row at 22:00 UTC on 2024-03-15. In Pacific/Auckland
     // (UTC+13) that is 11:00 on 2024-03-16 → it should appear for -d 2024-03-16.
     let t = DatumTime::from_stored(
-        "2024-03-15T22:00:00Z".parse().unwrap(),
+        "2024-03-15T22:00:00Z".parse::<jiff::Timestamp>().unwrap(),
         13 * 60,
         Some("Pacific/Auckland"),
     );
@@ -937,7 +933,7 @@ fn tail_z_flag_shifts_day_window_to_supplied_zone() {
     // (UTC+13 in March, post-DST-end) that lands on 2024-03-16 at 11:00.
     let db = fresh_db();
     let t = DatumTime::from_stored(
-        "2024-03-15T22:00:00Z".parse().unwrap(),
+        "2024-03-15T22:00:00Z".parse::<jiff::Timestamp>().unwrap(),
         13 * 60,
         Some("Pacific/Auckland"),
     );

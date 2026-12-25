@@ -7,8 +7,8 @@
 //!   resolves against.
 //! * [`uncertainty`] — `Uncertainty` + `UncertaintyUnit` (the granularity
 //!   label formerly called `PrecisionUnit`) + `±N[unit]` suffix parsing.
-//! * [`datum_time`] — `DatumTime` (jiff's `Zoned`, and its uncertainty).
-//! * [`chrono_compat`] — between chrono's types and jiff's, until the port ends.
+//! * [`datum_time`] — `DatumTime` (jiff's `ZonedDateTime`, and its uncertainty).
+//! * [`instant`] — `Instant`, exact where jiff's `Timestamp` has an edge.
 //! * [`rfc3339`] — an instant as text, as it is stored and signed.
 //! * [`resolve`] — the one local→UTC resolution utility (`Zone`, `Resolved`,
 //!   `ZoneTimeline`). Every wall-clock→instant conversion goes through it;
@@ -23,7 +23,6 @@
 //!   `datum_parse::input::time_args::resolve_timezone`.
 
 pub mod builder;
-pub mod chrono_compat;
 #[cfg(feature = "native")]
 pub mod clock;
 pub mod context;
@@ -32,6 +31,7 @@ pub mod datum_time;
 pub mod dur;
 pub mod get_timezone;
 pub mod human_time;
+pub mod instant;
 pub mod months;
 pub mod resolve;
 pub mod rfc3339;
@@ -44,7 +44,7 @@ pub mod uncertainty;
 
 pub use self::builder::TimeBuilder;
 #[cfg(feature = "native")]
-pub use self::clock::{now_timestamp, system_now, system_timestamp, utc_now};
+pub use self::clock::{now_timestamp, system_timestamp};
 pub use self::context::{DefaultDirection, TimeCtx};
 pub use self::date::{add_days, parse_date, ymd, ymd_hm, DateArg};
 pub use self::datum_time::DatumTime;
@@ -52,6 +52,7 @@ pub use self::dur::{
     format_human_duration, format_iso_duration, is_whole_days, parse_duration, parse_iso_duration,
     quick_uncertainty_for_count, DurationPrecision,
 };
+pub use self::instant::{Instant, LocalTime};
 pub use self::months::{month_abbr, month_from_word};
 #[cfg(feature = "native")]
 pub use self::resolve::on_readers_clock;

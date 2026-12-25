@@ -1541,7 +1541,7 @@ mod tests {
         assert_eq!(out["state"]["subtask"], json!("mop"));
         assert!(out.get(".subtask").is_none());
         let wake = DatumTime::from_v2_json(&out["wake_time"]).expect("an instant");
-        assert_eq!(wake.local_time().time().to_string(), "08:00:00");
+        assert_eq!(wake.civil().time().to_string(), "08:00:00");
     }
 
     // ── suffix coercion with relative offsets (da-l9ie) ──────────────────
@@ -1549,7 +1549,8 @@ mod tests {
     /// An entry time in UTC, so its wall clock is the instant.
     fn base_at(year: i16, month: i8, day: i8, hour: i8, min: i8) -> DatumTime {
         let naive = jiff::civil::date(year, month, day).at(hour, min, 0, 0);
-        DatumTime::from_utc_and_tz(crate::time::chrono_compat::read_as_utc(naive), "UTC").unwrap()
+        let at = crate::time::Zone::named("UTC").unwrap().resolve(naive);
+        DatumTime::from_utc_and_tz(at.for_boundary(), "UTC").unwrap()
     }
 
     /// A `*_time` value as v2 stores it, for an instant in UTC.
@@ -1694,8 +1695,11 @@ mod tests {
         let berlin = |utc: &str| json!({"utc": utc, "o": 1, "tz": "Europe/Berlin"});
         let mut a = args();
         a.base = Some(
-            DatumTime::from_utc_and_tz("2024-01-15T08:00:00Z".parse().unwrap(), "Europe/Berlin")
-                .unwrap(),
+            DatumTime::from_utc_and_tz(
+                "2024-01-15T08:00:00Z".parse::<jiff::Timestamp>().unwrap(),
+                "Europe/Berlin",
+            )
+            .unwrap(),
         );
         a.data = vec![
             "wake_time=8am".into(),

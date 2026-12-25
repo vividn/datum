@@ -1,12 +1,12 @@
 //! Parse `-t` / `--time` arguments, plus stacked-flag counting helpers.
 
-use chrono::{DateTime, FixedOffset};
 use jiff::{civil, SignedDuration};
 
 use crate::error::{ParseError, Result};
 use crate::time::context::TimeCtx;
 use crate::time::date::{parse_date, DateArg};
 use crate::time::dur::parse_duration;
+use crate::time::instant::LocalTime;
 use crate::time::uncertainty::{
     parse_uncertainty, split_direction_suffix, split_uncertainty, Direction, Uncertainty,
 };
@@ -22,7 +22,7 @@ pub struct TimeArg {
     /// Full ISO-8601 datetime with timezone suffix (`Z` or `±HH:MM`) — a
     /// fully-resolved instant, its offset kept: without `-z` it is the
     /// entry's zone (da-kvosn).
-    pub iso_instant: Option<DateTime<FixedOffset>>,
+    pub iso_instant: Option<LocalTime>,
     /// ISO-8601 datetime without a timezone suffix
     /// (`2024-03-16T15:30:00`). Caller interprets the wall-clock moment
     /// in its current effective timezone.
@@ -138,10 +138,17 @@ fn parse_whole(s: &str, ctx: TimeCtx) -> Result<TimeArg> {
             Some(body) => format!("{body}+00:00"),
             None => iso,
         };
-        let with_offset = DateTime::parse_from_rfc3339(&iso)
-            .or_else(|_| DateTime::parse_from_str(&iso, "%Y-%m-%dT%H:%M:%S%.f%z"))
-            .or_else(|_| DateTime::parse_from_str(&iso, "%Y-%m-%dT%H:%M%z"));
-        if let Ok(dt) = with_offset {
+        // `T10:00+02:00` leaves the seconds out. A stored column may hold what
+        // is no offset typed: a `UTC`, a space after it or before a colon.
+        let with_offset = (iso.rfind(['+', '-', '\u{2212}']))
+            .filter(|sign| !iso[..*sign].contains(" :"))
+            .filter(|_| !iso.ends_with(|c: char| c.is_alphabetic() || c.is_whitespace()))
+            .and_then(|sign| {
+                let (wall, offset) = iso.split_at(sign);
+                let read = |s: &str| LocalTime::parse(s, false).ok();
+                read(&iso).or_else(|| read(&format!("{wall}:00{offset}")))
+            });
+        if let Some(dt) = with_offset {
             return Ok(TimeArg {
                 offset: None,
                 absolute: None,

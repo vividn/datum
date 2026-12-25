@@ -159,7 +159,6 @@ mod tests {
     use datum_core::entry::Verb;
     use datum_core::field_spec::FieldSpec;
     use datum_core::test_util::{entry_builder, fresh_db};
-    use datum_core::time::chrono_compat::timestamp;
 
     /// A last use before year 0 is shown as it is stored, `-0044`.
     #[test]
@@ -183,7 +182,7 @@ mod tests {
             .insert("happy".into(), "joyful".into());
         spec.state_colors.insert("happy".into(), "#00ff00".into());
         db.save_field_spec(&spec).unwrap();
-        let t = |h| chrono::DateTime::parse_from_rfc3339(h).unwrap().to_utc();
+        let t = |h: &str| h.parse::<jiff::Timestamp>().unwrap();
         for (state, at) in [
             ("happy", "2026-10-01T09:00:00Z"),
             ("Happy", "2026-10-02T09:00:00Z"),
@@ -193,7 +192,7 @@ mod tests {
             entry_builder("mood")
                 .verb(Verb::Switch)
                 .state(json!(state))
-                .time_start_utc(timestamp(t(at)))
+                .time_start_utc(t(at))
                 .insert(&db);
         }
 
@@ -307,7 +306,7 @@ mod tests {
     #[test]
     fn a_multi_state_is_a_row_of_its_own() {
         let db = fresh_db();
-        let t = |h| chrono::DateTime::parse_from_rfc3339(h).unwrap().to_utc();
+        let t = |h: &str| h.parse::<jiff::Timestamp>().unwrap();
         for (state, at) in [
             (json!("good"), "2026-10-01T09:00:00Z"),
             (json!(["good", "bad"]), "2026-10-02T09:00:00Z"),
@@ -315,7 +314,7 @@ mod tests {
             entry_builder("mood")
                 .verb(Verb::Switch)
                 .state(state)
-                .time_start_utc(timestamp(t(at)))
+                .time_start_utc(t(at))
                 .insert(&db);
         }
         let listing = compute_states(&db, "mood").unwrap();

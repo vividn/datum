@@ -18,7 +18,6 @@ use datum_core::{
     time::DatumTime,
     timezone_field::{self, TIMEZONE_FIELD},
 };
-use datum_parse::time::chrono_compat::timestamp;
 use datum_parse::time::now_timestamp;
 use serde_json::{Map, Value};
 
@@ -386,7 +385,7 @@ fn read_row(
     let mut entry = Entry::new(field, verb, state, data, at, dur, client);
     entry.following_state = following_state;
     entry.create_time = match get("create_time") {
-        Some(v) => timestamp(read_time(v, &mut false)?.utc()),
+        Some(v) => read_time(v, &mut false)?.timestamp(),
         None => created,
     };
     entry.modify_time = entry.create_time;
@@ -653,7 +652,7 @@ fn read_time(v: &Value, zoneless: &mut bool) -> Result<DatumTime> {
                 .get("utc")
                 .and_then(Value::as_str)
                 .context("a time object has `utc`")?;
-            let utc: chrono::DateTime<chrono::Utc> = utc
+            let utc: datum_parse::time::Instant = utc
                 .parse()
                 .with_context(|| format!("{utc:?} is not a time"))?;
             let zone = match o.get("timezone").and_then(Value::as_str) {

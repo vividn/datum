@@ -140,8 +140,8 @@ fn read_lines(args: &ReadlineArgs, db: &Db, path: Option<&str>) -> Result<()> {
     loop {
         // The clock is the time the line's prompt was drawn, once a line.
         if tty && held.is_none() {
-            let now = datum_parse::DatumTime::now().local_time();
-            prompt = format!("{} | ", now.format("%H:%M:%S"));
+            let now = datum_parse::DatumTime::now().civil();
+            prompt = format!("{} | ", now.strftime("%H:%M:%S"));
         }
         let initial = held.as_ref().map_or(("", ""), |(l, at)| l.split_at(*at));
         let line = match rl.readline_with_initial(prompt.as_str(), initial) {
@@ -341,8 +341,8 @@ fn stamp(entry: &datum_core::entry::Entry) -> String {
     match &entry.at {
         Some(at) => at.civil().strftime("%H:%M:%S").to_string(),
         None => {
-            let here = *datum_parse::DatumTime::now().local_time().offset();
-            let made = datum_parse::time::Zone::Fixed(here).local_naive(entry.create_time);
+            let here = datum_parse::DatumTime::now().local_time().offset;
+            let made = here.to_datetime(entry.create_time);
             made.strftime("%H:%M:%S").to_string()
         }
     }

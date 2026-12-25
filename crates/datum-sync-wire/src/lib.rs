@@ -584,7 +584,7 @@ pub fn unwrapped(s: &str) -> String {
 
 /// The machine's time since the epoch, in a browser too: `None` for a clock
 /// before it. The one sanctioned read here, since `datum_parse`'s
-/// `system_now` has no clock on wasm32-unknown-unknown (chrono's `wasmbind`
+/// `system_timestamp` has no clock on wasm32-unknown-unknown (chrono's `wasmbind`
 /// is off), where n0_future's reads the browser's.
 #[allow(clippy::disallowed_methods)]
 fn since_epoch() -> Option<Duration> {

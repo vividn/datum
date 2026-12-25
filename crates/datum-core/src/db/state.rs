@@ -7,7 +7,6 @@ use serde_json::Value as JsonValue;
 use super::row_mapper::build_datum_time;
 use crate::error::{DatumError, Result};
 use crate::field_spec::FieldSpec;
-use crate::time::chrono_compat::timestamp;
 use crate::time::{parse_utc, TimestampExt};
 
 use super::types::{
@@ -520,7 +519,7 @@ pub(crate) fn read_state_columns(row: &rusqlite::Row) -> rusqlite::Result<StateC
     let begins = match (occur_utc, dur.as_ref().map(|d| &d.span)) {
         (Some(_), Some(crate::dur::DurSpan::Of(d))) => {
             build_datum_time(occur, row.get(7)?, row.get(8)?, row.get(9)?)
-                .map(|at| timestamp(at.plus(-*d)))
+                .map(|at| at.plus(-*d).timestamp())
         }
         _ => occur_utc,
     };
@@ -556,7 +555,6 @@ mod tests {
     use super::*;
     use crate::entry::{Entry, Verb};
     use crate::shape::IGNORED_STATE_VALUE;
-    use crate::time::chrono_compat::utc;
     use crate::time::DatumTime;
     use jiff::SignedDuration;
     use serde_json::json;
@@ -564,7 +562,7 @@ mod tests {
     fn at(secs_offset: i64) -> DatumTime {
         let base: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
         DatumTime::from_stored(
-            utc(base + SignedDuration::from_secs(secs_offset)),
+            base + SignedDuration::from_secs(secs_offset),
             0,
             Some("UTC"),
         )

@@ -350,8 +350,7 @@ mod tests {
     use datum_core::entry::Verb;
     use datum_core::field_spec::{FieldSpec, PresentationSpec, DEFAULT_FIELD_HEIGHT};
     use datum_core::test_util::{entry_builder, fresh_db};
-    use datum_core::time::chrono_compat::timestamp;
-    use datum_core::time::utc_now;
+    use datum_core::time::now_timestamp;
 
     /// da-1lnf: the plain listing leads with a header, so the second
     /// column reads as the SET of states the field has been logged with.
@@ -494,12 +493,14 @@ mod tests {
     #[test]
     fn sort_by_frecency_counts_uses_and_halves_per_week() {
         let db = fresh_db();
-        let now = utc_now();
+        let now = now_timestamp();
         let used = |field: &str, days: &[i64]| {
             for (i, d) in days.iter().enumerate() {
-                let at = now - chrono::Duration::days(*d) - chrono::Duration::minutes(i as i64);
-                let mut e = entry_builder(field).time_start_utc(timestamp(at)).build();
-                e.create_time = timestamp(at);
+                let at = now
+                    - jiff::SignedDuration::from_hours(24 * *d)
+                    - jiff::SignedDuration::from_mins(i as i64);
+                let mut e = entry_builder(field).time_start_utc(at).build();
+                e.create_time = at;
                 db.insert_entry(&e).unwrap();
             }
         };
@@ -509,7 +510,7 @@ mod tests {
             .unwrap();
 
         let mut listing = compute_fields(&db).unwrap();
-        by_frecency(&mut listing, &db.field_frecency(timestamp(now)).unwrap());
+        by_frecency(&mut listing, &db.field_frecency(now).unwrap());
         let rows: Vec<(&str, f64)> = listing
             .as_array()
             .unwrap()
@@ -531,12 +532,12 @@ mod tests {
     fn sort_by_recency_puts_the_last_used_first() {
         let db = fresh_db();
         // A whole millisecond: `last_used` says no finer.
-        let now = chrono::DateTime::from_timestamp_millis(utc_now().timestamp_millis()).unwrap();
+        let now = jiff::Timestamp::from_millisecond(now_timestamp().as_millisecond()).unwrap();
         let used = |field: &str, minutes: &[i64]| {
             for m in minutes {
-                let at = now - chrono::Duration::minutes(*m);
-                let mut e = entry_builder(field).time_start_utc(timestamp(at)).build();
-                e.create_time = timestamp(at);
+                let at = now - jiff::SignedDuration::from_mins(*m);
+                let mut e = entry_builder(field).time_start_utc(at).build();
+                e.create_time = at;
                 db.insert_entry(&e).unwrap();
             }
         };
@@ -546,7 +547,7 @@ mod tests {
             .unwrap();
 
         let mut listing = compute_fields(&db).unwrap();
-        by_recency(&mut listing, &db.field_recency(timestamp(now)).unwrap());
+        by_recency(&mut listing, &db.field_recency(now).unwrap());
         let rows: Vec<&str> = listing
             .as_array()
             .unwrap()
@@ -557,11 +558,11 @@ mod tests {
         let last = |i: usize| {
             listing[i]["last_used"]
                 .as_str()
-                .map(|s| s.parse::<chrono::DateTime<chrono::Utc>>().unwrap())
+                .map(|s| s.parse::<jiff::Timestamp>().unwrap())
         };
         assert_eq!(
             last(0).map(|t| t.timestamp_millis()),
-            Some((now - chrono::Duration::minutes(5)).timestamp_millis())
+            Some((now - jiff::SignedDuration::from_mins(5)).timestamp_millis())
         );
         assert_eq!(listing[2]["last_used"], JsonValue::Null);
     }

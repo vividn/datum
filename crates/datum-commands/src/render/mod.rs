@@ -35,7 +35,6 @@ use datum_core::dur::Dur;
 use datum_core::entry::Verb;
 use datum_core::visible::visible;
 use datum_core::{entry::Entry, field_spec::SpecRegistry, time::DatumTime};
-use datum_parse::time::chrono_compat::utc;
 use datum_parse::time::{format_human_duration, now_timestamp, DurationPrecision};
 use jiff::Timestamp;
 use serde_json::Value as JsonValue;
@@ -755,10 +754,7 @@ pub fn show_dry_run(
         return print_entry(entry, Some(ctx), None, registry);
     }
     show_action_with_context(entry, Outcome::DryRun, registry, Some(ctx), args);
-    let at = entry
-        .at
-        .as_ref()
-        .map(|t| t.utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+    let at = entry.at.as_ref().map(|t| t.utc().text(None, Some(3)));
     json_echo::annotate_last("at", serde_json::json!(at));
     json_echo::annotate_last("dur_seconds", serde_json::json!(entry.duration_seconds()));
 }
@@ -2182,8 +2178,7 @@ pub fn render_snapshot(
 fn format_now_time_utc(at: Timestamp, now_dt: &DatumTime, now_utc: Timestamp) -> String {
     let t = in_now_zone(at, now_dt);
     if let Some(prefix) = self::action::format_relative_day_prefix(&t, now_dt) {
-        let local = t.local_time();
-        return format!("{prefix} {}", local.format("%H:%M"));
+        return format!("{prefix} {}", t.civil().strftime("%H:%M"));
     }
     format_ago((now_utc - at).as_secs())
 }
@@ -2193,10 +2188,9 @@ fn format_now_time_utc(at: Timestamp, now_dt: &DatumTime, now_utc: Timestamp) ->
 /// `at` in now's zone at its own offset, not now's: across a DST change
 /// now's put a `-D` row logged that day on the day before (da-wd6r5).
 fn in_now_zone(at: Timestamp, now_dt: &DatumTime) -> DatumTime {
-    let offset_minutes = datum_core::time::Zone::of(now_dt).map_or(now_dt.offset_minutes(), |z| {
-        z.offset_at(at).local_minus_utc() / 60
-    });
-    DatumTime::from_stored(utc(at), offset_minutes, now_dt.timezone())
+    let offset_minutes = datum_core::time::Zone::of(now_dt)
+        .map_or(now_dt.offset_minutes(), |z| z.offset_at(at).seconds() / 60);
+    DatumTime::from_stored(at, offset_minutes, now_dt.timezone())
 }
 
 fn format_ago(secs: i64) -> String {
@@ -2241,17 +2235,16 @@ fn format_now_time(
     // local date — `@HH:MM` or `Nm ago` makes no sense when the user
     // logged a date-only event.
     if uncertainty == Some("P1D") {
-        return t.local_time().format("%Y-%m-%d").to_string();
+        return t.local_time().date_text();
     }
     if let Some(prefix) = self::action::format_relative_day_prefix(t, now_dt) {
-        let local = t.local_time();
-        return format!("{prefix} {}", local.format("%H:%M"));
+        return format!("{prefix} {}", t.civil().strftime("%H:%M"));
     }
     // da-8y2q.2: legacy `Verb::Point` rows are now `Verb::Point` with
     // an `at` set (timeless legacy `add` rows have no time and
     // never reach here). Same display rule.
     if !is_active && *verb == Verb::Point {
-        t.local_time().format("@%H:%M").to_string()
+        t.civil().strftime("@%H:%M").to_string()
     } else {
         format_ago((now_utc - t.timestamp()).as_secs())
     }
@@ -2473,7 +2466,9 @@ mod tests {
     fn retime_echoes_its_header_then_the_moved_line() {
         let at = |hm: &str| {
             DatumTime::from_stored(
-                format!("2024-01-01T{hm}:00Z").parse().unwrap(),
+                format!("2024-01-01T{hm}:00Z")
+                    .parse::<jiff::Timestamp>()
+                    .unwrap(),
                 0,
                 Some("UTC"),
             )

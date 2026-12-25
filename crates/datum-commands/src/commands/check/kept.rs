@@ -246,7 +246,7 @@ mod tests {
             (
                 "tz",
                 2,
-                "5b90a1cea280916b6ddc5196847bbddcdde3428ebc53b28e446b3db6111e5a63",
+                "05c3102d6447b08639e9c9d892b78c8f0bb258d32d4e5f21c3227cc9a7c6ac18",
             ),
             (
                 "refs",
@@ -256,7 +256,7 @@ mod tests {
             (
                 "stats",
                 1,
-                "360b13198ea180a6bc6c6317a2af409cbec9dae107f207832f4ae18ee9fa20d2",
+                "4df3ebd7b0200238542dc045929f016234075d2af81382951235bd5ab832ac3a",
             ),
             (
                 "sync",

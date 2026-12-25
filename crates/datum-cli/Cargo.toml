@@ -60,7 +60,6 @@ datum-test-util = { path = "../datum-test-util" }
 # The README anti-drift test calls the generator itself, never a copy of it.
 xtask = { path = "../../xtask" }
 rusqlite = { workspace = true }
-chrono = { workspace = true }
 jiff = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

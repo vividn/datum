@@ -253,7 +253,7 @@ mod tests {
     use jiff::SignedDuration;
 
     fn seed_dt(rfc: &str) -> DatumTime {
-        DatumTime::from_stored(rfc.parse().unwrap(), 0, Some("UTC"))
+        DatumTime::from_stored(rfc.parse::<jiff::Timestamp>().unwrap(), 0, Some("UTC"))
     }
 
     /// da-5ns.4: when `id_structure` references `%at%`, retiming
@@ -715,9 +715,11 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         // 2024-03-31 01:30 Berlin (CET, UTC+1) — 30 min before the
         // 02:00→03:00 spring-forward transition.
-        let before =
-            DatumTime::from_utc_and_tz("2024-03-31T00:30:00Z".parse().unwrap(), "Europe/Berlin")
-                .unwrap();
+        let before = DatumTime::from_utc_and_tz(
+            "2024-03-31T00:30:00Z".parse::<jiff::Timestamp>().unwrap(),
+            "Europe/Berlin",
+        )
+        .unwrap();
         assert_eq!(before.offset_minutes(), 60, "pre-shift is CET (UTC+1)");
 
         let e = Entry::new("wake", Verb::Point, None, None, Some(before), None, "d1");
@@ -756,9 +758,11 @@ mod tests {
     fn computed_start_time_takes_its_offset_across_dst() {
         // The block ENDS 2024-03-31 04:30 Berlin (CEST, UTC+2); the 2h
         // that precede it start at 01:30 Berlin (CET, UTC+1).
-        let occur =
-            DatumTime::from_utc_and_tz("2024-03-31T02:30:00Z".parse().unwrap(), "Europe/Berlin")
-                .unwrap();
+        let occur = DatumTime::from_utc_and_tz(
+            "2024-03-31T02:30:00Z".parse::<jiff::Timestamp>().unwrap(),
+            "Europe/Berlin",
+        )
+        .unwrap();
         let mut e = Entry::new("focus", Verb::Point, None, None, Some(occur), None, "d1");
         e.dur = Some(crate::dur::Dur::of_secs(7200));
 

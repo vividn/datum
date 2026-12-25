@@ -85,8 +85,8 @@ pub enum ParseError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Readings {
     pub option: String,
-    pub first: chrono::DateTime<chrono::FixedOffset>,
-    pub second: chrono::DateTime<chrono::FixedOffset>,
+    pub first: crate::time::LocalTime,
+    pub second: crate::time::LocalTime,
     pub zone: Option<String>,
 }
 
@@ -104,15 +104,14 @@ impl Readings {
     pub fn said(&self) -> String {
         format!(
             "{} happens twice in {}, the night the clocks went back",
-            self.first.format("%Y-%m-%d %H:%M"),
+            self.first.civil().strftime("%Y-%m-%d %H:%M"),
             self.zone.as_deref().unwrap_or("this zone"),
         )
     }
 
     /// Each reading as the line would say it, the first first.
     pub fn options(&self) -> [String; 2] {
-        [self.first, self.second]
-            .map(|t| format!("{}{}", self.option, t.format("%Y-%m-%dT%H:%M:%S%:z")))
+        [self.first, self.second].map(|t| format!("{}{}", self.option, t.to_rfc3339_secs()))
     }
 }
 

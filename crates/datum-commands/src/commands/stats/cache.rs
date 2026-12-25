@@ -14,8 +14,9 @@
 
 use datum_core::db::{CachedDay, CachedState, Dirty, Refill};
 use datum_core::migrations::CURRENT_SCHEMA_VERSION;
-use datum_parse::time::chrono_compat::{civil, read_as_utc, timestamp};
-use datum_parse::time::{parse_utc, ymd, TimestampExt};
+use datum_parse::time::{parse_utc, ymd, LocalTime, TimestampExt};
+
+use crate::commands::render_helpers::utc_midnight;
 use datum_parse::Dur;
 use jiff::{SignedDuration, Timestamp};
 
@@ -157,7 +158,7 @@ impl<'a> Cache<'a> {
                 let Some((from, lo)) = plan(held, reached, want, self.today) else {
                     return Ok(None);
                 };
-                let since = from.map(|d| timestamp(read_as_utc(d.into())).plus(-FOUR_DAYS));
+                let since = from.map(|d| utc_midnight(d).plus(-FOUR_DAYS));
                 let zones = self.db.zone_timeline(Zone::host(), since)?;
                 let until = midnight(&zones, self.today);
                 let timeline =
@@ -202,7 +203,7 @@ const FOUR_DAYS: SignedDuration = SignedDuration::from_hours(4 * 24);
 
 /// The date a UTC clock reads at `t`.
 fn utc_date(t: Timestamp) -> Date {
-    civil(&utc(t)).date()
+    jiff::tz::Offset::UTC.to_datetime(t).date()
 }
 
 /// The first whole day at or after `start` (`None`: the field's first).
@@ -337,8 +338,8 @@ pub fn check_sample(
         cache.fill(&field, Some(date))?;
         let next = add_days(date, 1);
         // The day's zones, to three days after it: not on to now (da-l8240).
-        let since = timestamp(read_as_utc(date.into())).plus(-FOUR_DAYS);
-        let until = timestamp(read_as_utc(next.into())).plus(SignedDuration::from_hours(72));
+        let since = utc_midnight(date).plus(-FOUR_DAYS);
+        let until = utc_midnight(next).plus(SignedDuration::from_hours(72));
         let zones = db.zone_timeline_between(Zone::host(), Some(since), Some(until))?;
         let edges = [midnight(&zones, date), midnight(&zones, next)];
         let timeline = load_timeline(&field, db, Some(edges[0]), edges[1])?;
@@ -421,8 +422,8 @@ const CLASSES: [(u8, StateClass); 3] = [
     (4, StateClass::Untracked),
 ];
 
-fn parse(t: &str) -> Result<DateTime<FixedOffset>> {
-    DateTime::parse_from_rfc3339(t).with_context(|| format!("stats cache: bad instant {t}"))
+fn parse(t: &str) -> Result<LocalTime> {
+    LocalTime::parse(t, true).with_context(|| format!("stats cache: bad instant {t}"))
 }
 
 /// The timeline's tally of each day `[edges[i], edges[i + 1])`, as
@@ -545,7 +546,9 @@ mod tests {
     #[test]
     fn a_day_before_year_0_is_keyed_as_stored() {
         let db = Db::open_in_memory().unwrap();
-        let at = "-0044-03-15T12:00:00Z".parse().unwrap();
+        let at = "-0044-03-15T12:00:00Z"
+            .parse::<datum_parse::time::Instant>()
+            .unwrap();
         let e = datum_core::entry::Entry::new_legacy(
             "ides",
             datum_core::verb::Verb::Point,

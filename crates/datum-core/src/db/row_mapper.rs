@@ -14,7 +14,7 @@ use serde_json::Value as JsonValue;
 
 use crate::dur::Dur;
 use crate::entry::{Entry, Verb};
-use crate::time::{parse_utc, DatumTime};
+use crate::time::{parse_utc, DatumTime, Instant};
 
 /// Row → `Entry` adapter for callers that build their own queries over the
 /// `entries` table, outside the normal `Db` API surface.
@@ -173,12 +173,12 @@ pub(super) fn build_datum_time(
     tz: Option<String>,
     uncertainty: Option<String>,
 ) -> Option<DatumTime> {
-    let utc_str = utc_str?;
+    let utc: Instant = utc_str?.parse().ok()?;
     // A NULL `at_tz` means the zone is unknown — never "UTC" (da-vfbq) — and a
     // NULL `at_uncertainty` that we were not told how precisely the time is
     // known, which is not a claim that it is exact (da-b8rs).
     Some(
-        DatumTime::from_stored(utc_str.parse().ok()?, offset.unwrap_or(0), tz.as_deref())
+        DatumTime::from_stored(utc, offset.unwrap_or(0), tz.as_deref())
             .with_uncertainty(uncertainty),
     )
 }

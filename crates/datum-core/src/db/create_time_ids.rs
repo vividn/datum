@@ -12,7 +12,6 @@ use serde_json::Value;
 
 use crate::doc_ref::{rewrite_data_refs, state_refs};
 use crate::field_spec::{interpolate, FieldSpec, InterpolationContext, DEFAULT_ID_DELIMITER};
-use crate::time::chrono_compat::utc;
 
 use super::row_mapper::row_to_entry;
 use super::{busy, Db, WriteBatch};
@@ -122,7 +121,7 @@ impl Db {
 /// `id` with the `c` before `create_time` its stamp: what `id` was, if it is
 /// one with the `c` after.
 fn c_before(id: &str, create_time: &Timestamp) -> String {
-    let stamp = datum_parse::entry_id::render_stamp(&utc(*create_time));
+    let stamp = datum_parse::entry_id::render_stamp(*create_time);
     id.replacen(&format!("{stamp}c"), &format!("c{stamp}"), 1)
 }
 
@@ -130,7 +129,7 @@ fn c_before(id: &str, create_time: &Timestamp) -> String {
 /// template derives to now but for where the `c` stands — or, with no
 /// template, the old default `field:c<create_time>` exactly (a v2 import's).
 fn moved_id(e: &Entry) -> Option<String> {
-    let stamp = datum_parse::entry_id::render_stamp(&utc(e.create_time));
+    let stamp = datum_parse::entry_id::render_stamp(e.create_time);
     let new = match e.id_structure.as_deref() {
         Some(tmpl) => {
             let ctx = InterpolationContext::from_entry(e);
@@ -184,7 +183,6 @@ mod tests {
     use crate::db::Db;
     use crate::entry::{Entry, Verb};
     use crate::ids::Slug;
-    use crate::time::chrono_compat::utc;
 
     const MARK: &str = "INSERT INTO _meta (key, value) VALUES ('create_time_ids', 'c_before')";
 
@@ -197,7 +195,7 @@ mod tests {
         body: &dyn Fn(&str) -> String,
     ) -> (String, String) {
         let mut e = Entry::new(field, Verb::Point, None, None, None, None, "d1");
-        let stamp = datum_parse::entry_id::render_stamp(&utc(e.create_time));
+        let stamp = datum_parse::entry_id::render_stamp(e.create_time);
         e.id_structure = tmpl.map(Into::into);
         e.slug = Slug(format!("{field}:{}", body(&stamp)));
         db.insert_entry(&e).unwrap();

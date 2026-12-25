@@ -706,8 +706,7 @@ mod tests {
     use crate::commands::update_core::{update_from_args, UpdateStrategy};
     use datum_core::action::Action;
     use datum_core::entry::Verb;
-    use datum_core::time::now_timestamp;
-    use datum_parse::time::utc_now;
+    use datum_core::time::{now_timestamp, TimestampExt};
     use serde_json::Value as JsonValue;
 
     #[test]
@@ -1094,12 +1093,8 @@ mod tests {
         let e = &entries[0];
         assert_eq!(e.id_structure.as_deref(), Some("%occurTime%__%comment%"));
         // Slug body = <at-iso>__abcdefg (both keys interpolated).
-        let occur_iso =
-            e.at.as_ref()
-                .unwrap()
-                .utc()
-                .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-                .to_string();
+        let at = e.at.as_ref().unwrap().timestamp();
+        let occur_iso = at.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
         assert_eq!(e.slug, format!("field:{occur_iso}__abcdefg"));
     }
 
@@ -1281,8 +1276,8 @@ mod tests {
     fn make_entry_at(field: &str, secs_offset: i64, device: &str) -> datum_core::entry::Entry {
         use datum_core::{entry::Entry, time::DatumTime};
         // Fixed base time + offset keeps ids/slugs distinct and orderable.
-        let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let utc = base + chrono::Duration::seconds(secs_offset);
+        let base: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
+        let utc = base + jiff::SignedDuration::from_secs(secs_offset);
         let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new_legacy(
             field,
@@ -1333,7 +1328,7 @@ mod tests {
         extra: Option<JsonValue>,
     ) -> datum_core::entry::Entry {
         use datum_core::{entry::Entry, time::DatumTime};
-        let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
+        let t: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
         let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new_legacy(field, verb, value, extra, Some(dt), None, "d1");
         db.insert_entry(&e).unwrap();
@@ -1582,8 +1577,8 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         // Two entries on the same field at distinct instants — both slugs
         // start with `gym:`, so that prefix matches multiple rows.
-        let t0: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00.000Z".parse().unwrap();
-        let t1: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00.001Z".parse().unwrap();
+        let t0: jiff::Timestamp = "2024-01-01T00:00:00.000Z".parse().unwrap();
+        let t1: jiff::Timestamp = "2024-01-01T00:00:00.001Z".parse().unwrap();
         for (t, v) in [(t0, 1), (t1, 2)] {
             let dt = DatumTime::from_stored(t, 0, Some("UTC"));
             let e = Entry::new_legacy(
@@ -1775,7 +1770,10 @@ mod tests {
         db.conn()
             .execute(
                 "UPDATE entries SET deleted_at = ?1 WHERE slug = ?2",
-                rusqlite::params![(utc_now() - chrono::Duration::hours(30)).to_rfc3339(), id],
+                rusqlite::params![
+                    (now_timestamp() - jiff::SignedDuration::from_hours(30)).to_rfc3339(),
+                    id
+                ],
             )
             .unwrap();
 
@@ -1839,11 +1837,17 @@ mod tests {
         device: &str,
     ) -> datum_core::entry::Entry {
         use datum_core::{entry::Entry, time::DatumTime};
-        let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let start =
-            DatumTime::from_stored(base + chrono::Duration::seconds(start_secs), 0, Some("UTC"));
-        let end =
-            DatumTime::from_stored(base + chrono::Duration::seconds(end_secs), 0, Some("UTC"));
+        let base: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
+        let start = DatumTime::from_stored(
+            base + jiff::SignedDuration::from_secs(start_secs),
+            0,
+            Some("UTC"),
+        );
+        let end = DatumTime::from_stored(
+            base + jiff::SignedDuration::from_secs(end_secs),
+            0,
+            Some("UTC"),
+        );
         Entry::new_legacy(
             field,
             Verb::Switch,
@@ -1863,17 +1867,20 @@ mod tests {
         let id = e.slug.clone();
         // da-zwct: `at` is the block's END; the hour it lasted
         // precedes it, so `computed_start_time` is the derived edge.
-        let t0_end = e.at.as_ref().unwrap().utc();
-        let t0_start = e.computed_start_time().unwrap().utc();
+        let t0_end = e.at.as_ref().unwrap().timestamp();
+        let t0_start = e.computed_start_time().unwrap().timestamp();
         let hash_before = e.content_hash.clone();
         db.insert_entry(&e).unwrap();
 
         crate::commands::retime::retime(retime_args(Some(&id), "-5m"), &db).unwrap();
 
         let after = db.get_entry(&id).unwrap();
-        let shift = chrono::Duration::minutes(-5);
-        assert_eq!(after.at.as_ref().unwrap().utc(), t0_end + shift);
-        assert_eq!(after.computed_start_time().unwrap().utc(), t0_start + shift);
+        let shift = jiff::SignedDuration::from_mins(-5);
+        assert_eq!(after.at.as_ref().unwrap().timestamp(), t0_end + shift);
+        assert_eq!(
+            after.computed_start_time().unwrap().timestamp(),
+            t0_start + shift
+        );
         // content_hash follows the new timestamps; modified_at moves too.
         assert_ne!(after.content_hash, hash_before);
         assert_eq!(after.content_hash, after.expected_content_hash());
@@ -1889,12 +1896,24 @@ mod tests {
         // field. Only the coffee row past the cutoff should shift. Fixture
         // times sit days either side of the cutoff so local-midnight
         // interpretation doesn't muddle the test across timezones.
-        let cutoff: chrono::DateTime<chrono::Utc> = "2026-04-01T00:00:00Z".parse().unwrap();
-        let early = make_entry_at_utc("coffee", cutoff - chrono::Duration::days(2), "d1");
+        let cutoff: jiff::Timestamp = "2026-04-01T00:00:00Z".parse().unwrap();
+        let early = make_entry_at_utc(
+            "coffee",
+            cutoff - jiff::SignedDuration::from_hours(24 * 2),
+            "d1",
+        );
         let early_start = early.at.as_ref().unwrap().utc();
-        let late = make_entry_at_utc("coffee", cutoff + chrono::Duration::days(2), "d1");
-        let late_start = late.at.as_ref().unwrap().utc();
-        let other = make_entry_at_utc("water", cutoff + chrono::Duration::days(3), "d1");
+        let late = make_entry_at_utc(
+            "coffee",
+            cutoff + jiff::SignedDuration::from_hours(24 * 2),
+            "d1",
+        );
+        let late_start = late.at.as_ref().unwrap().timestamp();
+        let other = make_entry_at_utc(
+            "water",
+            cutoff + jiff::SignedDuration::from_hours(24 * 3),
+            "d1",
+        );
         let other_start = other.at.as_ref().unwrap().utc();
         db.insert_entry(&early).unwrap();
         db.insert_entry(&late).unwrap();
@@ -1917,8 +1936,8 @@ mod tests {
             "pre-cutoff row must not shift"
         );
         assert_eq!(
-            late_after.at.as_ref().unwrap().utc(),
-            late_start + chrono::Duration::hours(1),
+            late_after.at.as_ref().unwrap().timestamp(),
+            late_start + jiff::SignedDuration::from_hours(1),
             "post-cutoff row shifts +1h"
         );
         assert_eq!(
@@ -1940,11 +1959,15 @@ mod tests {
         //
         // Five days back is before yesterday's opening midnight and "now"
         // is after it, whatever the local hour — no midnight flake.
-        let now = utc_now();
-        let old = make_entry_at_utc("coffee", now - chrono::Duration::days(5), "d1");
+        let now = now_timestamp();
+        let old = make_entry_at_utc(
+            "coffee",
+            now - jiff::SignedDuration::from_hours(24 * 5),
+            "d1",
+        );
         let old_start = old.at.as_ref().unwrap().utc();
         let recent = make_entry_at_utc("coffee", now, "d1");
-        let recent_start = recent.at.as_ref().unwrap().utc();
+        let recent_start = recent.at.as_ref().unwrap().timestamp();
         db.insert_entry(&old).unwrap();
         db.insert_entry(&recent).unwrap();
 
@@ -1962,8 +1985,8 @@ mod tests {
             "five days back is before yesterday's midnight"
         );
         assert_eq!(
-            db.get_entry(&recent.slug).unwrap().at.unwrap().utc(),
-            recent_start + chrono::Duration::hours(1),
+            db.get_entry(&recent.slug).unwrap().at.unwrap().timestamp(),
+            recent_start + jiff::SignedDuration::from_hours(1),
             "today's row is after yesterday's midnight"
         );
     }
@@ -1974,15 +1997,15 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let e = make_entry_at("focus", 10_000, "d1");
         let id = e.slug.clone();
-        let t0 = e.at.as_ref().unwrap().utc();
+        let t0 = e.at.as_ref().unwrap().timestamp();
         db.insert_entry(&e).unwrap();
 
         crate::commands::retime::retime(retime_args(Some(&id), "-30m"), &db).unwrap();
 
         let after = db.get_entry(&id).unwrap();
         assert_eq!(
-            after.at.as_ref().unwrap().utc(),
-            t0 - chrono::Duration::minutes(30)
+            after.at.as_ref().unwrap().timestamp(),
+            t0 - jiff::SignedDuration::from_mins(30)
         );
     }
 
@@ -1995,7 +2018,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let e = make_entry_at("coffee", 10_000, "d1");
         let id = e.slug.clone();
-        let t0 = e.at.as_ref().unwrap().utc();
+        let t0 = e.at.as_ref().unwrap().timestamp();
         db.insert_entry(&e).unwrap();
 
         let args = RetimeArgs {
@@ -2010,8 +2033,8 @@ mod tests {
 
         let after = db.get_entry(&e.hid).unwrap();
         assert_eq!(
-            after.at.as_ref().unwrap().utc(),
-            t0 - chrono::Duration::minutes(5)
+            after.at.as_ref().unwrap().timestamp(),
+            t0 - jiff::SignedDuration::from_mins(5)
         );
     }
 
@@ -2023,22 +2046,26 @@ mod tests {
         use datum_core::db::Db;
         let db = Db::open_in_memory().unwrap();
         // Seed an entry well in the past so "now" is meaningfully later.
-        let e = make_entry_at_utc("mood", utc_now() - chrono::Duration::hours(2), "d1");
+        let e = make_entry_at_utc(
+            "mood",
+            now_timestamp() - jiff::SignedDuration::from_hours(2),
+            "d1",
+        );
         let id = e.slug.clone();
         db.insert_entry(&e).unwrap();
 
-        let before = utc_now();
+        let before = now_timestamp();
         let args = RetimeArgs {
             slug: Some(id.to_string()),
             ..Default::default()
         };
         crate::commands::retime::retime(args, &db).unwrap();
-        let after = utc_now();
+        let after = now_timestamp();
 
         // da-ivld: at template re-derives the slug; the stable
         // hid is the only safe lookup after a retime.
         let row = db.get_entry(&e.hid).unwrap();
-        let t = row.at.as_ref().unwrap().utc();
+        let t = row.at.as_ref().unwrap().timestamp();
         assert!(
             t >= before && t <= after,
             "at {t} not in [{before}, {after}]"
@@ -2052,20 +2079,24 @@ mod tests {
     fn retime_bare_no_slug_defaults_to_last() {
         use datum_core::db::Db;
         let db = Db::open_in_memory().unwrap();
-        let e = make_entry_at_utc("focus", utc_now() - chrono::Duration::hours(1), "d1");
+        let e = make_entry_at_utc(
+            "focus",
+            now_timestamp() - jiff::SignedDuration::from_hours(1),
+            "d1",
+        );
         let hid = e.hid.clone();
         db.insert_entry(&e).unwrap();
         // Stamp the last-docs pointer on the inserted hid — mirrors what
         // a real `occur`/`switch`/etc. would have done.
         let _ = datum_core::last_docs::set_last_docs(&db, std::slice::from_ref(&hid));
 
-        let before = utc_now();
+        let before = now_timestamp();
         let args = RetimeArgs::default();
         crate::commands::retime::retime(args, &db).unwrap();
-        let after = utc_now();
+        let after = now_timestamp();
 
         let row = db.get_entry(&hid).unwrap();
-        let t = row.at.as_ref().unwrap().utc();
+        let t = row.at.as_ref().unwrap().timestamp();
         assert!(
             t >= before && t <= after,
             "bare retime should have stamped _LAST to now; got {t}"
@@ -2083,7 +2114,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let e = make_entry_at("project", 50_000, "d1");
         let id = e.slug.clone();
-        let t0 = e.at.as_ref().unwrap().utc();
+        let t0 = e.at.as_ref().unwrap().timestamp();
         db.insert_entry(&e).unwrap();
 
         let args = RetimeArgs {
@@ -2099,15 +2130,15 @@ mod tests {
 
         let after = db.get_entry(&id).unwrap();
         assert_eq!(
-            after.at.as_ref().unwrap().utc(),
-            t0 - chrono::Duration::minutes(5),
+            after.at.as_ref().unwrap().timestamp(),
+            t0 - jiff::SignedDuration::from_mins(5),
             "-r -t -5 should match `<id> -5`: shift by -5 min from current"
         );
     }
 
     fn make_entry_at_utc(
         field: &str,
-        utc: chrono::DateTime<chrono::Utc>,
+        utc: jiff::Timestamp,
         device: &str,
     ) -> datum_core::entry::Entry {
         use datum_core::{entry::Entry, time::DatumTime};
@@ -2225,7 +2256,7 @@ mod tests {
         db.insert_entry(&entry).unwrap();
 
         // Stamp pointer at the entry but rewrite the time to be ancient.
-        let stale = (utc_now() - chrono::Duration::days(2)).to_rfc3339();
+        let stale = (now_timestamp() - jiff::SignedDuration::from_hours(24 * 2)).to_rfc3339();
         db.conn()
             .execute(
                 "INSERT INTO last_docs (id, hids, time) VALUES (1, ?1, ?2)",
@@ -2440,7 +2471,7 @@ mod tests {
     fn update_state_recomputes_verb() {
         use datum_core::{db::Db, time::DatumTime};
         let db = Db::open_in_memory().unwrap();
-        let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
+        let t: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
         let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new(
             "mood",
@@ -2479,7 +2510,7 @@ mod tests {
     fn update_negative_dur_rejected() {
         use datum_core::{db::Db, time::DatumTime};
         let db = Db::open_in_memory().unwrap();
-        let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
+        let t: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
         let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new(
             "focus",

@@ -295,8 +295,7 @@ mod tests {
     use crate::test_util::{entry_builder, fresh_db};
     use crate::time::DatumTime;
 
-    /// As the callee holds it, chrono's or jiff's.
-    fn utc<T: std::str::FromStr<Err: std::fmt::Debug>>(s: &str) -> T {
+    fn utc(s: &str) -> jiff::Timestamp {
         s.parse().unwrap()
     }
 

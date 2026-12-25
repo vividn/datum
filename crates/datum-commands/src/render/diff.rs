@@ -297,7 +297,9 @@ mod tests {
 
     fn at(hm: &str) -> DatumTime {
         DatumTime::from_stored(
-            format!("2024-01-01T{hm}:00Z").parse().unwrap(),
+            format!("2024-01-01T{hm}:00Z")
+                .parse::<jiff::Timestamp>()
+                .unwrap(),
             0,
             Some("UTC"),
         )

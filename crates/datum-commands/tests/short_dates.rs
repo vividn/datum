@@ -1,8 +1,6 @@
 //! A date in a table is `Nov 6` in this year, its month in the locale's
 //! language, and ISO in another; `--iso-times` prints every time and date
 //! cell in full ISO 8601; `--json` keeps ISO (da-9rda8).
-
-use chrono::{DateTime, TimeZone, Utc};
 use datum_commands::cmd::dispatch_argv;
 use datum_commands::render::dates::IsoTimes;
 use datum_commands::render::{colors::strip_ansi, format_table_with, TableArgs, TimeMetricCol};
@@ -13,7 +11,9 @@ use datum_test_util::{no_color_scope, ScopedEnv};
 use serde_json::Value as JsonValue;
 
 fn at(y: i32, mo: u32, d: u32, h: u32, m: u32, s: u32, offset_minutes: i32) -> DatumTime {
-    let utc: DateTime<Utc> = Utc.with_ymd_and_hms(y, mo, d, h, m, s).unwrap();
+    let utc: jiff::Timestamp = format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
+        .parse::<jiff::Timestamp>()
+        .unwrap();
     DatumTime::from_stored(utc, offset_minutes, None)
 }
 
@@ -81,9 +81,7 @@ fn iso_times_prints_an_instant_that_parses_back_offset_and_all() {
         .and_then(|l| l.split_whitespace().nth(1))
         .unwrap();
     assert_eq!(cell, "2026-11-03T09:24:25+01:00", "{out}");
-    let back = DateTime::parse_from_rfc3339(cell).unwrap();
-    assert_eq!(back.with_timezone(&Utc), t.utc());
-    assert_eq!(back.offset().local_minus_utc(), 3600);
+    assert_eq!(cell.parse::<jiff::Timestamp>().unwrap(), t.timestamp());
     assert_eq!(
         out.lines().next().unwrap().split_whitespace().nth(1),
         Some("time"),
@@ -137,8 +135,9 @@ fn a_kit_commands_due_date_is_short_and_its_json_value_iso() {
     let vacuum = rows.iter().find(|r| r["field"] == "vacuum").unwrap();
     assert_eq!(due(vacuum), "2026-11-06");
     assert!(
-        DateTime::parse_from_rfc3339(vacuum["row_cells"][3].as_str().unwrap())
-            .is_ok_and(|t| t.timestamp_subsec_nanos() == 0),
+        (vacuum["row_cells"][3].as_str().unwrap())
+            .parse::<jiff::Timestamp>()
+            .is_ok_and(|t| t.subsec_nanosecond() == 0),
         "Last Occur is an instant, not «Nm ago»: {vacuum}"
     );
 }

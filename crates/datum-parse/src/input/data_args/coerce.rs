@@ -97,7 +97,7 @@ impl KeyType {
             (Self::Time, v) => DatumTime::from_v2_json(v).is_some(),
             (Self::DateTime, Value::String(s)) => {
                 at(s.strip_suffix('Z').unwrap_or(s))
-                    || chrono::DateTime::parse_from_rfc3339(s).is_ok()
+                    || crate::time::LocalTime::parse(s, true).is_ok()
             }
             (_, Value::String(s)) => coerce_as(self, s, Compat::default()).is_some(),
             _ => false,
@@ -327,7 +327,7 @@ fn coerce_as(ty: KeyType, value: &str, compat: Compat) -> Option<Value> {
         KeyType::DateTime => {
             let (at, zoned) = instant(value, compat, false)?;
             text(if zoned {
-                at.utc().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+                at.utc().text(None, Some(0))
             } else {
                 let t = at.civil();
                 format!("{}{}", ymd(t.date()), t.strftime("T%H:%M:%S"))
@@ -788,9 +788,11 @@ mod tests {
     /// answers at all, the first, as before.
     #[test]
     fn a_repeated_wall_time_is_the_answers_to_say() {
-        let base =
-            DatumTime::from_utc_and_tz("2026-10-25T10:00:00Z".parse().unwrap(), "Europe/Berlin")
-                .unwrap();
+        let base = DatumTime::from_utc_and_tz(
+            "2026-10-25T10:00:00Z".parse::<jiff::Timestamp>().unwrap(),
+            "Europe/Berlin",
+        )
+        .unwrap();
         let read = |later: Option<&BTreeMap<String, bool>>| {
             let compat = Compat {
                 base: Some(&base),

@@ -1549,7 +1549,7 @@ pub(crate) fn raw_insert(conn: &Connection, entry: &Entry) -> Result<(Slug, Hid)
                             Some(t) if entry.at_uncertainty() == Some(DATE_ONLY_PRECISION) => {
                                 format!(
                                     "{field} already has an entry on {}, {collider}; {way_on}",
-                                    t.local_time().format("%Y-%m-%d"),
+                                    t.local_time().date_text(),
                                 )
                             }
                             _ => format!(

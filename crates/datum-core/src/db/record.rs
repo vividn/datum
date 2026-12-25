@@ -291,14 +291,13 @@ mod tests {
     use super::*;
     use crate::dur::Dur;
     use crate::entry::Verb;
-    use crate::time::chrono_compat::utc;
     use crate::time::DatumTime;
 
     /// An occur of `issue` `minutes` past an hour, holding `data`.
     fn log(db: &Db, minutes: i64, data: JsonValue) -> Entry {
         let t = "2026-10-26T09:00:00Z".parse::<Timestamp>().unwrap()
             + SignedDuration::from_mins(minutes);
-        let time = DatumTime::from_stored(utc(t), 0, Some("UTC"));
+        let time = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new(
             "issue",
             Verb::Point,

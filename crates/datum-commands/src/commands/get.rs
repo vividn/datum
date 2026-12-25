@@ -360,8 +360,8 @@ mod tests {
     use datum_core::{entry::Entry, entry::Verb, time::DatumTime};
 
     fn entry_at(field: &str, secs: i64) -> Entry {
-        let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let utc = base + chrono::Duration::seconds(secs);
+        let base: jiff::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
+        let utc = base + jiff::SignedDuration::from_secs(secs);
         let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new_legacy(
             field,

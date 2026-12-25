@@ -1,11 +1,10 @@
 //! An instant as text, spelled as every copy has stored, hashed and signed it:
 //! jiff's own `Display` and serde end in `Z` and drop a fraction's last zeros.
-//! The bodies are chrono's until the port's last step; no signature names it.
 
-use chrono::{DateTime, ParseError, SecondsFormat, Utc};
 use jiff::{SignedDuration, Timestamp};
 
-use crate::time::chrono_compat::{timestamp, utc};
+use crate::error::Result;
+use crate::time::instant::{Instant, LocalTime};
 
 /// How datum spells a [`Timestamp`], and moves one.
 pub trait TimestampExt {
@@ -28,53 +27,55 @@ impl TimestampExt for Timestamp {
     }
 
     fn timestamp_millis(self) -> i64 {
-        utc(self).timestamp_millis()
+        Instant::from(self).timestamp_millis()
     }
 
     fn to_rfc3339(&self) -> String {
-        utc(*self).to_rfc3339()
+        Instant::from(*self).to_rfc3339()
     }
 
     fn to_rfc3339_secs(&self) -> String {
-        utc(*self).to_rfc3339_opts(SecondsFormat::Secs, true)
+        Instant::from(*self).text(None, Some(0))
     }
 }
 
 /// Read RFC 3339 strictly. An instant past [`Timestamp`]'s range is its edge.
-pub fn parse_rfc3339(s: &str) -> Result<Timestamp, ParseError> {
-    DateTime::parse_from_rfc3339(s).map(|t| timestamp(t.to_utc()))
+pub fn parse_rfc3339(s: &str) -> Result<Timestamp> {
+    Ok(LocalTime::parse(s, true)?.at.timestamp())
 }
 
 /// Read a stored column, whose spelling may be laxer than RFC 3339's.
-pub fn parse_utc(s: &str) -> Result<Timestamp, ParseError> {
-    s.parse().map(timestamp)
+pub fn parse_utc(s: &str) -> Result<Timestamp> {
+    Ok(s.parse::<Instant>()?.timestamp())
 }
 
 /// The milliseconds since 1970 of an RFC 3339 instant, also past
 /// [`Timestamp`]'s range: what copies must agree on (an HLC, an expiry).
-pub fn parse_millis(s: &str) -> Result<i64, ParseError> {
-    DateTime::parse_from_rfc3339(s).map(|t| t.timestamp_millis())
+pub fn parse_millis(s: &str) -> Result<i64> {
+    Ok(LocalTime::parse(s, true)?.at.timestamp_millis())
 }
 
 /// `2026-05-11T12:00:00.500Z` for milliseconds since 1970, 1970 itself for
 /// ones no calendar holds. [`parse_millis`] reads it back.
 pub fn millis_text(ms: i64) -> String {
-    DateTime::from_timestamp_millis(ms)
-        .unwrap_or_default()
-        .to_rfc3339_opts(SecondsFormat::Millis, true)
+    Instant::from_millis(ms)
+        .unwrap_or(Timestamp::UNIX_EPOCH.into())
+        .text(None, Some(3))
 }
 
 /// `#[serde(with = "…")]` for a [`Timestamp`] in an entry's JSON, which ops sign.
 pub mod serde_utc {
+    use std::result::Result;
+
     use super::*;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     pub fn serialize<S: Serializer>(t: &Timestamp, s: S) -> Result<S::Ok, S::Error> {
-        utc(*t).serialize(s)
+        Instant::from(*t).serialize(s)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Timestamp, D::Error> {
-        DateTime::<Utc>::deserialize(d).map(timestamp)
+        Instant::deserialize(d).map(Instant::timestamp)
     }
 
     /// The same for an `Option`; beside `#[serde(default)]` where it may be absent.
@@ -82,11 +83,11 @@ pub mod serde_utc {
         use super::*;
 
         pub fn serialize<S: Serializer>(t: &Option<Timestamp>, s: S) -> Result<S::Ok, S::Error> {
-            t.map(utc).serialize(s)
+            t.map(Instant::from).serialize(s)
         }
 
         pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Timestamp>, D::Error> {
-            Ok(Option::<DateTime<Utc>>::deserialize(d)?.map(timestamp))
+            Ok(Option::<Instant>::deserialize(d)?.map(Instant::timestamp))
         }
     }
 }

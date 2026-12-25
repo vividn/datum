@@ -9,7 +9,6 @@ use datum_core::{
     timezone_field::{same_zone, state_zone, TIMEZONE_FIELD},
 };
 use datum_parse::input::TimeArgs;
-use datum_parse::time::chrono_compat::timestamp;
 use datum_parse::time::rfc3339::millis_text;
 use datum_parse::time::{now_timestamp, TimestampExt};
 use datum_parse::ParseError;
@@ -97,8 +96,8 @@ fn declared_by(
     }
     let declared = db.declared_zones()?;
     let zone = declared
-        .reading_itself(|zone| Some(timestamp(read(Some(zone))?.utc())))
-        .or_else(|| declared.at(timestamp(read(None)?.utc())));
+        .reading_itself(|zone| Some(read(Some(zone))?.timestamp()))
+        .or_else(|| declared.at(read(None)?.timestamp()));
     Ok(zone.map(str::to_string))
 }
 

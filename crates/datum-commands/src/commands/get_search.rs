@@ -181,7 +181,6 @@ fn parse_number(s: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use datum_core::{
         dur::Dur,
         entry::{Entry, Verb},
@@ -190,7 +189,7 @@ mod tests {
     use serde_json::json;
 
     fn t(secs: i64) -> DatumTime {
-        DatumTime::from_stored(Utc.timestamp_opt(secs, 0).unwrap(), 0, Some("UTC"))
+        DatumTime::from_stored(jiff::Timestamp::from_second(secs).unwrap(), 0, Some("UTC"))
     }
 
     fn point(field: &str, state: JsonValue, data: Option<JsonValue>) -> Entry {

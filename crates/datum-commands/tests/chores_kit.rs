@@ -352,8 +352,11 @@ fn berlin_clock(utc: &str) -> impl Drop {
             clock::uninstall();
         }
     }
-    let at = datum_core::time::DatumTime::from_utc_and_tz(utc.parse().unwrap(), "Europe/Berlin")
-        .unwrap();
+    let at = datum_core::time::DatumTime::from_utc_and_tz(
+        utc.parse::<jiff::Timestamp>().unwrap(),
+        "Europe/Berlin",
+    )
+    .unwrap();
     clock::install(std::sync::Arc::new(MockClock::new(at)));
     Reset
 }

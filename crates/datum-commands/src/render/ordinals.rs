@@ -86,7 +86,7 @@ mod tests {
     use datum_core::time::DatumTime;
 
     fn at(iso: &str) -> DatumTime {
-        DatumTime::from_utc_and_tz(iso.parse().unwrap(), "UTC").unwrap()
+        DatumTime::from_utc_and_tz(iso.parse::<jiff::Timestamp>().unwrap(), "UTC").unwrap()
     }
 
     fn row(field: &str, iso: &str) -> Entry {
@@ -137,13 +137,16 @@ mod tests {
     /// (`tail_json.rs`: "past the ordinal cap there is no shorthand").
     #[test]
     fn past_the_cap_a_row_has_no_shorthand() {
-        let base: chrono::DateTime<chrono::Utc> = "2026-05-01T00:00:00Z".parse().unwrap();
+        let base: jiff::Timestamp = "2026-05-01T00:00:00Z".parse().unwrap();
         let rows: Vec<Entry> = (0..QUICK_ORDINAL_CAP + 3)
             .map(|i| {
                 let mut e = row("f", "2026-05-01T00:00:00Z");
                 e.at = Some(
-                    DatumTime::from_utc_and_tz(base + chrono::Duration::minutes(i as i64), "UTC")
-                        .unwrap(),
+                    DatumTime::from_utc_and_tz(
+                        base + jiff::SignedDuration::from_mins(i as i64),
+                        "UTC",
+                    )
+                    .unwrap(),
                 );
                 e
             })

@@ -11,7 +11,6 @@ use datum_cli::args::{StatsArgs, StatsPeriod};
 use datum_commands::commands::stats::{compute_all_fields, compute_stats};
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, freeze_time, fresh_db};
-use datum_parse::time::chrono_compat::timestamp;
 use datum_parse::time::now_timestamp;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
@@ -559,7 +558,11 @@ fn seed_zoned(db: &datum_core::db::Db, tz: &str, rows: &[(&str, &str)]) {
             .verb(Verb::Switch)
             .state(json!(state))
             .time_start(
-                datum_core::time::DatumTime::from_utc_and_tz(t.parse().unwrap(), tz).unwrap(),
+                datum_core::time::DatumTime::from_utc_and_tz(
+                    t.parse::<jiff::Timestamp>().unwrap(),
+                    tz,
+                )
+                .unwrap(),
             )
             .insert(db);
     }
@@ -831,7 +834,8 @@ fn timing_flags_are_read_in_the_databases_zone_not_the_hosts() {
     );
     for host in ["Pacific/Pago_Pago", "Pacific/Kiritimati"] {
         let _g = freeze_time(NOW);
-        let now = DatumTime::from_utc_and_tz(NOW.parse().unwrap(), host).unwrap();
+        let now =
+            DatumTime::from_utc_and_tz(NOW.parse::<jiff::Timestamp>().unwrap(), host).unwrap();
         install(std::sync::Arc::new(MockClock::new(now)));
         let work = |date: Option<&str>, time: Option<&str>, yesterday| {
             let mut args = selector("activity");
@@ -1270,8 +1274,8 @@ fn bare_stats_runs_through_cli_dispatch() {
 
 // ─── When the window's record starts and ends (da-aynet) ────────────────────
 
-fn instant(t: Option<chrono::DateTime<chrono::FixedOffset>>) -> Option<Timestamp> {
-    t.map(|t| timestamp(t.to_utc()))
+fn instant(t: Option<datum_parse::time::DatumTime>) -> Option<Timestamp> {
+    t.map(|t| t.timestamp())
 }
 
 #[test]
@@ -1327,7 +1331,7 @@ fn stats_window_bounds_keep_the_zone_they_were_logged_in() {
     entry_builder("coffee")
         .verb(Verb::Point)
         .time_start(datum_core::time::DatumTime::from_stored(
-            "2026-06-15T09:00:00Z".parse().unwrap(),
+            "2026-06-15T09:00:00Z".parse::<jiff::Timestamp>().unwrap(),
             -300,
             Some("America/Chicago"),
         ))
@@ -1335,7 +1339,7 @@ fn stats_window_bounds_keep_the_zone_they_were_logged_in() {
 
     let r = compute_stats(&selector("coffee"), &db).unwrap();
     assert_eq!(
-        r.earliest.map(|t| t.to_rfc3339()).as_deref(),
+        r.earliest.map(|t| t.local_time().to_rfc3339()).as_deref(),
         Some("2026-06-15T04:00:00-05:00")
     );
 }

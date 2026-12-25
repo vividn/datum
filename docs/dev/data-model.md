@@ -34,10 +34,13 @@ What an entry stores, and how its time and its zone are read. Its rules hold as 
   `ZonedDateTime` does (an unresolvable name, an offset not its zone's, `UTC+2`, 9999-12-31, a leap second) is kept as it
   says it, and written back so (da_egrllck9)
 - a day and a wall clock without a zone are jiff's `civil` types (`DatumTime::civil()`), whose years end at 9999 and
-  -9999: a date in text is written with `ymd`, moved with `add_days`, and meets chrono only in `chrono_compat.rs` (da_728nr2qe)
+  -9999: a date in text is written with `ymd`, and moved with `add_days` (da_728nr2qe)
 - the zone lookup, the timeline and the builder take jiff's `Timestamp`, which ends at 9999-12-30T22:00Z: a typed time on a
-  day past 9999-12-29 is refused (`TimeBuilder::in_range`), and so is a stored one shifted there (`DatumTime::shifted`) or a new entry's end computed there (`DatumTime::end_after`). `DatumTime::utc()` stays chrono's and says a stored row exactly;
-  `timestamp()` is the same instant as jiff's, or its edge (da_0ng6xz40)
+  day past 9999-12-29 is refused (`TimeBuilder::in_range`), and so is a stored one shifted there (`DatumTime::shifted`)
+  or a new entry's end computed there (`DatumTime::end_after`). `DatumTime::utc()` is an
+  `Instant` (`time/instant.rs`), which says a stored row exactly, 9999-12-31 and a `:60` too; `timestamp()` is the same
+  instant as jiff's, or its edge (da_0ng6xz40, da_pkcwt3bx). No command's public shape names an `Instant`: what one
+  returns is a `DatumTime` or a `Timestamp`
 - every crate's instants but datum-parse's are jiff's `Timestamp`, but their text is never jiff's: a column, a hash and a
   signed op are spelled by `time/rfc3339.rs` (`+00:00`, a fraction of 3, 6 or 9 digits; `Z` in JSON, through `serde_utc`),
   and jiff's own serde is off so none slips by. Move one taken from a row with `TimestampExt::plus`, which stops at the
@@ -50,8 +53,8 @@ What an entry stores, and how its time and its zone are read. Its rules hold as 
 - What a person types and reads calls the time `at` (da-o5bww): `at=` and `at_uncertainty=` on a line (`occur_time=` still read), `%at%` in a template (`%occur_time%` and `%occurTime%` still read), `at`, `at_tz`, `at_offset` and `at_uncertainty` in `get`, `edit`, `history`, `why` and `conflicts`. The column, the Rust names, a backup's lines and new ops say it too (da-95avu, schema 76, a sync floor): an op signed before says `occur_time`, and `Op::parse` reads it as `at`, as a spooled line and an old snapshot or backup are read. `entries` keeps `occur_time`, `occur_time_offset`, `occur_time_tz` and `occur_time_uncertainty` as untyped virtual columns, the one named exception, because a kit view's SQL is an entry in a signed op and so can never be rewritten; nothing in datum reads them. So `at` is no data key: refused on a new write, and one already held (an import, another copy) is named by `datum check` (`reserved_data_key`) and `db v2import`, and kept.
 - `create_time` / `modify_time` / `client_id`: when the entry was logged and when it was last
   written, both now whatever `-t`, `-y` or `-d` make of `at` (`entry_times.rs`). An `update` or a
-  `delete` moves `modify_time` alone. Now is `utc_now()`, the person's time, which `script --now`
-  sets; an op's HLC, and all that another machine or a later run judges, is `system_now()`, the
+  `delete` moves `modify_time` alone. Now is `now_timestamp()`, the person's time, which `script --now`
+  sets; an op's HLC, and all that another machine or a later run judges, is `system_timestamp()`, the
   machine's, which it does not (da_e1mj03mz).
 
 ## Time model

@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, FixedOffset, Offset, Utc};
-use jiff::Timestamp;
+use jiff::tz::{Offset, TimeZone};
+use jiff::{SignedDuration, Timestamp};
 
-use crate::time::chrono_compat::timestamp;
 use crate::time::datum_time::DatumTime;
+use crate::time::instant::offset_text;
 use crate::time::resolve::iana;
 
 /// Resolve the host's effective IANA timezone name, or `None` when the host
@@ -25,14 +25,14 @@ use crate::time::resolve::iana;
 ///
 /// Honors `TZ` first (so per-invocation overrides like
 /// `TZ=America/Los_Angeles dm occur sleep` produce a matching
-/// `at_tz`, paralleling chrono::Local's offset behavior), then
+/// `at_tz`), then
 /// [`iana_time_zone::get_timezone`], then `/etc/localtime` resolved through
 /// its whole symlink chain.
 ///
-/// A `TZ` chrono reads but no IANA name spells (`UTC-5`, `<+22>-22`, a rule)
+/// A `TZ` that reads but no IANA name spells (`UTC-5`, `<+22>-22`, a rule)
 /// is `None`: the storage column documents an IANA zone, and [`host_offset`]
-/// is that `TZ`'s. One nothing reads falls to the host's zone, as chrono's
-/// offset does, and says so once (da-4nsb5).
+/// is that `TZ`'s. One nothing reads falls to the host's zone, and says so once
+/// (da-4nsb5).
 ///
 /// `None` means *we could not find out*, and it is deliberately not spelled
 /// `"UTC"`: [`DatumTime::timezone`] documents that naming a zone we were not
@@ -55,10 +55,9 @@ pub fn host_iana_tz_name() -> Option<String> {
     name
 }
 
-/// What `TZ` says, by chrono's own reading of it (`from_posix_tz`), which
-/// [`host_offset`] follows: `None` where it reads nothing and takes the host's
-/// zone without a word, `Some(None)` where it reads an offset no IANA name
-/// spells. chrono reads `TZ` only on unix, so on wasm a name is all there is.
+/// What `TZ` says: `None` where nothing reads it, `Some(None)` where it is an
+/// offset no IANA name spells, which [`host_offset`] reads. A file or a rule
+/// is read only on unix, so on wasm a name is all there is.
 fn zone_of_tz(tz: &str) -> Option<Option<String>> {
     if tz.is_empty() {
         return Some(Some("UTC".to_string()));
@@ -82,7 +81,7 @@ fn zone_of_tz(tz: &str) -> Option<Option<String>> {
     (file.is_none() && is_posix_tz(tz)).then_some(None)
 }
 
-/// The tzfile `TZ` names, where chrono looks for one.
+/// The tzfile `TZ` names.
 fn tz_file(tz: &str, candidate: &str) -> Option<PathBuf> {
     let is_tzfile = |path: &Path| std::fs::read(path).is_ok_and(|b| b.starts_with(b"TZif"));
     if tz == "localtime" {
@@ -102,11 +101,10 @@ fn tz_file(tz: &str, candidate: &str) -> Option<PathBuf> {
     .find(|path| is_tzfile(path))
 }
 
-/// Whether chrono reads `tz` as a POSIX rule, which it cannot say itself, as
-/// read off chrono 0.4.44's `from_tz_string` (check it again on an upgrade):
-/// `std offset`, or `std offset dst [offset],start[/time],end[/time]`. It wants
-/// a daylight rule's dates spelled, so `AEST-10AEDT` is no rule to it. An
-/// offset of a day or more it reads, and panics on using, so that is none.
+/// Whether `tz` is a POSIX rule datum reads: `std offset`, or
+/// `std offset dst [offset],start[/time],end[/time]`, a daylight rule's dates
+/// spelled (`AEST-10AEDT` is none) and its offsets under a day. jiff's own
+/// reading is wider, and would take what has always been passed over.
 fn is_posix_tz(tz: &str) -> bool {
     fn name(s: &str) -> Option<&str> {
         let (name, rest) = match s.strip_prefix('<') {
@@ -181,17 +179,24 @@ fn is_posix_tz(tz: &str) -> bool {
     read(tz.trim_matches(|c: char| c.is_ascii_whitespace())).is_some()
 }
 
-/// The host's current UTC offset, read by chrono from the *contents* of the
-/// tzfile rather than from a zone name.
+/// The host's current UTC offset where no name says it: what `TZ`'s file or
+/// rule gives, else the *contents* of `/etc/localtime`.
 ///
-/// This is the layer `chrono::Local` tries first and the one datum lost when
-/// `TimeBuilder` started resolving both of its arms through a named zone: an
-/// unnameable host then had no offset either, and every timestamp landed at
-/// UTC. The kernel follows `/etc/localtime` on `open(2)` wherever it points,
-/// so the contents are readable even on hosts whose *path* yields no name.
-#[allow(clippy::disallowed_types, clippy::disallowed_methods)] // the one sanctioned read of `chrono::Local`
-pub fn host_offset() -> FixedOffset {
-    chrono::Local::now().offset().fix()
+/// The kernel follows `/etc/localtime` on `open(2)` wherever it points, so the
+/// contents are readable even on hosts whose *path* yields no name, which
+/// recorded UTC before (da-2pgd).
+pub fn host_offset() -> Offset {
+    let tzif = |path: PathBuf| TimeZone::tzif("", &std::fs::read(path).ok()?).ok();
+    let of_tz = |tz: String| {
+        let file = tz_file(&tz, tz.strip_prefix(':').unwrap_or(&tz));
+        file.and_then(tzif).or_else(|| {
+            let rule = is_posix_tz(&tz).then(|| TimeZone::posix(tz.trim()));
+            rule?.ok()
+        })
+    };
+    (std::env::var("TZ").ok().and_then(of_tz))
+        .or_else(|| tzif("/etc/localtime".into()))
+        .map_or(Offset::UTC, |zone| zone.to_offset(system_timestamp()))
 }
 
 /// Zoneinfo roots an IANA name can be read off a resolved path.
@@ -254,7 +259,7 @@ fn warn_tz_unread_once(tz: &str, used: Option<&str>) {
     if !WARNED.swap(true, Ordering::Relaxed) {
         let used = match used {
             Some(name) => name.to_string(),
-            None => format!("this host's UTC offset, {}", host_offset()),
+            None => format!("this host's UTC offset, {}", offset_text(host_offset())),
         };
         eprintln!("datum: warning: cannot read TZ={tz:?} as a time zone; using {used}");
     }
@@ -270,16 +275,14 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> DatumTime {
-        let utc = system_now();
+        let utc = system_timestamp();
         match host_iana_tz_name() {
             // The offset is the named zone's, so the two cannot disagree.
-            // `chrono::Local` knows no zone under wasm32-wasip1 and put +0
-            // beside the `TZ` name there (da-y6ej). `host_iana_tz_name` only
-            // returns names that parse.
+            // `host_iana_tz_name` only returns names that parse.
             Some(name) => DatumTime::from_utc_and_tz(utc, &name)
                 .expect("host zone name must be a valid IANA name"),
             // No name: the host's offset is the whole of what we know.
-            None => DatumTime::from_stored(utc, host_offset().local_minus_utc() / 60, None),
+            None => DatumTime::from_stored(utc, host_offset().seconds() / 60, None),
         }
     }
 }
@@ -301,11 +304,9 @@ impl MockClock {
         *self.time.lock().expect("MockClock poisoned") = t;
     }
 
-    pub fn advance(&self, delta: chrono::Duration) {
+    pub fn advance(&self, delta: SignedDuration) {
         let mut t = self.time.lock().expect("MockClock poisoned");
-        *t = t
-            .at_utc(t.utc() + delta)
-            .expect("MockClock's zone has rules");
+        *t = t.at_utc(t.plus(delta)).expect("MockClock's zone has rules");
     }
 }
 
@@ -346,39 +347,29 @@ pub fn now() -> DatumTime {
 
 /// The person's time, as a bare instant: what their entries and every read of
 /// them are judged by, so an installed clock (`script --now`) moves it.
-pub fn utc_now() -> DateTime<Utc> {
-    current().map_or_else(system_now, |c| c.now().utc())
-}
-
-/// [`utc_now`] as jiff's.
 pub fn now_timestamp() -> Timestamp {
-    timestamp(utc_now())
-}
-
-/// [`system_now`] as jiff's.
-pub fn system_timestamp() -> Timestamp {
-    timestamp(system_now())
+    current().map_or_else(system_timestamp, |c| c.now().timestamp())
 }
 
 /// The machine's time: what another machine or a later run judges (an op's
 /// HLC, an invite's expiry, a signature, a backup), so no installed clock moves it.
-#[allow(clippy::disallowed_methods)] // the one sanctioned read of `Utc::now`
-pub fn system_now() -> DateTime<Utc> {
+#[allow(clippy::disallowed_methods)] // the one sanctioned read of `Timestamp::now`
+pub fn system_timestamp() -> Timestamp {
     #[cfg(any(test, feature = "test-util"))]
     if let Some(t) = PINNED_SYSTEM.get() {
         return t;
     }
-    Utc::now()
+    Timestamp::now()
 }
 
 #[cfg(any(test, feature = "test-util"))]
 thread_local! {
-    static PINNED_SYSTEM: std::cell::Cell<Option<DateTime<Utc>>> = const { std::cell::Cell::new(None) };
+    static PINNED_SYSTEM: std::cell::Cell<Option<Timestamp>> = const { std::cell::Cell::new(None) };
 }
 
-/// Pin [`system_now`] on this thread (`None` lets it go): tests alone, never a flag.
+/// Pin [`system_timestamp`] on this thread (`None` lets it go): tests alone, never a flag.
 #[cfg(any(test, feature = "test-util"))]
-pub fn pin_system(t: Option<DateTime<Utc>>) {
+pub fn pin_system(t: Option<Timestamp>) {
     PINNED_SYSTEM.set(t);
 }
 
@@ -434,7 +425,7 @@ mod tests {
 
     #[test]
     fn tz_env_posix_form_names_no_zone() {
-        // chrono reads an inline rule, and its text must not leak into the
+        // An inline rule is read, and its text must not leak into the
         // storage column: the offset stands alone.
         let _g = TzGuard::set(Some("EST5EDT,M3.2.0/2,M11.1.0/2"));
         assert_eq!(host_iana_tz_name(), None);
@@ -467,6 +458,7 @@ mod tests {
             "EST5EDT4,J60/2,300/1:30",
         ] {
             assert!(is_posix_tz(tz), "{tz}");
+            assert!(TimeZone::posix(tz.trim()).is_ok(), "{tz}");
         }
         for tz in [
             "",
@@ -519,8 +511,8 @@ mod tests {
 
     #[test]
     fn systemclock_offset_is_the_named_zones() {
-        // da-y6ej: under wasm32-wasip1 `chrono::Local` knows no zone and put
-        // +0 beside the `TZ` name, which `datum check` flags on every row.
+        // da-y6ej: a +0 beside the `TZ` name, which `datum check` flags on
+        // every row.
         let _g = TzGuard::set(Some("Europe/Berlin"));
         let now = SystemClock.now();
         assert_eq!(
@@ -535,7 +527,7 @@ mod tests {
         // is missing — the pairing da-2pgd exists to restore.
         let _g = TzGuard::set(Some("America/New_York"));
         let now = SystemClock.now();
-        assert_eq!(now.offset_minutes(), host_offset().local_minus_utc() / 60);
+        assert_eq!(now.offset_minutes(), host_offset().seconds() / 60);
     }
 
     /// The fixture that would have caught da-2pgd: a `/etc/localtime` that

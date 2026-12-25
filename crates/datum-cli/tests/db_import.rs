@@ -1358,7 +1358,7 @@ fn date_only_docs_import_as_whole_days() {
         assert_eq!(e.at_uncertainty(), Some("P1D"), "{} is a whole day", e.slug);
         let t = e.at.as_ref().unwrap();
         assert_eq!(t.offset_minutes(), 60, "midnight in the createTime's zone");
-        assert_eq!(t.local_time().format("%H:%M").to_string(), "00:00");
+        assert_eq!(t.civil().strftime("%H:%M").to_string(), "00:00");
     }
 
     // Re-importing the same file adds nothing: every row is a real duplicate.
@@ -1500,7 +1500,7 @@ fn a_plain_string_at_is_the_instant_v2_wrote() {
 
     assert_eq!(row("a-date").at_uncertainty(), Some("P1D"));
     assert_eq!(
-        at("a-date").local_time().format("%F %H:%M").to_string(),
+        at("a-date").civil().strftime("%F %H:%M").to_string(),
         "2025-01-03 00:00"
     );
 }
@@ -1692,7 +1692,7 @@ fn a_date_only_doc_stays_on_the_offset_it_states() {
         assert_eq!(e.at_uncertainty(), Some("P1D"), "{hid}");
         e.at.clone().unwrap()
     };
-    let local = |t: &datum_parse::time::DatumTime| t.local_time().format("%F %H:%M").to_string();
+    let local = |t: &datum_parse::time::DatumTime| t.civil().strftime("%F %H:%M").to_string();
 
     for (hid, date) in [
         ("string-disagrees", "2025-01-03 00:00"),

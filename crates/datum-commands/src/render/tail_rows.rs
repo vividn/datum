@@ -282,7 +282,6 @@ fn row_time(e: &Entry, metric: TimeMetricCol) -> (Option<String>, Option<&'stati
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Utc};
     use datum_core::dur::Dur;
     use datum_core::entry::Verb;
     use datum_core::state::FieldStateRows;
@@ -290,7 +289,7 @@ mod tests {
     use serde_json::json;
 
     fn t_at(iso: &str) -> DatumTime {
-        let utc: DateTime<Utc> = iso.parse().unwrap();
+        let utc: jiff::Timestamp = iso.parse().unwrap();
         DatumTime::from_utc_and_tz(utc, "America/Chicago").unwrap()
     }
 

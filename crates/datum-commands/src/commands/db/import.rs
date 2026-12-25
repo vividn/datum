@@ -23,9 +23,9 @@ use datum_core::{
     time::{DatumTime, Zone},
 };
 use datum_parse::entry_id::DATE_ONLY_PRECISION;
-use datum_parse::time::chrono_compat::utc;
-use datum_parse::time::{now_timestamp, TimestampExt};
+use datum_parse::time::{instant::offset_of, now_timestamp, TimestampExt};
 use jiff::civil::Date;
+use jiff::tz::Offset;
 use serde_json::Value as JsonValue;
 
 use crate::{
@@ -795,16 +795,16 @@ fn v2_date_only(occur: &JsonValue, create: Option<&DatumTime>) -> Option<DatumTi
     let (mut zone, mut timezone) = match create {
         Some(t) => match Zone::of(t) {
             Ok(z) => (z, t.timezone().map(str::to_string)),
-            Err(_) => (Zone::Fixed(*t.local_time().offset()), None),
+            Err(_) => (Zone::Fixed(t.local_time().offset), None),
         },
-        None => (Zone::Fixed(chrono::FixedOffset::east_opt(0)?), None),
+        None => (Zone::Fixed(Offset::UTC), None),
     };
     let midnight = date.into();
     // An offset the doc states for this time wins over createTime's zone,
     // which keeps its name where the two agree.
     if let Some(stated) = occur["o"]
         .as_f64()
-        .and_then(|o| chrono::FixedOffset::east_opt((o * 3600.0).round() as i32))
+        .and_then(|o| offset_of((o * 3600.0).round() as i32))
     {
         if zone.offset_at(zone.resolve(midnight).for_boundary()) != stated {
             (zone, timezone) = (Zone::Fixed(stated), None);
@@ -815,12 +815,8 @@ fn v2_date_only(occur: &JsonValue, create: Option<&DatumTime>) -> Option<DatumTi
         return None; // past the calendar, where `at` is its edge
     }
     Some(
-        DatumTime::from_stored(
-            utc(at),
-            zone.offset_at(at).local_minus_utc() / 60,
-            timezone.as_deref(),
-        )
-        .with_uncertainty(Some(DATE_ONLY_PRECISION.to_string())),
+        DatumTime::from_stored(at, zone.offset_at(at).seconds() / 60, timezone.as_deref())
+            .with_uncertainty(Some(DATE_ONLY_PRECISION.to_string())),
     )
 }
 

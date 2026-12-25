@@ -13,12 +13,11 @@
 //! whatever zone the reader is in now. [`day_spans`] cuts each day where
 //! that clock jumped, and the layout draws the jump.
 
-use super::render_helpers::from_millis;
+use super::render_helpers::{from_millis, utc_midnight};
 use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use chrono::FixedOffset;
 use datum_core::action::Action;
 use datum_core::db::{Db, KeptDay};
 use datum_core::dur::Dur;
@@ -34,7 +33,6 @@ use datum_layout::dayview_svg::{
     render_dayview_svg_with, wrap_dayview_svg_in_html, DayviewSvgOpts,
 };
 use datum_parse::cli::DayviewOrientation;
-use datum_parse::time::chrono_compat::{civil, read_as_utc, timestamp, utc};
 use datum_parse::time::{add_days, parse_date, ymd, DateArg, TimeCtx, TimestampExt};
 use jiff::civil::{Date, DateTime};
 use jiff::SignedDuration;
@@ -124,7 +122,7 @@ fn dayview_periodic_refresh(
 }
 
 /// Today on the clock the record is kept by (da-1v9gp): the zone of its
-/// newest entry, and the reader's own (`Zone::host`, never `chrono::Local`:
+/// newest entry, and the reader's own (`Zone::host`,
 /// da-y6qj) while it has none. The zone the days below are cut in, so
 /// today is the day the now-line is on.
 fn today(db: &Db, now: &DatumTime) -> Result<Date> {
@@ -296,8 +294,7 @@ fn kept_day(digest: &str, day: &datum_layout::dayview::RenderedDay) -> KeptDay {
 /// layout.
 fn draw_days(db: &Db, days: Vec<(u32, DayviewArgs)>) -> Result<Vec<(u32, String, DayviewLayout)>> {
     let midnight = |day: &DayviewArgs| {
-        Date::strptime("%Y-%m-%d", day.end_date.as_deref().unwrap_or_default())
-            .map(|d| timestamp(read_as_utc(d.into())))
+        Date::strptime("%Y-%m-%d", day.end_date.as_deref().unwrap_or_default()).map(utc_midnight)
     };
     // What `check integrity` finds, most of a day's cost, read once for
     // days a week apart or less (`layout_of`'s window, each side): a read
@@ -391,9 +388,8 @@ fn layout_of(
     // days after the last,
     // the same margin the other way, so a past day does not read on to now
     // (da-e853a).
-    let midnight = |d: Date| timestamp(read_as_utc(d.into()));
-    let since = midnight(day_dates[0]).plus(-THREE_DAYS);
-    let until = midnight(end_date).plus(THREE_DAYS);
+    let since = utc_midnight(day_dates[0]).plus(-THREE_DAYS);
+    let until = utc_midnight(end_date).plus(THREE_DAYS);
     let zones = db.zone_timeline_between(Zone::host(), Some(since), Some(until))?;
     // What `check integrity` finds in the window, bucketed below by the day
     // each flagged entry happened on (da-0lful). Empty result is fine; just
@@ -691,18 +687,19 @@ fn day_spans(zones: &ZoneTimeline, date: Date) -> Vec<DayviewSpan> {
     let next = midnight.saturating_add(SignedDuration::from_hours(24));
     // No offset is a day from UTC, so every instant of the date is within
     // a day of its own midnights read as UTC.
-    let to = read_as_utc(next) + chrono::Duration::days(1);
-    let runs = zones.offsets(
-        timestamp(read_as_utc(midnight) - chrono::Duration::days(1)),
-        timestamp(to),
-    );
+    const DAY: SignedDuration = SignedDuration::from_hours(24);
+    let to = utc_midnight(next.date()).plus(DAY);
+    let runs = zones.offsets(utc_midnight(date).plus(-DAY), to);
     let mut spans = Vec::new();
     for (i, (start, offset)) in runs.iter().enumerate() {
-        let end = runs.get(i + 1).map_or(to, |run| utc(run.0));
-        let lo = civil(&utc(*start).with_timezone(offset)).max(midnight);
-        let hi = civil(&end.with_timezone(offset)).min(next);
+        let end = runs.get(i + 1).map_or(to, |run| run.0);
+        let lo = offset.to_datetime(*start).max(midnight);
+        let hi = offset.to_datetime(end).min(next);
         if lo < hi {
-            let ms = |wall| (read_as_utc(wall) - *offset).timestamp_millis();
+            let ms = |wall| {
+                let at = Zone::Fixed(*offset).resolve(wall).for_boundary();
+                at.timestamp_millis()
+            };
             let along = |wall: DateTime| wall.duration_since(midnight).as_millis() as f64 / 864e5;
             spans.push(DayviewSpan {
                 start_ms: ms(lo),
@@ -710,7 +707,7 @@ fn day_spans(zones: &ZoneTimeline, date: Date) -> Vec<DayviewSpan> {
                 lo: along(lo),
                 hi: along(hi),
                 label: offset_label(*offset),
-                offset_s: Some(offset.local_minus_utc()),
+                offset_s: Some(offset.seconds()),
             });
         }
     }
@@ -718,8 +715,8 @@ fn day_spans(zones: &ZoneTimeline, date: Date) -> Vec<DayviewSpan> {
 }
 
 /// An offset as a stretch's end is labelled: `UTC+2`, `UTC-3`, `UTC+5:30`.
-fn offset_label(offset: FixedOffset) -> String {
-    let minutes = offset.local_minus_utc() / 60;
+fn offset_label(offset: jiff::tz::Offset) -> String {
+    let minutes = offset.seconds() / 60;
     let sign = if minutes < 0 { '-' } else { '+' };
     match (minutes.abs() / 60, minutes.abs() % 60) {
         (h, 0) => format!("UTC{sign}{h}"),
@@ -1063,8 +1060,7 @@ fn sample_entries(spec: &FieldSpec, start_ms: i64, end_ms: i64) -> Vec<Entry> {
 /// another length (DST) the same share, so a sample stays inside its day.
 fn sample_at(start_ms: i64, end_ms: i64, minutes: i64) -> DatumTime {
     DatumTime::from_stored(
-        chrono::DateTime::from_timestamp_millis(start_ms + (end_ms - start_ms) * minutes / 1440)
-            .unwrap(),
+        from_millis(start_ms + (end_ms - start_ms) * minutes / 1440).unwrap(),
         0,
         None,
     )
@@ -1199,7 +1195,6 @@ mod tests {
     use super::*;
     use crate::commands::field_visuals::rgb_to_hex;
     use crate::render::colors::md5_rgb;
-    use chrono::Utc;
     use datum_core::action::Action;
     use datum_parse::cli::DayviewOrientation;
     use serde_json::Value as JsonValue;
@@ -1243,11 +1238,11 @@ mod tests {
         );
         // A traveller, Moscow to Berlin: the clock goes back two hours at
         // the first entry logged in Berlin, 08:40 there and 10:40 in Moscow.
-        let at = |t: &str| t.parse::<chrono::DateTime<Utc>>().unwrap();
+        let at = |t: &str| t.parse::<jiff::Timestamp>().unwrap();
         let moved = ZoneTimeline::new(
             [
-                (timestamp(at("2026-01-10T05:00:00Z")), zone("Europe/Moscow")),
-                (timestamp(at("2026-01-11T07:40:00Z")), zone("Europe/Berlin")),
+                (at("2026-01-10T05:00:00Z"), zone("Europe/Moscow")),
+                (at("2026-01-11T07:40:00Z"), zone("Europe/Berlin")),
             ],
             zone("Europe/Moscow"),
         );
@@ -1265,7 +1260,8 @@ mod tests {
 
     #[test]
     fn an_offset_is_labelled_as_hours_from_utc() {
-        let label = |minutes: i32| offset_label(FixedOffset::east_opt(minutes * 60).unwrap());
+        let label =
+            |minutes: i32| offset_label(jiff::tz::Offset::from_seconds(minutes * 60).unwrap());
         assert_eq!(
             [label(120), label(0), label(-180), label(330), label(-570)],
             ["UTC+2", "UTC+0", "UTC-3", "UTC+5:30", "UTC-9:30"]
@@ -1382,13 +1378,14 @@ mod tests {
         // Bead da-7r4 acceptance: 3 Switch entries on the same field at 8am,
         // 12pm, 4pm should render as 3 colored regions stacked end-to-end,
         // not as 3 dots.
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
         for (hour, state) in &[(8, "happy"), (12, "calm"), (16, "focus")] {
-            let utc = Utc.with_ymd_and_hms(2026, 4, 27, *hour, 0, 0).unwrap();
+            let utc = format!("2026-04-27T{hour:02}:00:00Z")
+                .parse::<jiff::Timestamp>()
+                .unwrap();
             let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
             let e = Entry::new(
                 "mood",
@@ -1403,12 +1400,12 @@ mod tests {
         }
         // Sanity: read-back must surface verb=Switch (the SQL generated
         // column is the source of truth at read-time).
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
 
@@ -1424,16 +1421,16 @@ mod tests {
         );
         // Three regions, end-to-end.
         assert_eq!(mood.blocks.len(), 3);
-        let t8 = Utc
-            .with_ymd_and_hms(2026, 4, 27, 8, 0, 0)
+        let t8 = "2026-04-27T08:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let t12 = Utc
-            .with_ymd_and_hms(2026, 4, 27, 12, 0, 0)
+        let t12 = "2026-04-27T12:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let t16 = Utc
-            .with_ymd_and_hms(2026, 4, 27, 16, 0, 0)
+        let t16 = "2026-04-27T16:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         assert_eq!(mood.blocks[0].start_ms, t8);
@@ -1449,13 +1446,14 @@ mod tests {
         // A switch to false ends a state but does not start a new colored
         // region — matching original datum's `simplifyState === null|false`
         // skip in fieldSvgBlocks.
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
         let mk = |hour: u32, value: JsonValue| {
-            let utc = Utc.with_ymd_and_hms(2026, 4, 27, hour, 0, 0).unwrap();
+            let utc = format!("2026-04-27T{hour:02}:00:00Z")
+                .parse::<jiff::Timestamp>()
+                .unwrap();
             let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
             Entry::new(
                 "mood",
@@ -1474,12 +1472,12 @@ mod tests {
         ] {
             db.insert_entry(&e).unwrap();
         }
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
 
@@ -1489,16 +1487,16 @@ mod tests {
         // Two regions: 8-12 (happy) and 16-day_end (focus). The false-switch
         // at 12 produces no region, just terminates the previous one.
         assert_eq!(mood.blocks.len(), 2);
-        let t8 = Utc
-            .with_ymd_and_hms(2026, 4, 27, 8, 0, 0)
+        let t8 = "2026-04-27T08:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let t12 = Utc
-            .with_ymd_and_hms(2026, 4, 27, 12, 0, 0)
+        let t12 = "2026-04-27T12:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let t16 = Utc
-            .with_ymd_and_hms(2026, 4, 27, 16, 0, 0)
+        let t16 = "2026-04-27T16:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         assert_eq!(mood.blocks[0].start_ms, t8);
@@ -1513,13 +1511,12 @@ mod tests {
     /// misleading.
     #[test]
     fn open_switch_region_caps_at_now_on_today() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
         // One Switch at 08:00. No later switches → this is the active state.
-        let utc8 = Utc.with_ymd_and_hms(2026, 4, 27, 8, 0, 0).unwrap();
+        let utc8 = "2026-04-27T08:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let dt = DatumTime::from_utc_and_tz(utc8, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "mood",
@@ -1532,17 +1529,17 @@ mod tests {
         ))
         .unwrap();
 
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         // "now" lands inside the day window at 14:00.
-        let now_ms = Utc
-            .with_ymd_and_hms(2026, 4, 27, 14, 0, 0)
+        let now_ms = "2026-04-27T14:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let t8 = utc8.timestamp_millis();
@@ -1561,12 +1558,15 @@ mod tests {
     /// day whose now is 14:00, and a state still running stops at now.
     #[test]
     fn recorded_future_block_drawn_running_state_stops_at_now() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let at = |h| Utc.with_ymd_and_hms(2026, 4, 27, h, 0, 0).unwrap();
+        let at = |h| {
+            format!("2026-04-27T{h:02}:00:00Z")
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+        };
         for (field, h, state) in [
             ("work", 8, true),
             ("meeting", 15, true),
@@ -1585,7 +1585,7 @@ mod tests {
             db.insert_entry(&entry).unwrap();
         }
         let ms = |h| at(h).timestamp_millis();
-        let day_end = Utc.with_ymd_and_hms(2026, 4, 28, 0, 0, 0).unwrap();
+        let day_end = "2026-04-28T00:00:00Z".parse::<jiff::Timestamp>().unwrap();
 
         let fields =
             build_day_fields(&db, ms(0), day_end.timestamp_millis(), ms(14), None).unwrap();
@@ -1603,12 +1603,11 @@ mod tests {
     /// switch region for that past day still extends to its own day_end.
     #[test]
     fn open_switch_region_unchanged_for_past_day() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let utc8 = Utc.with_ymd_and_hms(2026, 4, 27, 8, 0, 0).unwrap();
+        let utc8 = "2026-04-27T08:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let dt = DatumTime::from_utc_and_tz(utc8, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "mood",
@@ -1621,17 +1620,17 @@ mod tests {
         ))
         .unwrap();
 
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         // "now" is days later — this day is entirely in the past.
-        let now_ms = Utc
-            .with_ymd_and_hms(2026, 5, 5, 12, 0, 0)
+        let now_ms = "2026-05-05T12:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
 
@@ -1645,7 +1644,6 @@ mod tests {
     /// moves with it — even when the anchor has no marks in the day.
     #[test]
     fn anchored_field_follows_its_anchor() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::field_spec::FieldSpec;
         use datum_core::time::DatumTime;
@@ -1661,7 +1659,7 @@ mod tests {
         coffee.presentation.anchor_size_ratio = Some(0.5);
         db.save_field_spec(&coffee).unwrap();
 
-        let utc = Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap();
+        let utc = "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "coffee",
@@ -1674,7 +1672,8 @@ mod tests {
         ))
         .unwrap();
         let day = |h| {
-            Utc.with_ymd_and_hms(2026, 4, 27, h, 0, 0)
+            format!("2026-04-27T{h:02}:00:00Z")
+                .parse::<jiff::Timestamp>()
                 .unwrap()
                 .timestamp_millis()
         };
@@ -1696,7 +1695,6 @@ mod tests {
     /// list_entries). Validates the "data still flows" rule.
     #[test]
     fn render_false_spec_drops_field_from_dayview() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::field_spec::{FieldSpec, Render};
         use datum_core::time::DatumTime;
@@ -1713,7 +1711,7 @@ mod tests {
             .unwrap();
 
         // Log one entry on each field so neither is empty by accident.
-        let utc = Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap();
+        let utc = "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "mood",
@@ -1736,12 +1734,12 @@ mod tests {
         ))
         .unwrap();
 
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
 
@@ -1758,7 +1756,6 @@ mod tests {
     /// dayview, while `nowview` (and hence its build) stays visible.
     #[test]
     fn render_dayview_false_hides_only_dayview() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::field_spec::{FieldSpec, Render};
         use datum_core::time::DatumTime;
@@ -1770,7 +1767,7 @@ mod tests {
         spec.presentation.render = Some(Render::PerSurface(map));
         db.save_field_spec(&spec).unwrap();
 
-        let utc = Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap();
+        let utc = "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "stretch_routine",
@@ -1783,12 +1780,12 @@ mod tests {
         ))
         .unwrap();
 
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let fields = build_day_fields(&db, day_start, day_end, day_end, None).unwrap();
@@ -1804,13 +1801,14 @@ mod tests {
     /// the oracle hands the field back where the block ends.
     #[test]
     fn a_block_spanning_the_fetch_start_is_not_carried_in_as_a_region() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
         let at = |d: u32, h: u32, m: u32| {
-            let utc = Utc.with_ymd_and_hms(2026, 4, d, h, m, 0).unwrap();
+            let utc = format!("2026-04-{d:02}T{h:02}:{m:02}:00Z")
+                .parse::<jiff::Timestamp>()
+                .unwrap();
             Some(DatumTime::from_utc_and_tz(utc, "UTC").unwrap())
         };
         let state = |s: &str| Some(serde_json::json!(s));
@@ -1825,7 +1823,8 @@ mod tests {
                 .unwrap();
         }
         let day = |d: u32| {
-            Utc.with_ymd_and_hms(2026, 4, d, 0, 0, 0)
+            format!("2026-04-{d:02}T00:00:00Z")
+                .parse::<jiff::Timestamp>()
                 .unwrap()
                 .timestamp_millis()
         };
@@ -1853,16 +1852,16 @@ mod tests {
     /// rather than as `r="NaN"`, and a good one still reaches the layout.
     #[test]
     fn a_stored_glyph_factor_not_above_zero_draws_as_unset() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::field_spec::FieldSpec;
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let utc = Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap();
+        let utc = "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         let day = |h: i64| {
-            Utc.with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+            "2026-04-27T00:00:00Z"
+                .parse::<jiff::Timestamp>()
                 .unwrap()
                 .timestamp_millis()
                 + h * 3_600_000
@@ -1907,7 +1906,6 @@ mod tests {
     /// — null mapped to `Rgb::GREY` (#888888) and made every dot grey.
     #[test]
     fn occur_dot_fg_uses_field_spec_color() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::field_spec::FieldSpec;
         use datum_core::time::DatumTime;
@@ -1917,7 +1915,7 @@ mod tests {
         spec.color = Some("#643200".into());
         db.save_field_spec(&spec).unwrap();
 
-        let utc = Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap();
+        let utc = "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "caffeine",
@@ -1930,12 +1928,12 @@ mod tests {
         ))
         .unwrap();
 
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let fields = build_day_fields(&db, day_start, day_end, day_end, None).unwrap();
@@ -1952,12 +1950,11 @@ mod tests {
     /// derived (md5) color, never the null-state grey `#888888`.
     #[test]
     fn occur_dot_fg_falls_back_to_md5_field_color() {
-        use chrono::TimeZone;
         use datum_core::entry::Verb;
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let utc = Utc.with_ymd_and_hms(2026, 4, 27, 9, 0, 0).unwrap();
+        let utc = "2026-04-27T09:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "alarm",
@@ -1970,12 +1967,12 @@ mod tests {
         ))
         .unwrap();
 
-        let day_start = Utc
-            .with_ymd_and_hms(2026, 4, 27, 0, 0, 0)
+        let day_start = "2026-04-27T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
-        let day_end = Utc
-            .with_ymd_and_hms(2026, 4, 28, 0, 0, 0)
+        let day_end = "2026-04-28T00:00:00Z"
+            .parse::<jiff::Timestamp>()
             .unwrap()
             .timestamp_millis();
         let fields = build_day_fields(&db, day_start, day_end, day_end, None).unwrap();

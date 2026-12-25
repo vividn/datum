@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use datum_core::time::DatumTime;
-use datum_parse::time::chrono_compat::{civil, utc};
 use datum_parse::{ParseError, Readings};
 
 use crate::commands::question::Question;
@@ -53,7 +52,7 @@ pub(crate) fn refuse_bare_clock(time: &datum_parse::input::TimeArgs) -> Result<(
 /// most likely last night's, so it says how to move it there. The entry
 /// stays as typed, and its echo says FUTURE.
 pub(crate) fn last_night(at: &DatumTime, now: Timestamp) -> Option<&'static str> {
-    let now = civil(&utc(now).with_timezone(at.local_time().offset()));
+    let now = at.local_time().offset.to_datetime(now);
     let at = at.civil();
     (at.date() == now.date() && at.hour() >= 20 && now.hour() < 12)
         .then_some("note: `retime -y` to move to yesterday")
@@ -138,8 +137,8 @@ mod tests {
             } else {
                 format!("2026-11-09T{s}")
             };
-            let utc = chrono::DateTime::parse_from_rfc3339(&format!("{s}:00+01:00")).unwrap();
-            DatumTime::from_utc_and_tz(utc.into(), "Europe/Berlin").unwrap()
+            let utc = datum_parse::time::parse_rfc3339(&format!("{s}:00+01:00")).unwrap();
+            DatumTime::from_utc_and_tz(utc, "Europe/Berlin").unwrap()
         };
         last_night(&read(at), read(now).timestamp()).is_some()
     }

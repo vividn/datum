@@ -21,7 +21,6 @@ use crate::field_spec::{contains_template, verb_from_log, Covered, FieldSpec, Sp
 use crate::history::ChangeKind;
 use crate::ids::Slug;
 use crate::shape::is_status_state;
-use crate::time::chrono_compat::utc;
 use crate::time::DatumTime;
 use crate::timezone_field::TIMEZONE_FIELD;
 use crate::verb::Verb;
@@ -120,7 +119,7 @@ fn covering<'a>(field: &str, templates: &'a [(String, String)]) -> Option<&'a (S
 /// written, so two devices writing (or migrating) the same one make the
 /// same doc.
 pub(crate) fn meta_at() -> DatumTime {
-    DatumTime::from_stored(utc(jiff::Timestamp::UNIX_EPOCH), 0, None)
+    DatumTime::from_stored(jiff::Timestamp::UNIX_EPOCH, 0, None)
 }
 
 /// A new spec entry for `data` (the spec's JSON, with its kit mark).

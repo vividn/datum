@@ -1,6 +1,6 @@
 //! What the `TZ` a process is given does to an entry's time (da-4nsb5): each
-//! row runs the real binary, since chrono keeps its read of `TZ` for a second
-//! and in-process tests would read each other's.
+//! row runs the real binary, since `TZ` is the process's and in-process tests
+//! would read each other's.
 
 use std::process::Output;
 
@@ -41,8 +41,12 @@ fn warnings(out: &Output) -> Vec<String> {
 /// Logs a moment under `tz` and reads back its zone name and offset (minutes),
 /// with what the log said on stderr.
 fn logged(tz: Option<&str>) -> (String, i64, Vec<String>) {
+    logged_at(tz, &[])
+}
+
+fn logged_at(tz: Option<&str>, when: &[&str]) -> (String, i64, Vec<String>) {
     let dir = tempfile::tempdir().unwrap();
-    let log = run(&dir, tz, &["moment", "x"]);
+    let log = run(&dir, tz, &[&["moment", "x"], when].concat());
     let (tz, offset) = rusqlite::Connection::open(dir.path().join("t.db"))
         .unwrap()
         .query_row(
@@ -104,10 +108,19 @@ fn a_posix_offset_is_read_in_posix_sign_with_no_name() {
 
 #[test]
 fn a_posix_rule_is_read_at_its_offset_now() {
-    // January and July both fall in it: it is daylight time all year but a day.
-    let (tz, offset, warned) = logged(Some("AAA-3BBB-4,0/0,365/23"));
+    // As RFC 9636 spells daylight time all year.
+    let (tz, offset, warned) = logged(Some("AAA-3BBB-4,0/0,J365/23"));
     assert_eq!((tz.as_str(), offset), ("", 240));
     assert_eq!(warned, Vec::<String>::new());
+}
+
+/// The same rule spelled `365`, the year's 366th day: jiff reads standard time
+/// in most years, where chrono and libc read daylight time (da_pkcwt3bx).
+#[test]
+fn a_posix_rule_all_year_to_day_365_is_read_as_jiff_does() {
+    let noon = ["-d", "2026-06-15", "-t", "12:00"];
+    let (tz, offset, _) = logged_at(Some("AAA-3BBB-4,0/0,365/23"), &noon);
+    assert_eq!((tz.as_str(), offset), ("", 180));
 }
 
 #[test]

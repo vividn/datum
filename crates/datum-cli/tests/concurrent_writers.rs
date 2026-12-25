@@ -7,7 +7,7 @@
 //! another connection committed in between — so every write transaction
 //! opens IMMEDIATE (`db::write`, da-8i7f0).
 
-use datum_parse::time::{chrono_compat::utc, now_timestamp};
+use datum_parse::time::now_timestamp;
 use jiff::SignedDuration;
 use rusqlite::Connection;
 
@@ -120,11 +120,8 @@ fn a_write_beside_a_large_sync_apply_waits_a_chunk() {
     let base = now_timestamp() - SignedDuration::from_hours(720);
     let entries: Vec<Entry> = (0..OPS)
         .map(|i| {
-            let at = DatumTime::from_stored(
-                utc(base + SignedDuration::from_mins(i as i64)),
-                0,
-                Some("UTC"),
-            );
+            let at =
+                DatumTime::from_stored(base + SignedDuration::from_mins(i as i64), 0, Some("UTC"));
             let state = Some(serde_json::json!(i));
             Entry::new("f", Verb::Point, state, None, Some(at), None, "t")
         })

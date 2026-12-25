@@ -1614,12 +1614,12 @@ mod tests {
     use super::*;
     use crate::db::Db;
     use crate::test_util::entry_builder;
-    use crate::time::{chrono_compat, DatumTime};
+    use crate::time::DatumTime;
     use serde_json::json;
 
     fn ts(seconds_ago: i64) -> DatumTime {
         DatumTime::from_stored(
-            chrono_compat::utc(now_timestamp() - SignedDuration::from_secs(seconds_ago)),
+            now_timestamp() - SignedDuration::from_secs(seconds_ago),
             0,
             Some("UTC"),
         )
@@ -1631,7 +1631,8 @@ mod tests {
     fn a_row_past_the_calendar_is_read_and_checked_at_its_edge() {
         let db = Db::open_in_memory().unwrap();
         for text in ["9999-12-31T10:00:00+00:00", "-9999-01-01T10:00:00+00:00"] {
-            let at = DatumTime::from_stored(text.parse().unwrap(), 0, Some("UTC"));
+            let utc: crate::time::Instant = text.parse().unwrap();
+            let at = DatumTime::from_stored(utc, 0, Some("UTC"));
             let dur = crate::dur::Dur::parse("PT30M");
             let state = Some(json!("on"));
             let e = Entry::new("walk", Verb::Switch, state, None, Some(at), dur, "d");

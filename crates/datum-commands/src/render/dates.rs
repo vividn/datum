@@ -7,7 +7,6 @@
 
 use std::cell::Cell;
 
-use chrono::SecondsFormat;
 use datum_core::time::DatumTime;
 use datum_parse::time::{month_abbr, ymd};
 use jiff::civil::Date;
@@ -84,7 +83,7 @@ fn as_date(cell: &str) -> Option<Date> {
 /// An instant as `--iso-times` prints it: RFC 3339 in its own offset, to
 /// the second (`2026-11-03T09:24:25+01:00`).
 pub fn iso_instant(t: &DatumTime) -> String {
-    t.local_time().to_rfc3339_opts(SecondsFormat::Secs, false)
+    t.local_time().to_rfc3339_secs()
 }
 
 /// Today's date where the host is.

@@ -345,7 +345,7 @@ mod tests {
     use serde_json::json;
 
     fn entry_at(field: &str, time_iso: &str, state: Option<JsonValue>) -> Entry {
-        let occur = DatumTime::from_stored(time_iso.parse().unwrap(), 0, None);
+        let occur = DatumTime::from_stored(time_iso.parse::<jiff::Timestamp>().unwrap(), 0, None);
         Entry::new(
             field.to_string(),
             Verb::Switch,

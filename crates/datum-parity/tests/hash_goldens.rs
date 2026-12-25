@@ -93,7 +93,7 @@ fn fixture_preimage_hashes_to_expected_digest() {
 fn core_reproduces_fixture_hashes() {
     for f in goldens() {
         let occur = f.occur.as_ref().map(|t| {
-            let utc = t.parse().expect("fixture occur parses");
+            let utc: datum_core::time::Instant = t.parse().expect("fixture occur parses");
             DatumTime::from_utc_and_tz(utc, "UTC").expect("UTC is a zone")
         });
         let dur = f
