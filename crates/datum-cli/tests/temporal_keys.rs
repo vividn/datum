@@ -443,3 +443,43 @@ fn an_end_past_the_calendar_is_refused() {
     let last = only(&db, "last").at.unwrap().civil().date();
     assert_eq!(last.to_string(), "9999-12-29");
 }
+
+/// da_3e1edbmx: so is a start computed there, whichever way the duration is
+/// typed; `at` less a duration that stays inside still logs.
+#[test]
+fn a_start_past_the_calendar_is_refused() {
+    let _g = freeze_time("2026-09-10T12:00:00Z");
+    let db = fresh_db();
+    run_cli(&["setup", "act", "--kind", "change"], &db).unwrap();
+    run_cli(&["change", "act", "rest"], &db).unwrap();
+    let held = db.list_entries(&Default::default()).unwrap().len();
+    for argv in [
+        &["on", "far", "5000000d"][..],
+        &["on", "far,away", "5000000d"],
+        &["off", "far", "5000000d"],
+        &["moment", "far", "dur=5000000d"],
+        &["on", "far", "end_time=10:00", "dur=5000000d"],
+        &["on", "far", "-d", "2026-01-01", "5000000d"],
+        &["on", "far", "at=2026-01-01T10:00", "5000000d"],
+        &[
+            "change", "act", "rest", "5000000d", ",", "change", "act", "run",
+        ],
+        &[
+            "change",
+            "act",
+            "end",
+            "99999999d",
+            ",",
+            "change",
+            "act",
+            "run",
+        ],
+    ] {
+        let msg = format!("{:#}", run_cli(argv, &db).expect_err("past the calendar"));
+        assert!(msg.contains("outside the calendar"), "{argv:?}: {msg}");
+        let now = db.list_entries(&Default::default()).unwrap().len();
+        assert_eq!(now, held, "{argv:?} stored a row");
+    }
+    run_cli(&["on", "near", "3d"], &db).unwrap();
+    assert_eq!(only(&db, "near").duration_seconds(), Some(3 * 86_400));
+}

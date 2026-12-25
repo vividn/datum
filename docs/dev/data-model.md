@@ -37,7 +37,7 @@ What an entry stores, and how its time and its zone are read. Its rules hold as 
   -9999: a date in text is written with `ymd`, and moved with `add_days` (da_728nr2qe)
 - the zone lookup, the timeline and the builder take jiff's `Timestamp`, which ends at 9999-12-30T22:00Z: a typed time on a
   day past 9999-12-29 is refused (`TimeBuilder::in_range`), and so is a stored one shifted there (`DatumTime::shifted`)
-  or a new entry's end computed there (`DatumTime::end_after`). `DatumTime::utc()` is an
+  or a new entry's start or end computed there (`DatumTime::end_after`). `DatumTime::utc()` is an
   `Instant` (`time/instant.rs`), which says a stored row exactly, 9999-12-31 and a `:60` too; `timestamp()` is the same
   instant as jiff's, or its edge (da_0ng6xz40, da_pkcwt3bx). No command's public shape names an `Instant`: what one
   returns is a `DatumTime` or a `Timestamp`

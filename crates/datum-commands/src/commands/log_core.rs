@@ -640,7 +640,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             // fourteen minutes just gone were `end`, and `researching`
             // starts now.
             let dur = parse_duration(dur_str)?;
-            let time_start = base_time.at_utc(base_time.plus(-dur))?;
+            let time_start = base_time.end_after(-dur)?;
             (Some(time_start), Some(base_time))
         } else {
             (Some(base_time), None)
@@ -713,6 +713,10 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             || reserved.dur_uncertainty.is_some())
     {
         anyhow::bail!(TIMELESS_DUR);
+    }
+    // da_3e1edbmx: a start past the calendar is refused, as an end is.
+    if let (Some(at), Some(DurSpan::Of(d))) = (&entry.at, entry.dur.as_ref().map(|d| &d.span)) {
+        at.end_after(-*d)?;
     }
     // da-h8dvi: a zone the neighbours gave is a derivation, not something
     // said, so the entry records it as one and the log says so — where the

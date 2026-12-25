@@ -208,7 +208,8 @@ impl DatumTime {
         self.placed(utc)
     }
 
-    /// The end of a stretch `by` long that starts here, counted as
+    /// The end of a stretch `by` long that starts here, or the start of one
+    /// that ends here where `by` is negative, counted as
     /// [`plus`](Self::plus) counts it. Returns `InvalidTime` past the
     /// calendar, as [`shifted`](Self::shifted) does.
     pub fn end_after(&self, by: SignedDuration) -> Result<Self> {
