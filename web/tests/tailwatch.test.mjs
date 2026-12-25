@@ -37,7 +37,7 @@ const at = (width, height, fn) =>
 
 /** The tail pane's body and table, measured. */
 const geometry = (page) =>
-	page.evaluate(() => {
+	page.evaluate((busy) => {
 		const pane = document.querySelector('section.pane[data-title="tail"]');
 		const body = pane.querySelector('.body:not(.behind .body)');
 		const style = getComputedStyle(body);
@@ -64,6 +64,8 @@ const geometry = (page) =>
 		const first = trs.find(onScreen);
 		const n = Math.floor((box - head) / row);
 		return {
+			inflight: window.__datumInflight,
+			busy: !!document.querySelector(busy),
 			box,
 			head,
 			row,
@@ -93,7 +95,7 @@ const geometry = (page) =>
 			scrolls: body.scrollHeight > body.clientHeight + 1,
 			atBottom: body.scrollHeight - body.scrollTop - body.clientHeight <= 2
 		};
-	});
+	}, BUSY);
 
 /** The tail's rows while a page of them is still being laid. */
 const BUSY = 'section.pane[data-title="tail"] .body:not(.behind .body) tbody[aria-busy="true"]';
@@ -117,16 +119,14 @@ const waitRows = (page, op, arg) =>
  * screen are the count its box holds now.
  * Polled, with a deadline: the box can still be settling after the first
  * listing lands (a phone's layout does), and a measurement taken then is
- * of a pane that is about to ask again.
+ * of a pane that is about to ask again. Assert on the geometry it returns,
+ * one read with `busy` in it: a resize reaches the pane 150 ms late, so a
+ * second read can find the screen redrawn and the page above it not yet.
  */
-const atRest = (page, timeout) =>
+const atRest = (page) =>
 	until(
-		async () => ({
-			...(await page.evaluate((busy) => ({ inflight: window.__datumInflight, busy: !!document.querySelector(busy) }), BUSY)),
-			...(await geometry(page).catch(() => null))
-		}),
-		(g) => g.inflight === 0 && !g.busy && g.hids?.length > 0 && g.atBottom && g.holds.includes(g.shown.length),
-		timeout
+		() => geometry(page).catch(() => null),
+		(g) => g?.inflight === 0 && !g.busy && g.hids.length > 0 && g.atBottom && g.holds.includes(g.shown.length)
 	);
 
 /** Wait until the tail's first row is not `hid`. */
@@ -261,8 +261,7 @@ describe('rows from height', () => {
 			await at(width, height, async (app) => {
 				const { page } = app;
 				await seed(app, 40);
-				await atRest(page);
-				const g = await geometry(page);
+				const g = await atRest(page);
 				assertFits(g, `${width}x${height}`, 40);
 				assert.ok(g.n < 40, `the pane holds all forty rows (n = ${g.n}), which tests nothing`);
 				assert.equal(g.hids.at(-1), seedHid(39), 'the newest row is not last');
@@ -305,9 +304,7 @@ describe('rows from height', () => {
 					// Two frames: the box is laid out at the new size, so the
 					// pane is not found at rest in the box it is leaving.
 					await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-					// A pane that never settles fails on the count below, which says why.
-					await atRest(page, 5000).catch(() => {});
-					const g = await geometry(page);
+					const g = await atRest(page);
 					assertFits(g, `1280x${height}`, 40);
 					hair = Math.min(hair, g.box - g.head - g.n * g.row);
 					from ??= g.box;
@@ -328,8 +325,7 @@ describe('scrolling up', () => {
 			// Under the cap, and room for two whole pages above the screen.
 			const total = 250;
 			await seed(app, total);
-			await atRest(page);
-			const g0 = await geometry(page);
+			const g0 = await atRest(page);
 			assertFits(g0, 'at rest', total);
 			const n = g0.n;
 			const size = pageOf(n);
@@ -392,8 +388,7 @@ describe('scrolling up', () => {
 			const LONG = 'commute_by_bicycle_through_the_park_on_a_rainy_morning';
 			// The oldest hundred are of a field too long for every column.
 			await seed(app, total, [], (i) => (i < 100 ? LONG : 'seed'));
-			await atRest(page);
-			const g0 = await geometry(page);
+			const g0 = await atRest(page);
 			assertFits(g0, 'at rest', total);
 			const n = g0.n;
 			const size = pageOf(n);
@@ -468,8 +463,7 @@ describe('scrolling up', () => {
 			async (app) => {
 				const { page } = app;
 				await seed(app, 250);
-				await atRest(page);
-				const g0 = await geometry(page);
+				const g0 = await atRest(page);
 				assertFits(g0, 'at rest', 250);
 
 				// A finger pulling down over the table, as the device's own
@@ -532,8 +526,7 @@ describe('scrolling up', () => {
 		await TALL.solo(async (app) => {
 			const { page } = app;
 			await seed(app, 3000);
-			await atRest(page);
-			const { n, row } = await geometry(page);
+			const { n, row } = await atRest(page);
 			// How far ahead of the top a page is asked for.
 			const lead = (pageOf(n) - n) * row;
 			// Each page asked for, where the reader was when it was, and how
@@ -739,8 +732,7 @@ describe('a write', () => {
 		await TALL.solo(async (app) => {
 			const { page } = app;
 			await seed(app, 30);
-			await atRest(page);
-			assertFits(await geometry(page), 'at rest', 30);
+			assertFits(await atRest(page), 'at rest', 30);
 			// Up the older rows held above the screen, a little short of
 			// the top: scrolled up, not at the bottom.
 			await page.evaluate(() => {
@@ -796,8 +788,7 @@ describe('a write', () => {
 		await TALL.solo(async (app) => {
 			const { page } = app;
 			await seed(app, TOTAL);
-			await atRest(page);
-			const g0 = await geometry(page);
+			const g0 = await atRest(page);
 			assertFits(g0, 'at rest', TOTAL);
 			// The page's answer is held until released: the refresh lands first.
 			await page.evaluate(() => {
@@ -841,8 +832,7 @@ describe('a write', () => {
 		await TALL.solo(async (app) => {
 			const { page } = app;
 			await seed(app, TOTAL);
-			await atRest(page);
-			const g0 = await geometry(page);
+			const g0 = await atRest(page);
 			assertFits(g0, 'at rest', TOTAL);
 			const at = await toTop(page);
 			await waitRows(page, '===', g0.n + 2 * pageOf(g0.n));
@@ -979,8 +969,7 @@ describe('a write', () => {
 					await seed(app, 30);
 					await app.declare('coffee');
 					await app.reload();
-					await atRest(page);
-					const g0 = await geometry(page);
+					const g0 = await atRest(page);
 					assertFits(g0, 'at rest', 30);
 					const seeds = g0.shown;
 					assert.deepEqual(
