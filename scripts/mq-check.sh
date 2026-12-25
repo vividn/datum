@@ -26,8 +26,8 @@
 # selection says the whole suite, or picks more web files than
 # MAX_LOCAL_WEB_FILES, a can runs the PR's own new and edited tests, says why,
 # and passes: CI is the verdict and the box is shared. `--full` (or MQ_FULL=1)
-# is the whole web suite and the closure's whole crates, which the refinery's
-# verdict always runs. `--dry-run` prints what would run and runs no check.
+# is the whole web suite, whatever the diff, and the closure's whole crates, which
+# the refinery's verdict always runs. `--dry-run` prints what would run and runs no check.
 #
 # The queue's environment may not have node on PATH (it is nvm's, loaded by
 # an interactive shell's rc file), so the web half puts it there itself.
@@ -168,6 +168,8 @@ rust="$(printf '%s\n' "$changed" | grep -E '^(crates/|xtask/|Cargo\.(toml|lock)$
 # A migration runs the web tests that upgrade a file, and a change to datum.day's
 # sync store those that sync, as CI does (da-ako1r, da-33tn8).
 web="$(printf '%s\n' "$changed" | grep -E '^web/|^crates/datum-core/src/migrations/|^crates/datum-sync-wire/src/|^crates/datum-core/src/db/sync|^crates/datum-commands/src/commands/sync' || true)"
+# No path says which web tests a crate's change reaches, so --full asks none (da_v1ms9zv0).
+[ -z "$full" ] || web=all
 
 sel="$(mktemp -d)"
 trap 'rm -rf "$sel"' EXIT
@@ -306,7 +308,7 @@ web_slot() {
     sleep 2
   done
 }
-if [ -n "$full" ] && [ -n "$web" ]; then
+if [ -n "$full" ]; then
   if [ -n "$dry" ]; then echo "mq-check: the web suite would take one of two box-wide slots"; else web_slot; fi
 fi
 
@@ -365,7 +367,7 @@ fi
 
 # CI (integration) runs its list whatever changed; a crate is what the module
 # those tests run on is built from.
-if [ -n "$web" ] || { [ -n "$integration" ] && [ -n "$rust" ] && [ -z "$full" ]; }; then
+if [ -n "$web" ] || { [ -n "$integration" ] && [ -n "$rust" ]; }; then
   if ! command -v pnpm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
     node_bin="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | tail -1 || true)"
     export PATH="${node_bin:+$node_bin:}$HOME/.local/share/pnpm/bin:$HOME/.local/share/pnpm:$PATH"
@@ -375,7 +377,7 @@ if [ -n "$web" ] || { [ -n "$integration" ] && [ -n "$rust" ] && [ -z "$full" ];
   [ -z "$refinery" ] || export DATUM_TEST_CONCURRENCY="${DATUM_TEST_CONCURRENCY:-6}"
   [ -z "$can" ] || export DATUM_TEST_CONCURRENCY=6
   if [ -n "$full" ]; then
-    echo "mq-check: web/ changed — running the web check and suite"
+    echo "mq-check: --full: running the web check and suite"
     if [ -z "$dry" ]; then
       # web/tests/sync*.test.mjs pair with a native `datum` from target/debug
       # (or $CARGO_TARGET_DIR/debug — datumBinary() reads it too),

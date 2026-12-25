@@ -474,6 +474,24 @@ fn the_flag_and_the_refinery_run_the_whole_web_suite() {
     }
 }
 
+/// da_v1ms9zv0: `--full` was green on a crates-only diff with no web test run.
+#[test]
+fn the_flag_runs_the_whole_web_suite_whatever_the_diff() {
+    for path in ["crates/a/src/lib.rs", "README.md"] {
+        let repo = Repo::new("full-no-web", 0);
+        repo.write(path, "// changed\n");
+        repo.commit("the change");
+        let (ok, plan) = repo.plan("daydumb/cans/x", &["--full"]);
+        assert!(ok, "{plan}");
+        assert!(
+            plan.contains("running the web check and suite"),
+            "{path}: {plan}"
+        );
+        assert!(plan.contains("one of two box-wide slots"), "{path}: {plan}");
+        assert!(!plan.contains("nothing to run"), "{path}: {plan}");
+    }
+}
+
 /// A can's real gate, with `pnpm` and `cargo` a stub that says what it was given
 /// and then runs `then`: its child, for the test to signal its bash, and the path
 /// of what the stub said.
