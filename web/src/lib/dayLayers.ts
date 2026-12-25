@@ -51,12 +51,12 @@ export function daysBack(t: number, from = new Date()): number {
 /**
  * The local dates a drawing from instant `from` to `to` reaches, today's
  * first, then each from `to`'s day back to `from`'s, counted in local days
- * (`daysBack`) and none ahead of today (da-vnfr3): a day the drawing starts
+ * (`daysBack`, da-vnfr3), those ahead of today too (da_3kjjz39t): a day the drawing starts
  * in even a millisecond before its midnight is one of them, a clock change
  * between or not.
  */
 export function spanDates(from: number, to: number, now = new Date()): string[] {
-	const back = (t: number) => Math.max(0, daysBack(t, now) || 0);
+	const back = (t: number) => daysBack(t, now) || 0;
 	const [near, far] = [Number.isFinite(to) ? back(to) : 0, back(from)];
 	return [...new Set([0, ...Array.from({ length: far - near + 1 }, (_, i) => near + i)])].map((b) => dateBack(b, now));
 }

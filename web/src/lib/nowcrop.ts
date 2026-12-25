@@ -197,7 +197,9 @@ export function compose(overlay: string, days: Layer[], now: number): SVGSVGElem
 			// Off now, a state still to come is a box at its instant, its arrow
 			// on, and nothing is drawn between now and it (da-z8c3c).
 			const until = flow ? into.to : Math.min(into.to, Math.max(into.from, Date.now()));
-			const ahead = flow ? [] : [...day.querySelectorAll('rect.block')].flatMap((b) => (Date.parse(b.getAttribute('data-from') ?? '') > until ? [[b, b.parentNode!] as const] : []));
+			// Its box is in the day it starts in: a later day has the rest of it, which is not drawn (da_3kjjz39t).
+			const toCome = Math.max(until, from.from - 1);
+			const ahead = flow ? [] : [...day.querySelectorAll('rect.block')].flatMap((b) => (Date.parse(b.getAttribute('data-from') ?? '') > toCome ? [[b, b.parentNode!] as const] : []));
 			for (const [b] of ahead) b.remove();
 			trim(day, unit(Math.max(into.from, from.from)), unit(Math.min(into.to, from.to)), unit(until), flow ? from.to : until, y);
 			for (const [b, lane] of ahead) lane.appendChild(b).setAttribute(y ? 'height' : 'width', String(Math.min(num(b, y ? 'height' : 'width'), AHEAD_BOX / a)));

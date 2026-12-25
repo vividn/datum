@@ -18,6 +18,8 @@ before(startApp);
 after(stopApp);
 
 const NOW = todayAt(15);
+/** Ten minutes short of midnight. */
+const LATE = todayAt(23, 50);
 const MINUTE = 60_000;
 /** The clock's digits: a drag from their middle, the minutes, goes by one. */
 const CLOCK = '[data-time-bubble] .clock';
@@ -160,7 +162,7 @@ const home = (page, was) =>
 	);
 
 for (const [screen, options] of Object.entries(SCREENS)) {
-	const at = (fn) =>
+	const at = (fn, clock = NOW) =>
 		withApp(
 			async (app) => {
 				for (const line of SEED) assert.equal((await app.run(line.split(' '))).code, 0, line);
@@ -170,7 +172,7 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				await app.idle();
 				await fn(app);
 			},
-			{ ...options, clock: NOW }
+			{ ...options, clock }
 		);
 
 	describe(`the now view's future, ${screen}`, () => {
@@ -421,6 +423,45 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				assert.ok(hbox.right - hbox.left <= 10, `the hint runs ${Math.round(hbox.right - hbox.left)}px, not a box`);
 				assert.ok(Math.abs(harrow.left - hbox.right) <= 2 && harrow.right - harrow.left > 4, `no arrow out of the hint: ${JSON.stringify(hinted.m)}`);
 			});
+		});
+
+		test('entries planned for tomorrow are drawn from today, each once, and a state running into tomorrow is not', async () => {
+			// da_3kjjz39t: no day ahead of today was asked for, so its lanes stayed empty.
+			await at(async (app) => {
+				const { page } = app;
+				const lines = ['on focus -t 13:00', 'occur coffee -t +40', 'change mood good -t +5', 'change mood meh -t +45'];
+				for (const line of lines) assert.equal((await app.runLine(line)).code, 0, line);
+				await app.redraw();
+				await page.evaluate((t) => window.datum.cursor.point({ at: new Date(t) }), LATE + 40 * MINUTE);
+				await settled(app, LATE + 40 * MINUTE);
+				const { w, marks } = await until(
+					async () => {
+						const read = () =>
+							page.evaluate(
+								// The stretch past now alone: the one before it holds copies its clip hides.
+								([sel, now]) =>
+									[...document.querySelectorAll(`${sel} svg.svg:not(.behind svg) :is(rect.block, path.ahead, .point-bg)`)]
+										.filter((el) => Date.parse(el.closest('[data-lo]').dataset.from) >= now)
+										.map((el) => {
+											const r = el.getBoundingClientRect();
+											return { kind: el.matches('.point-bg') ? 'dot' : el.localName, left: r.left, right: r.right };
+										}),
+								[NOWVIEW, LATE]
+							);
+						const [a, marks, w] = [await shown(page), await read(), await shown(page)];
+						return { w, marks, still: Math.abs(a.stretches[0].lo - w.stretches[0].lo) < 0.25 };
+					},
+					(r) => r.still && r.marks.some((m) => m.kind === 'dot')
+				);
+				const minutesOn = (x) => {
+					const s = w.stretches.find((s) => x >= s.lo - 1 && x <= s.hi + 1);
+					return Math.round((s.from + ((x - s.lo) / (s.hi - s.lo)) * (s.to - s.from) - LATE) / MINUTE);
+				};
+				const of = (kind) => marks.filter((m) => m.kind === kind);
+				assert.deepEqual(of('dot').map((m) => minutesOn((m.left + m.right) / 2)), [40], JSON.stringify(marks));
+				assert.deepEqual(of('rect').map((m) => minutesOn(m.left)), [5, 45], JSON.stringify(marks));
+				assert.equal(of('path').length, 2, JSON.stringify(marks));
+			}, LATE);
 		});
 
 		test('on a window showing the future, a tap on the clock’s axis makes an absolute pill there, and on the relative axis a relative one', async () => {

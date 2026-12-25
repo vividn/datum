@@ -50,5 +50,8 @@ test('the days a drawing spans are its local days, across a 23-hour day, and tod
 		assert.deepEqual(spanDates(Date.UTC(2026, 2, 28, 22, 30), Date.UTC(2026, 2, 30, 12), spring), ['2026-03-30', '2026-03-29', '2026-03-28']);
 		// A drawing days back: its own days, and today, and none between.
 		assert.deepEqual(spanDates(Date.UTC(2026, 2, 26, 10), Date.UTC(2026, 2, 28, 22, 30), spring), ['2026-03-30', '2026-03-28', '2026-03-27', '2026-03-26']);
+		// Across midnight ahead, and wholly ahead (da_3kjjz39t).
+		assert.deepEqual(spanDates(Date.UTC(2026, 2, 30, 20), Date.UTC(2026, 2, 30, 22, 30), spring), ['2026-03-30', '2026-03-31']);
+		assert.deepEqual(spanDates(Date.UTC(2026, 3, 1, 10), Date.UTC(2026, 3, 1, 12), spring), ['2026-03-30', '2026-04-01']);
 	});
 });

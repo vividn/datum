@@ -62,7 +62,8 @@ laid out the same way.
   written (`hideEach`); `web/scripts/measure-nowview.mjs` says what each
   gesture costs. The strip draws its rows from the same layers, scaled to the band
   (`bandOf`), held outside both widgets by date in `#lib/dayLayers.ts`
-  (da-m6i2a), so neither asks for a day the other drew; a day the clock
+  (da-m6i2a), so neither asks for a day the other drew, and the nowview asks
+  the days ahead of today its picture reaches too (da_3kjjz39t); a day the clock
   changed in is the CLI's own picture of its row, its lanes bent along the
   change. What TypeScript does
   hold is the transport: carrying those files to an S3-compatible bucket
