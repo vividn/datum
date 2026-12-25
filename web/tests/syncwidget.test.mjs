@@ -434,9 +434,8 @@ describe('the sync widget', () => {
 			await cli(app, ['--db', 'home', 'occur', 'coffee', '-y', '-t', '10:00']);
 			await until(() => own('home').getAttribute('data-kind'), (k) => k === 'sync');
 			assert.equal(await kind('home'), 'sync');
-			// A session open with the phone while that change waits for it: syncing. The page's own leader posts too, so it is said until it reads.
-			await until(async () => (await online(), own('home').getAttribute('data-kind')), (k) => k === 'syncing');
-			assert.equal(await kind('home'), 'syncing');
+			// A session open with the phone while that change waits for it: syncing. The page's own leader posts too, so it is said until it reads, and read once: a second read may follow the leader's post.
+			await until(async () => (await online(), kind('home')), (k) => k === 'syncing');
 			// Its session failed with the change still waiting: sync⚠, the details saying why.
 			await session(app, 'home', phone, '--error', REFUSED);
 			await until(() => own('home').getAttribute('data-kind'), (k) => k === 'sync⚠');
