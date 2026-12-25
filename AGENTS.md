@@ -36,6 +36,7 @@ crates/
   datum-sync-wire/  its protocol over a `Store` trait, also for wasm32-unknown-unknown
   datum-test-util/  harness for tests that change env vars or TZ
 web/                datum.day: a static SvelteKit PWA running the real CLI as WASI on OPFS
+infra/              the relays' host (pkarr, iroh), declared in OpenTofu
 kits/  skills/  release/  scripts/  xtask/
 ```
 
