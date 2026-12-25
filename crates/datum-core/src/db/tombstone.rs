@@ -260,12 +260,18 @@ pub(super) fn move_aside(conn: &Connection, held: &Entry, kind: ChangeKind) -> R
 }
 
 /// Put each member of a step back as it was before its action, as `kind` rows,
-/// returning each entry it moved, before and after.
+/// returning each entry it moved, before and after. Rows only edited go back
+/// last written first, so a shift's never meet on the way (da_b9tk7q08); an
+/// action that created one too keeps its order, which a merge restore's needs.
 pub fn take_back_in_tx(
     conn: &Connection,
-    members: Vec<(crate::undo_log::Member, Entry)>,
+    mut members: Vec<(crate::undo_log::Member, Entry)>,
     kind: ChangeKind,
 ) -> Result<Vec<(Entry, Entry)>> {
+    let edits_only = members.iter().all(|(m, _)| m.first > 1);
+    if edits_only {
+        members.reverse();
+    }
     let mut steps = Vec::new();
     // A row refused its slug because another took it in this command
     // goes back once that one has left it, by the end (da-icna7).
@@ -291,6 +297,9 @@ pub fn take_back_in_tx(
     for (member, current) in held {
         let after = revert_in_tx(conn, &member.hid, member.first - 1, kind)?;
         steps.push((current, after));
+    }
+    if edits_only {
+        steps.reverse();
     }
     Ok(steps)
 }

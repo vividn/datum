@@ -107,30 +107,49 @@ impl Db {
     /// Apply `change` to every row the filters select, in one transaction
     /// (da-sunq: a mid-batch failure — rekey collision, disk error — rolls
     /// back every row already changed, so a partial retime is never
-    /// visible), through [`Db::save_edits`].
+    /// visible), through [`Db::save_edits`]. Rows moving later are written
+    /// latest first, and rows moving earlier earliest first, so a shift never
+    /// lands one on the old time of another still to move (da_b9tk7q08); they
+    /// are returned in the order selected. Two rows that swap times are still
+    /// refused, whole: no order of single writes makes a swap.
     fn retime_with(
         &self,
         filters: &[RetimeFilter],
         mut change: impl FnMut(&mut Entry) -> Result<()>,
     ) -> Result<Vec<Retimed>> {
-        let (saved, befores) = self.save_edits(
+        let (saved, befores): (_, Vec<_>) = self.save_edits(
             |_| {
-                let (mut rows, mut befores) = (Vec::new(), Vec::new());
-                for mut e in self.retime_targets(filters)? {
-                    befores.push(e.clone());
-                    let old_slug = e.slug.clone();
+                let mut moves = Vec::new();
+                for (nth, before) in self.retime_targets(filters)?.into_iter().enumerate() {
+                    let mut e = before.clone();
                     change(&mut e)?;
-                    rows.push((old_slug, e));
+                    moves.push((nth, before, e));
                 }
-                Ok::<_, DatumError>((rows, befores))
+                // Moving later: latest first, so by the time negated.
+                moves.sort_by_key(|(_, before, e)| {
+                    let at = |e: &Entry| e.at.as_ref().map(|t| t.timestamp().as_nanosecond());
+                    let (from, to) = (at(before), at(e));
+                    if to > from {
+                        from.map(|t| -t)
+                    } else {
+                        from
+                    }
+                });
+                Ok::<_, DatumError>(
+                    moves
+                        .into_iter()
+                        .map(|(nth, before, e)| ((before.slug.clone(), e), (nth, before)))
+                        .unzip(),
+                )
             },
             DEFAULT_ID_DELIMITER,
             crate::history::ChangeKind::Retime,
         )?;
-        Ok(saved
+        let mut moved: Vec<_> = befores.into_iter().zip(saved).collect();
+        moved.sort_by_key(|((nth, _), _)| *nth);
+        Ok(moved
             .into_iter()
-            .zip(befores)
-            .map(|(entry, before)| Retimed { before, entry })
+            .map(|((_, before), entry)| Retimed { before, entry })
             .collect())
     }
 

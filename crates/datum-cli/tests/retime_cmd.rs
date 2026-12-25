@@ -471,6 +471,81 @@ fn retime_of_two_entries_to_one_time_moves_both_or_neither() {
     }
 }
 
+/// da_b9tk7q08: entries a shift moves onto each other's old times all move,
+/// and `undo` and `redo` take them back and forth;
+/// onto an entry that stays, none does.
+#[test]
+fn retime_shifts_consecutive_entries_past_each_other() {
+    let start = [
+        "2026-10-05T10:00:00Z",
+        "2026-10-05T10:05:00Z",
+        "2026-10-05T10:10:00Z",
+    ];
+    let later = [
+        "2026-10-05T10:05:00Z",
+        "2026-10-05T10:10:00Z",
+        "2026-10-05T10:15:00Z",
+    ];
+    let earlier = [
+        "2026-10-05T09:55:00Z",
+        "2026-10-05T10:00:00Z",
+        "2026-10-05T10:05:00Z",
+    ];
+    for (n, id, windowed) in [
+        (2, "%at%", false),
+        (3, "%at%", false),
+        (3, "%at%", true),
+        (3, "cup%raw%", false),
+        (3, "cup%raw%", true),
+    ] {
+        for (how, want) in [
+            (&["--offset", "+5m"][..], later),
+            (&["--offset=-5m"], earlier),
+            (&["-r", "-t", "+5"], later),
+            (&["-r", "-t", "-5"], earlier),
+        ] {
+            let db = fresh_db();
+            let hids: Vec<_> = (start[..n].iter().zip('a'..))
+                .map(|(at, raw)| {
+                    let hid = point_in(&db, "coffee", at, "UTC");
+                    let id = id.replace("%raw%", &raw.to_string());
+                    run_cli(&["update", &hid, "--id", &id], &db).unwrap();
+                    hid
+                })
+                .collect();
+            let ids = hids.join(",");
+            let which = if windowed {
+                &["--field", "coffee"][..]
+            } else {
+                &[ids.as_str()]
+            };
+            let line = [&["retime"], which, how].concat();
+            let check = |want: &[&str], did: &str| {
+                for (hid, at) in hids.iter().zip(want) {
+                    let e = db.get_entry(hid).unwrap();
+                    assert_eq!(e.at.unwrap().timestamp(), utc(at), "{id} {line:?} {did}");
+                    assert_eq!(e.superseded_by, None, "{id} {line:?} {did}");
+                }
+            };
+            run_cli(&line, &db).unwrap_or_else(|e| panic!("{id} {line:?}: {e:#}"));
+            check(&want, "moved");
+            run_cli(&["undo"], &db).unwrap_or_else(|e| panic!("{id} {line:?} undo: {e:#}"));
+            check(&start, "undone");
+            run_cli(&["redo"], &db).unwrap_or_else(|e| panic!("{id} {line:?} redo: {e:#}"));
+            check(&want, "redone");
+        }
+    }
+
+    let db = fresh_db();
+    let hids = start.map(|at| point_in(&db, "coffee", at, "UTC"));
+    let ids = hids[..2].join(",");
+    let err = run_cli(&["retime", &ids, "--offset", "+5m"], &db).unwrap_err();
+    assert!(format!("{err:#}").contains("already taken"), "{err:#}");
+    for (hid, at) in hids.iter().zip(start) {
+        assert_eq!(time_of(&db, hid).timestamp(), utc(at));
+    }
+}
+
 /// da_hs79znw9: an id with no time in it is not said to be rekeyed when the
 /// time it moves to is taken.
 #[test]
