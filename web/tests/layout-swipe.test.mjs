@@ -830,11 +830,12 @@ describe('a pinch-zoomed page pans up and down', () => {
 					await rested(page, page.locator('.shell'));
 					await zoom(2);
 					await rested(page, page.locator('.shell'));
-					await swipe(page, 100, 200, 0, -100);
+					// The finger rests before it lifts: `rested` does not see the view's momentum, and would read it mid-fling.
+					await swipe(page, 100, 200, 0, -100, 6, 16, 200);
 					await rested(page, page.locator('.shell'));
 					const panned = await top();
 					assert.ok(panned > 50, `a drag up left the view at ${panned}`);
-					await swipe(page, 100, 100, 0, 100);
+					await swipe(page, 100, 100, 0, 100, 6, 16, 200);
 					await rested(page, page.locator('.shell'));
 					const back = await top();
 					assert.ok(back < panned - 50, `a drag down left the view at ${back}, from ${panned}`);
