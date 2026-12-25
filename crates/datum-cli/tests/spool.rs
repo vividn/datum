@@ -269,6 +269,30 @@ fn a_queued_field_revert_is_a_step_of_its_own() {
     assert!(!live(&a) && !live(&b), "and then the batch");
 }
 
+/// A command that fails after a write keeps under a held lock what it would
+/// have kept without one (da_6oz35fuh).
+#[test]
+fn a_queued_partial_failure_keeps_what_it_wrote() {
+    let env = Env::new();
+    assert!(env.run(&["moment", "a,b"]).status.success());
+    let (a, b) = (env.hid_of("a"), env.hid_of("b"));
+    for line in [["delete", "--no-atomic"].as_slice(), &["revert"]] {
+        let ids = format!("{a},nosuchid,{b}");
+        let holder = env.hold();
+        let out = env.run(&[line, &[&ids]].concat());
+        assert_eq!(out.status.code(), Some(1), "{line:?}");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("QUEUED"));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("nosuchid"));
+        drop(holder);
+
+        assert!(env.run(&["tail"]).status.success());
+        let live = |hid: &str| env.rows().iter().any(|r| r.0 == hid && !r.3);
+        assert!(!live(&a) && !live(&b), "{line:?}");
+        assert!(env.run(&["undo"]).status.success());
+        assert!(live(&a) && live(&b), "{line:?}: one undo takes both back");
+    }
+}
+
 /// A spooled edit and another copy's edit of the same key, landed between
 /// the spool and its drain, saw nothing of each other (the spooled op keeps
 /// the `deps` of the snapshot it was made on), so the fold keeps both as a

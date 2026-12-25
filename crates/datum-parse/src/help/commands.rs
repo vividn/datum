@@ -57,6 +57,7 @@ use super::spec::{
     SharedFlags, SubcommandSpec, TopicSpec,
 };
 use super::status_bodies::{ATTEND_BODY, FINISH_BODY, IGNORE_BODY, TRACK_BODY};
+use super::update_flags::{COMMENT_FLAGS, UPDATE_FLAGS};
 use super::upgrade_flags::UPGRADE_FLAGS;
 
 const NO_ARGS: &[ArgSpec] = &[];
@@ -807,93 +808,6 @@ const HEAD_FLAGS: &[FlagSpec] = &[
     ISO_TIMES_FLAG,
 ];
 
-// Shared by update / merge / rekey — they take the same flag set.
-const UPDATE_FLAGS: &[FlagSpec] = &[
-    FlagSpec {
-        short: None,
-        long: "strategy",
-        takes_value: true,
-        value_hint: Some("S"),
-        value_optional: false,
-        summary: "update|merge|rekey, or a combine: useOld|useNew|preferOld|preferNew|append",
-        long_description: None,
-        left_override: None,
-    },
-    FlagSpec {
-        short: Some('C'),
-        long: "comment-remainder",
-        takes_value: false,
-        value_hint: None,
-        value_optional: false,
-        summary: "The words after the id → one appended comment; after `--`, as typed",
-        long_description: None,
-        left_override: None,
-    },
-    FlagSpec {
-        short: None,
-        long: "id",
-        takes_value: true,
-        value_hint: Some("TEMPLATE"),
-        value_optional: false,
-        summary: "Re-id the entry (a template, as on insert); keeps its hid",
-        long_description: None,
-        left_override: None,
-    },
-    FlagSpec {
-        short: None,
-        long: "id-delimiter",
-        takes_value: true,
-        value_hint: Some("S"),
-        value_optional: false,
-        summary: "Delimiter between empty segments",
-        long_description: None,
-        left_override: None,
-    },
-    FlagSpec {
-        short: Some('k'),
-        long: "key",
-        takes_value: true,
-        value_hint: Some("KV"),
-        value_optional: false,
-        summary: "Extra key=value (repeatable)",
-        long_description: None,
-        left_override: None,
-    },
-    FlagSpec {
-        short: Some('c'),
-        long: "comment",
-        takes_value: true,
-        value_hint: Some("T"),
-        value_optional: false,
-        summary: "Append a comment to data.comment (repeatable)",
-        long_description: None,
-        left_override: None,
-    },
-    FlagSpec {
-        short: None,
-        long: "dry-run",
-        takes_value: false,
-        value_hint: None,
-        value_optional: false,
-        summary: "Show what would change",
-        long_description: None,
-        left_override: None,
-    },
-    FlagSpec {
-        short: None,
-        long: "all-or-nothing",
-        takes_value: false,
-        value_hint: None,
-        value_optional: false,
-        summary: "The default: one failed id changes nothing",
-        long_description: None,
-        left_override: None,
-    },
-];
-
-/// `comment` is `update --strategy append -C`: every update flag but those two.
-const COMMENT_FLAGS: &[FlagSpec] = UPDATE_FLAGS.split_at(2).1;
-
 const COUNT_FLAGS: &[FlagSpec] = &[
     FlagSpec {
         short: None,
@@ -1162,7 +1076,7 @@ const NOW_BODY: &str = "USAGE:\n  datum now [FIELD,...] [-A] [--bare] [--context
 
 const GET_BODY: &str = "USAGE:\n  datum get <ID_OR_SLUG[,ID_OR_SLUG]...> [--pretty]\n  datum get <ID_OR_SLUG>::<NAME>[,<ID_OR_SLUG>::<NAME>]...\n  datum get <ID_OR_SLUG>::<REF>[::<REF>]...::<NAME>\n  datum get <FIELD>::[<KEY>]\n  datum get <FIELD> --backlinks\n\nA comma list prints each entry in the order given (`--pretty` and `--show json`\ntoo). An id that does not resolve is named on stderr after the documents that\ndid, and the command exits 1.\n\n`<id>::<name>` prints one value of the entry alone on stdout, for scripts:\n  datum get di91z::hid       the full 12-char hid\n  datum get di91z::state     the whole state\n  datum get di91z::.title    state.title (the `.key` shorthand of data entry)\n  datum get di91z::priority  a data key\nA name is resolved in this order: an entry column (hid, slug, field, verb,\nstate, dur, following_state, data, at, create_time, modify_time, …)\nalways means the column; `.x.y` walks the state; anything else walks data.\nA string prints bare, an object or array as compact JSON. A missing or null\nvalue exits 1 with a message on stderr; an empty string prints an empty line\nand exits 0. A path splits on `.` as data entry does. `::name` alone reads\n`_LAST`: the entry or entries the last command wrote or printed, a `get`\nincluded. After a command that touched several, `::name` refuses, listing\nthem: name one as `<id>::<name>`. A comma list prints one value per line\nand takes only `<id>::<name>` pieces; `--show` and `--pretty` do not apply.\n\n`::state::<name>` follows the state (or following_state) to the entry it\nrefers to and reads <name> there, in the same order: di91z::state::class\nreads class from issue_state:queued. A state `field:id`, no space at the `:`, is that slug; any\nother refers through the spec's state lookup field. Hops chain\n(`::state::state::x`, at most 8). A data key hops too, when its value is a\nreference: `ref://<slug>`, or a bare slug on a key the spec types `ref` —\ndi91z::needs::title. A value that refers to nothing, an array, a missing\nentry or a loop exits 1 naming it.\n\n`<field>::` prints the field's RECORD as compact JSON: `state`, its state now\n(`datum now`'s, not its newest entry's), and each data key from the latest\nof its entries carrying it, in time order (a timeless entry at its create\ntime). A key set to null is cleared. That is JSON Merge Patch (RFC 7396): a\nlist is replaced whole. `comment` gathers every comment with its entry's\ntime instead, and a null one clears none. `<field>::<key>` prints one key\nof the record, and a name it lacks (hid, at, …) the newest entry's.\nA reference to a record, `ref://<field>::`, hops to that record.\n\n`<field> --backlinks` prints each record that refers to the field's, one a\nline: its field, then the keys holding the reference, comma-separated.\n\nStructured states (objects with `id` and other fields) render as an `{id}`\nchip on the main info line, with sub-fields broken out on a state second\nline below. Parallel states wrap in `[ … ]` with one inner state per line.\nThe per-entry data block follows the same alignment convention — keys are\nright-aligned so their trailing `:` shares a column when the block goes\nmultiline.\n";
 
-const DELETE_BODY: &str = "USAGE:\n  datum delete [ID_OR_SLUG[,ID_OR_SLUG]...] [-c WHY] [--dry-run] [--all-or-nothing]\n                [-A | -o FMT]\n  datum delete --all [--keep-meta] [-c WHY] [--dry-run]\n\nARGS:\n  [ID_OR_SLUG]  QuickId(s) — hid prefix, slug, `_`/`_LAST`, `<field>:_`,\n                slug wildcard. Multiple targets may be comma-batched\n                (`<id>,<id>,...`); resolution is per-token.\n                A field's name is its newest entry, a whole hid\n                still its entry: `delete alcohol`. After an alias\n                it is the newest entry the alias matches, its state\n                the filter: `datum outside delete`.\n                Omitting the arg targets `_LAST`. Nothing refuses on\n                age: past ten minutes delete warns on stderr with\n                the pointer's age and proceeds (`datum undo` is the\n                way back).\n\nOPTIONS:\n  -c, --comment <WHY>\n                    Say why: appends `deleted: <WHY>` to each row's\n                    comments, in the write that deletes it.\n      --dry-run     Print what would be deleted and exit; no DB writes.\n      --all-or-nothing\n                    The default: if any of several targets fails, none\n                    is deleted.\n      --all         Delete every entry, specs, aliases, views, commands,\n                    layouts and flags included, as one command: one\n                    bare `datum undo` brings them all back.\n      --keep-meta   With --all, keep what `tail --show-meta` adds:\n                    specs, layouts, aliases, views, commands, indexes,\n                    kits, flags and `datum meta` notes.\n  -A, --show-all    Show the full entry document for each deleted row.\n  -o, --format-string <FMT>\n                    Render each deleted row through datum's format-string DSL.\n                    Neither with --all, which prints one count line.\n\nEXAMPLES:\n  datum delete                    # delete _LAST (warns if > 10 min stale)\n  datum delete activity:_         # delete latest activity row\n  datum delete a1b2,c3d4          # batched\n  datum delete _ -c \"wrong time\"  # delete, saying why\n  datum delete a1b2,c3d4 --dry-run\n                                  # preview only — no DB writes\n  datum delete --all --keep-meta   # every data entry; the setup stays\n";
+const DELETE_BODY: &str = "USAGE:\n  datum delete [ID_OR_SLUG[,ID_OR_SLUG]...] [-c WHY] [--dry-run] [--atomic | --no-atomic]\n                [-A | -o FMT]\n  datum delete --all [--keep-meta] [-c WHY] [--dry-run]\n\nARGS:\n  [ID_OR_SLUG]  QuickId(s) — hid prefix, slug, `_`/`_LAST`, `<field>:_`,\n                slug wildcard. Multiple targets may be comma-batched\n                (`<id>,<id>,...`); resolution is per-token.\n                A field's name is its newest entry, a whole hid\n                still its entry: `delete alcohol`. After an alias\n                it is the newest entry the alias matches, its state\n                the filter: `datum outside delete`.\n                Omitting the arg targets `_LAST`. Nothing refuses on\n                age: past ten minutes delete warns on stderr with\n                the pointer's age and proceeds (`datum undo` is the\n                way back).\n\nOPTIONS:\n  -c, --comment <WHY>\n                    Say why: appends `deleted: <WHY>` to each row's\n                    comments, in the write that deletes it.\n      --dry-run     Print what would be deleted and exit; no DB writes.\n      --atomic      The default: if any of several targets fails, none\n                    is deleted.\n      --no-atomic   Delete the targets that can be; name each that\n                    fails, and exit 1.\n      --all         Delete every entry, specs, aliases, views, commands,\n                    layouts and flags included, as one command: one\n                    bare `datum undo` brings them all back.\n      --keep-meta   With --all, keep what `tail --show-meta` adds:\n                    specs, layouts, aliases, views, commands, indexes,\n                    kits, flags and `datum meta` notes.\n  -A, --show-all    Show the full entry document for each deleted row.\n  -o, --format-string <FMT>\n                    Render each deleted row through datum's format-string DSL.\n                    Neither with --all, which prints one count line.\n\nEXAMPLES:\n  datum delete                    # delete _LAST (warns if > 10 min stale)\n  datum delete activity:_         # delete latest activity row\n  datum delete a1b2,c3d4          # batched\n  datum delete _ -c \"wrong time\"  # delete, saying why\n  datum delete a1b2,c3d4 --dry-run\n                                  # preview only — no DB writes\n  datum delete --all --keep-meta   # every data entry; the setup stays\n";
 
 const UNDO_BODY: &str = "USAGE:\n  datum undo [--skip-changed]\n\nUndo reverts the last command that changed anything, every entry it wrote at\nonce (db restore, db v2import, kit install, retime --field, a comma-list delete\nor update are each one command), and the next undo the command before that: undo\nwalks back, redo walks forward, and a new command drops whatever was undone, as\nin an editor. It takes no name: `datum revert` is what steps one entry or field\nback. Reads never move it, so `get foo; undo` reverts the last write, not foo;\n`_UNDO` names the entries a bare undo reverts next. An entry another copy has\nchanged since (a sync) is not reverted: the undo refuses, names every such entry\nand what to do about each, and changes nothing. `--skip-changed` takes back the\nrest of the command and leaves those entries as the other copy left them, naming\neach; its redo leaves them too. The stack is this copy's own and starts empty on\na database from before it. A `db restore --hard` drops the history undo reads\nand cannot be undone.\n\nUndo never refuses on age. Past ten minutes it names the age on stderr and\nproceeds anyway: `datum redo` is the way forward again.\n\nEach entry it deletes prints as UNDONE and each it changes otherwise as REVERT,\nnaming the command it took back, `(the UPDATE of 09:01:00+1)`: an update as what\nchanged, after the undo ← before it; a create with `−` on every line, struck\nthrough, `gone`; a delete with `+` on every line, `back`.\n";
 
@@ -1176,7 +1090,7 @@ const WHY_BODY: &str = "USAGE:\n  datum why <ID_OR_SLUG[,ID_OR_SLUG]...> [--full
 
 const EDIT_BODY: &str = "USAGE:\n  datum edit [ID_OR_SLUG]\n\nID_OR_SLUG omitted edits `_LAST`, asking first when it is stale, as `update`\ndoes.\n\nThe editor is $DATUM_EDITOR, else the `editor` key in datumrc.toml, else\n$VISUAL, else $EDITOR, else `vi` — what `datum config show` reports.\nIt is spawned directly, never through a shell, so a value carrying\nflags — `code --wait`, `emacsclient -nw` — still works.\n";
 
-const RETIME_BODY: &str = "USAGE:\n  datum retime [SLUG[,SLUG]...] [T]\n  datum retime [SLUG[,SLUG]...] [-r] [-t T] [-y]... [-q]... [-d D]\n  datum retime [SLUG[,SLUG]...] --offset DUR [--field F] [--after BND] [--before BND]\n  datum retime [SLUG[,SLUG]...] -T\n\nDEFAULTS:\n  SLUG omitted        → `_LAST` (matches update/delete/undo)\n  SLUG a field        → its newest entry, a whole hid still its entry:\n                        `retime alcohol 21:00`. After an alias, the newest\n                        entry the alias matches, its state the filter:\n                        `datum outside retime 8:00`.\n  No time-args        → set to now\n  T                   → any time -t takes (`datum help time`), read from the\n                        entry's OWN time and zone rather than from now:\n                        `retime <id> 1040` is 10:40 on the entry's day, `+5`\n                        five minutes after it, `-1h` an hour before it,\n                        `yesterday` the day before it. An unsigned number is\n                        a clock time, not minutes (`+30` is the shift). In a\n                        comma list each entry is read from its own time.\n                        Alone T takes a sign (`retime +30`): an unsigned\n                        word alone is a SLUG, since a short hid can be digits.\n  -t T, -q, -y, -d D  → read from now, as a log reads them: `-qqq` is 15\n                        minutes ago, `-t 10:40` 10:40 today, `-y -t 9` 9:00\n                        yesterday, `-yD` all of yesterday. A day alone keeps\n                        the entry's clock: `-y` is yesterday at it.\n  -r/--relative       → the time flags as a pure shift of the entry's time:\n                        `-rqqq` moves it 15 minutes earlier, `-r -y` a day\n                        back at its own clock.\n                        Same flag is `--reverse` on tail; namespaces don't collide.\n  --offset DUR        → explicit ISO duration shift (legacy form)\n  -T/--no-timestamp   → take the time away: the entry becomes untimed. A state\n                        stays as a point; a duration or following state goes.\n\nBULK FILTERS (--field/--after/--before select rows instead of _LAST):\n  BND                 → a duration ago (1d, 30m, 1:30), a date (2026-06-01,\n                        apr29, today, yesterday), or any -t time. Both bounds\n                        are inclusive, and a bare date names that day's\n                        opening midnight — so --before 2026-06-01 excludes\n                        June 1.\n";
+const RETIME_BODY: &str = "USAGE:\n  datum retime [SLUG[,SLUG]...] [T]\n  datum retime [SLUG[,SLUG]...] [-r] [-t T] [-y]... [-q]... [-d D]\n  datum retime [SLUG[,SLUG]...] --offset DUR [--field F] [--after BND] [--before BND]\n  datum retime [SLUG[,SLUG]...] -T\n\nDEFAULTS:\n  SLUG omitted        → `_LAST` (matches update/delete/undo)\n  SLUG a field        → its newest entry, a whole hid still its entry:\n                        `retime alcohol 21:00`. After an alias, the newest\n                        entry the alias matches, its state the filter:\n                        `datum outside retime 8:00`.\n  No time-args        → set to now\n  T                   → any time -t takes (`datum help time`), read from the\n                        entry's OWN time and zone rather than from now:\n                        `retime <id> 1040` is 10:40 on the entry's day, `+5`\n                        five minutes after it, `-1h` an hour before it,\n                        `yesterday` the day before it. An unsigned number is\n                        a clock time, not minutes (`+30` is the shift). In a\n                        comma list each entry is read from its own time.\n                        Alone T takes a sign (`retime +30`): an unsigned\n                        word alone is a SLUG, since a short hid can be digits.\n  -t T, -q, -y, -d D  → read from now, as a log reads them: `-qqq` is 15\n                        minutes ago, `-t 10:40` 10:40 today, `-y -t 9` 9:00\n                        yesterday, `-yD` all of yesterday. A day alone keeps\n                        the entry's clock: `-y` is yesterday at it.\n  -r/--relative       → the time flags as a pure shift of the entry's time:\n                        `-rqqq` moves it 15 minutes earlier, `-r -y` a day\n                        back at its own clock.\n                        Same flag is `--reverse` on tail; namespaces don't collide.\n  --offset DUR        → explicit ISO duration shift (legacy form)\n  -T/--no-timestamp   → take the time away: the entry becomes untimed. A state\n                        stays as a point; a duration or following state goes.\n\nBULK FILTERS (--field/--after/--before select rows instead of _LAST):\n  BND                 → a duration ago (1d, 30m, 1:30), a date (2026-06-01,\n                        apr29, today, yesterday), or any -t time. Both bounds\n                        are inclusive, and a bare date names that day's\n                        opening midnight — so --before 2026-06-01 excludes\n                        June 1.\n\nSEVERAL ENTRIES (a comma list or a bulk filter):\n  --atomic            → the default: if one entry fails, none moves\n  --no-atomic         → move the entries that can be; name each that fails,\n                        and exit 1\n";
 
 const SPEC_USAGE: &[&str] = &[
     "datum setup [--tag T]",
@@ -2778,7 +2692,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         intro: "",
         long_description: None,
         usage: &[
-            "datum delete [ID_OR_SLUG[,ID_OR_SLUG]...] [-c WHY] [--dry-run] [--all-or-nothing]",
+            "datum delete [ID_OR_SLUG[,ID_OR_SLUG]...] [-c WHY] [--dry-run] [--atomic | --no-atomic]",
             "datum delete --all [--keep-meta] [-c WHY] [--dry-run]",
         ],
         args: NO_ARGS,

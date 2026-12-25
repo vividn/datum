@@ -405,7 +405,12 @@ fn compound_delete_with_one_bad_id_deletes_nothing() {
     let b = entry_builder("coffee").state(json!(2)).insert(&db);
 
     let ids = format!("{},not-a-real-id,{}", a.slug, b.slug);
-    for flag in [None, Some("--all-or-nothing"), Some("--dry-run")] {
+    for flag in [
+        None,
+        Some("--atomic"),
+        Some("--all-or-nothing"),
+        Some("--dry-run"),
+    ] {
         let mut line = vec!["delete", &ids];
         line.extend(flag);
         let msg = format!("{:#}", run_cli(&line, &db).unwrap_err());

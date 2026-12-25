@@ -145,11 +145,14 @@ an array, a `stop` with no duration of a field not running is a failure, though
 alone it writes. `-u` is refused; `note`, `add` and `setup` take one field.
 
 ## A write over several entries is whole or nothing
-`retime`, `update`, `merge`, `rekey`, `comment` and `delete` over a comma list, a
+`retime`, `update` (so `merge`, `rekey` and `comment`) and `delete` over a comma list, a
 wildcard or a filter change every entry or none (da_hs79znw9): one transaction,
 rolled back on the first refusal, which names the entry and says «nothing was
 changed». An id that names nothing refuses the rest too, under `--dry-run` as
-well. `--all-or-nothing` asked for this once; it is accepted and changes nothing.
+well. `--atomic` says this default; `--all-or-nothing`, its old name, is accepted.
+`--no-atomic` (or `--nonatomic`) steps each entry on its own (da_6oz35fuh): what
+succeeds is written and echoed, as one step of `undo`, each failure is named on
+stderr, and the exit is 1 if any failed. The later of the two typed holds.
 
 ## `undo` and `revert`
 `undo` is the whole last command, always, and `redo` puts it back: an editor's

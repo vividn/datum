@@ -11,7 +11,10 @@ use datum_core::{
 use crate::{
     args::{DeleteArgs, OutputFlagsExt},
     commands::{
-        helpers::{refuse_unresolved, registry_of, resolve_batch, unchanged, BatchMode, FieldName},
+        helpers::{
+            drop_orphaned_bare_specs, registry_of, resolve_batch, unchanged, BatchMode, Failures,
+            FieldName,
+        },
         render_helpers::build_render_contexts,
     },
     render::{print_entry, show_delete},
@@ -47,7 +50,7 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
         resolve_batch(db, pattern, BatchMode::Live, FieldName::Newest)
     };
 
-    refuse_unresolved(&entries, token_errors)?;
+    let mut failures = Failures::resolved(args.no_atomic, &entries, token_errors)?;
 
     // Read before the deletes, which may take a field's spec along.
     let registry = registry_of(db, &entries);
@@ -66,7 +69,7 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
                 "entries"
             },
         );
-        return Ok(());
+        return failures.finish();
     }
 
     // da-s6no: the fifteen-minute protection on the bare `_LAST` default is
@@ -88,13 +91,27 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
     let why = args.comment.as_ref().map(|c| format!("deleted: {c}"));
     // A field left with no live entry takes its bare spec with it, into the
     // same `_LAST` (da-elv6d), so `undo` restores both; `--keep-meta` keeps
-    // every spec.
-    let hids: Vec<&str> = entries.iter().map(|e| e.hid.as_str()).collect();
-    let deleted =
-        db.soft_delete_entries(&hids, ChangeKind::UserEdit, why.as_deref(), !args.keep_meta);
-    let deleted = unchanged(hids.len() > 1, deleted.map_err(Into::into))?;
+    // every spec. One by one the specs go last, as a spec may be a target too.
+    let kind = ChangeKind::UserEdit;
+    let with_specs = !args.keep_meta && !args.no_atomic;
+    let mut deleted = failures.write(
+        &entries,
+        |e| e.slug.as_str(),
+        |entries| {
+            let hids: Vec<&str> = entries.iter().map(|e| e.hid.as_str()).collect();
+            let deleted = db.soft_delete_entries(&hids, kind, why.as_deref(), with_specs);
+            unchanged(hids.len() > 1, deleted.map_err(Into::into))
+        },
+    )?;
+    if args.no_atomic && !args.keep_meta {
+        let (specs, dropped) = drop_orphaned_bare_specs(db, &deleted, kind);
+        deleted.extend(specs);
+        failures.keep("spec", dropped)?;
+    }
     let deleted_hids: Vec<Hid> = deleted.iter().map(|e| e.hid.clone()).collect();
-    let _ = datum_core::last_docs::set_last_docs(db, &deleted_hids);
+    if !deleted_hids.is_empty() {
+        let _ = datum_core::last_docs::set_last_docs(db, &deleted_hids);
+    }
     if args.all {
         // A wipe echoes its count, not a line per row.
         println!(
@@ -112,5 +129,5 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
             show_delete(dead, registry.as_ref(), &output);
         }
     }
-    Ok(())
+    failures.finish()
 }

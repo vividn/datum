@@ -1,0 +1,100 @@
+//! The flags of `update` and the commands that are one.
+
+use super::spec::FlagSpec;
+
+/// Shared by update / merge / rekey — they take the same flag set.
+pub(super) const UPDATE_FLAGS: &[FlagSpec] = &[
+    FlagSpec {
+        short: None,
+        long: "strategy",
+        takes_value: true,
+        value_hint: Some("S"),
+        value_optional: false,
+        summary: "update|merge|rekey, or a combine: useOld|useNew|preferOld|preferNew|append",
+        long_description: None,
+        left_override: None,
+    },
+    FlagSpec {
+        short: Some('C'),
+        long: "comment-remainder",
+        takes_value: false,
+        value_hint: None,
+        value_optional: false,
+        summary: "The words after the id → one appended comment; after `--`, as typed",
+        long_description: None,
+        left_override: None,
+    },
+    FlagSpec {
+        short: None,
+        long: "id",
+        takes_value: true,
+        value_hint: Some("TEMPLATE"),
+        value_optional: false,
+        summary: "Re-id the entry (a template, as on insert); keeps its hid",
+        long_description: None,
+        left_override: None,
+    },
+    FlagSpec {
+        short: None,
+        long: "id-delimiter",
+        takes_value: true,
+        value_hint: Some("S"),
+        value_optional: false,
+        summary: "Delimiter between empty segments",
+        long_description: None,
+        left_override: None,
+    },
+    FlagSpec {
+        short: Some('k'),
+        long: "key",
+        takes_value: true,
+        value_hint: Some("KV"),
+        value_optional: false,
+        summary: "Extra key=value (repeatable)",
+        long_description: None,
+        left_override: None,
+    },
+    FlagSpec {
+        short: Some('c'),
+        long: "comment",
+        takes_value: true,
+        value_hint: Some("T"),
+        value_optional: false,
+        summary: "Append a comment to data.comment (repeatable)",
+        long_description: None,
+        left_override: None,
+    },
+    FlagSpec {
+        short: None,
+        long: "dry-run",
+        takes_value: false,
+        value_hint: None,
+        value_optional: false,
+        summary: "Show what would change",
+        long_description: None,
+        left_override: None,
+    },
+    FlagSpec {
+        short: None,
+        long: "atomic",
+        takes_value: false,
+        value_hint: None,
+        value_optional: false,
+        summary: "The default: one failed id changes nothing",
+        long_description: None,
+        left_override: None,
+    },
+    FlagSpec {
+        short: None,
+        long: "no-atomic",
+        takes_value: false,
+        value_hint: None,
+        value_optional: false,
+        summary: "Change the entries that can be; name each that fails, and exit 1",
+        long_description: None,
+        left_override: None,
+    },
+];
+
+/// `comment` is `update --strategy append -C`: every update flag but those two.
+pub(super) const COMMENT_FLAGS: &[FlagSpec] = UPDATE_FLAGS.split_at(2).1;

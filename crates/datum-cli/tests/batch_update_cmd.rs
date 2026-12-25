@@ -122,7 +122,12 @@ fn compound_update_with_one_bad_id_changes_nothing() {
         (format!("{},{}", live.slug, dead.slug), "tombstoned"),
         (format!("{},nosuchid", live.slug), "nosuchid"),
     ] {
-        for flag in [None, Some("--all-or-nothing"), Some("--dry-run")] {
+        for flag in [
+            None,
+            Some("--atomic"),
+            Some("--all-or-nothing"),
+            Some("--dry-run"),
+        ] {
             let mut line = vec!["update", &ids, "reps=99"];
             line.extend(flag);
             let msg = format!("{:#}", run_cli(&line, &db).unwrap_err());

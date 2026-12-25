@@ -745,16 +745,15 @@ fn ask_first(path: &str, cli: Cli) -> Result<()> {
     let _queued = queues.then(output::Queued::hold);
     let (snapshot, spool) = datum_core::db::Db::spool_open(path)?;
     snapshot_notes(path, &spool);
-    if !spooled(&snapshot, spool, || cmd::dispatch(cli, &snapshot))? {
-        return Ok(());
-    }
-    if db
-        .as_ref()
-        .map_or(true, |db| db.drain_spool().is_err() || db.spool_waiting())
+    let (signed, ran) = spooled(&snapshot, spool, || cmd::dispatch(cli, &snapshot))?;
+    if signed
+        && db
+            .as_ref()
+            .map_or(true, |db| db.drain_spool().is_err() || db.spool_waiting())
     {
         eprintln!("note: the database is locked: this change is queued in {path}.spool and lands at the next command");
     }
-    Ok(())
+    ran
 }
 
 /// The database the alias pass `opened`, where it is `path` opened as the
@@ -910,8 +909,8 @@ pub(crate) fn queue(path: &str, invocation: Invocation) -> Result<()> {
     let _queued = output::Queued::hold();
     spooled(&snapshot, spool, || {
         cmd::dispatch_invocation(invocation, &snapshot)
-    })?;
-    Ok(())
+    })?
+    .1
 }
 
 thread_local! {
@@ -930,7 +929,8 @@ pub fn broken_stdout(message: &str) -> bool {
 }
 
 /// Run `dispatch` on `snapshot` and append what it signed to `spool`,
-/// saying whether there was any. A receipt printed to a closed stdout
+/// saying whether there was any, and how `dispatch` ended: one that failed
+/// after a write keeps it (`--no-atomic`, da_6oz35fuh). A receipt printed to a closed stdout
 /// panics, which would exit before the line is written (da-su4rl): the
 /// panic unwinds here instead, the line is written, and then the process
 /// exits as a broken pipe does. Only what the snapshot committed is signed,
@@ -939,13 +939,13 @@ fn spooled(
     snapshot: &datum_core::db::Db,
     spool: datum_core::db::Spool,
     dispatch: impl FnOnce() -> Result<()>,
-) -> Result<bool> {
-    let broke = broke_stdout(dispatch)?;
+) -> Result<(bool, Result<()>)> {
+    let ran = broke_stdout(dispatch);
     let signed = spool.append(snapshot)?;
-    if broke {
+    if matches!(ran, Ok(true)) {
         std::process::exit(EXIT_BROKEN_PIPE);
     }
-    Ok(signed)
+    Ok((signed, ran.map(drop)))
 }
 
 /// Run `run`, saying whether it stopped at a receipt printed to a closed

@@ -12,6 +12,7 @@ pub(crate) fn parse_retime_args(tail: &[&str]) -> Result<RetimeArgs> {
         after: Option<String>,
         before: Option<String>,
         relative: bool,
+        no_atomic: bool,
         output: input::output_args::OutputArgs,
     }
     let mut registry: Vec<LiftedSpec<RetimeParsing>> = Vec::new();
@@ -48,6 +49,10 @@ pub(crate) fn parse_retime_args(tail: &[&str]) -> Result<RetimeArgs> {
         p.relative = true;
         Ok(())
     }));
+
+    for spec in input::flag_registry::ATOMIC_SPECS {
+        registry.push(lift(|p: &mut RetimeParsing| &mut p.no_atomic, spec));
+    }
 
     let mut composed = RetimeParsing::default();
     let pos = fold_args(tail, &mut composed, &registry)?;
@@ -109,6 +114,7 @@ pub(crate) fn parse_retime_args(tail: &[&str]) -> Result<RetimeArgs> {
         after: composed.after,
         before: composed.before,
         relative: composed.relative,
+        no_atomic: composed.no_atomic,
         time_flags,
         output: composed.output,
     })

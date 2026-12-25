@@ -475,10 +475,7 @@ pub(crate) enum FieldName {
 /// A write over several entries is whole or nothing (da_hs79znw9): refuse it,
 /// saying each of `errors`, an id and why, in order: the last is the command's
 /// own error. A lone id's reads as it is.
-pub(crate) fn refuse_unresolved(
-    entries: &[Entry],
-    mut errors: Vec<(String, anyhow::Error)>,
-) -> Result<()> {
+fn refuse_unresolved(entries: &[Entry], mut errors: Vec<(String, anyhow::Error)>) -> Result<()> {
     let several = entries.len() + errors.len() > 1;
     let Some((token, err)) = errors.pop() else {
         anyhow::ensure!(!entries.is_empty(), "no entries specified");
@@ -498,6 +495,81 @@ pub(crate) fn unchanged<T>(several: bool, result: Result<T>) -> Result<T> {
     match several {
         true => result.context("nothing was changed"),
         false => result,
+    }
+}
+
+/// How a write over several entries fails. By default the first failure is the
+/// command's, and nothing is written. Under `--no-atomic` each entry is written
+/// alone, and a failure is kept, named, for [`Failures::finish`] (da_6oz35fuh).
+pub(crate) struct Failures {
+    atomic: bool,
+    kept: Vec<anyhow::Error>,
+}
+
+impl Failures {
+    pub(crate) fn new(no_atomic: bool) -> Self {
+        Failures {
+            atomic: !no_atomic,
+            kept: Vec::new(),
+        }
+    }
+
+    /// Starts from what did not resolve: [`refuse_unresolved`], but under
+    /// `--no-atomic` only when nothing did.
+    pub(crate) fn resolved(
+        no_atomic: bool,
+        entries: &[Entry],
+        unresolved: Vec<(String, anyhow::Error)>,
+    ) -> Result<Self> {
+        let mut failures = Failures::new(no_atomic);
+        if failures.atomic || entries.is_empty() {
+            refuse_unresolved(entries, unresolved)?;
+        } else {
+            for (token, err) in unresolved {
+                failures.keep(&token, Err::<(), _>(err))?;
+            }
+        }
+        Ok(failures)
+    }
+
+    /// `result`'s value, or `None` once its failure is kept as `name`'s. A
+    /// question left unanswered is the command's, never one entry's.
+    pub(crate) fn keep<T>(&mut self, name: &str, result: Result<T>) -> Result<Option<T>> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(e) if self.atomic || e.is::<crate::commands::question::Unanswered>() => Err(e),
+            Err(e) => {
+                self.kept.push(anyhow::anyhow!("{name}: {e:#}"));
+                Ok(None)
+            }
+        }
+    }
+
+    /// `write` over all of `items` at once, or under `--no-atomic` each alone.
+    pub(crate) fn write<I, T>(
+        &mut self,
+        items: &[I],
+        name: impl Fn(&I) -> &str,
+        mut write: impl FnMut(&[I]) -> Result<Vec<T>>,
+    ) -> Result<Vec<T>> {
+        if self.atomic {
+            return write(items);
+        }
+        let mut written = Vec::new();
+        for item in items {
+            let one = write(std::slice::from_ref(item));
+            written.extend(self.keep(name(item), one)?.into_iter().flatten());
+        }
+        Ok(written)
+    }
+
+    /// Say each failure kept; the last is the command's own error.
+    pub(crate) fn finish(mut self) -> Result<()> {
+        let last = self.kept.pop();
+        for e in self.kept {
+            eprintln!("{e}");
+        }
+        last.map_or(Ok(()), Err)
     }
 }
 

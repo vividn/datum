@@ -127,6 +127,34 @@ where
     }
 }
 
+const fn atomic_switch(long: &'static str, action: fn(&mut bool) -> Result<()>) -> FlagSpec<bool> {
+    FlagSpec {
+        short: None,
+        long: Some(long),
+        action: FlagAction::Switch(action),
+    }
+}
+
+/// `--atomic`, the default, and `--no-atomic`, lifted onto a `no_atomic`; the
+/// later one typed holds (da_6oz35fuh).
+pub static ATOMIC_SPECS: &[FlagSpec<bool>] = &[
+    atomic_switch("atomic", atomic),
+    // What asked for it once (da_hs79znw9), still accepted.
+    atomic_switch("all-or-nothing", atomic),
+    atomic_switch("no-atomic", no_atomic),
+    atomic_switch("nonatomic", no_atomic),
+];
+
+fn atomic(no_atomic: &mut bool) -> Result<()> {
+    *no_atomic = false;
+    Ok(())
+}
+
+fn no_atomic(no_atomic: &mut bool) -> Result<()> {
+    *no_atomic = true;
+    Ok(())
+}
+
 /// Build a one-off [`LiftedSpec`] in-place — handy for command-specific
 /// extras that don't have a module-level spec table to draw from.
 pub fn local_switch<P: 'static>(

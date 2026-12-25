@@ -934,7 +934,8 @@ OPTIONS:
   -k, --key <KV>           Extra key=value (repeatable)
   -c, --comment <T>        Append a comment to data.comment (repeatable)
       --dry-run            Show what would change
-      --all-or-nothing     The default: one failed id changes nothing
+      --atomic             The default: one failed id changes nothing
+      --no-atomic          Change the entries that can be; name each that fails, and exit 1
 
 OUTPUT:
       --show <MODE>        default|none|minimal|standard|format|all|json

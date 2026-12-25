@@ -73,6 +73,7 @@ pub(crate) fn parse_get_args(tail: &[&str]) -> Result<GetArgs> {
 pub(crate) struct DeleteParsing {
     output: OutputArgs,
     dry_run: bool,
+    no_atomic: bool,
     all: bool,
     keep_meta: bool,
     comment: Option<String>,
@@ -87,8 +88,9 @@ pub(crate) fn delete_args_registry() -> Vec<LiftedSpec<DeleteParsing>> {
         p.dry_run = true;
         Ok(())
     }));
-    // What every such line does now (da_hs79znw9), still accepted.
-    r.push(local_switch(None, Some("all-or-nothing"), |_| Ok(())));
+    for spec in input::flag_registry::ATOMIC_SPECS {
+        r.push(lift(|p: &mut DeleteParsing| &mut p.no_atomic, spec));
+    }
     r.push(local_switch(None, Some("all"), |p| {
         p.all = true;
         Ok(())
@@ -111,6 +113,7 @@ pub(crate) fn parse_delete_args(tail: &[&str]) -> Result<DeleteArgs> {
     Ok(DeleteArgs {
         id_or_slug: optional_pos(&pos)?,
         dry_run: composed.dry_run,
+        no_atomic: composed.no_atomic,
         all: composed.all,
         keep_meta: composed.keep_meta,
         comment: composed.comment,

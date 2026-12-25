@@ -1320,6 +1320,7 @@ mod tests {
             comment: Vec::new(),
             comment_remainder: false,
             dry_run: false,
+            no_atomic: false,
             output: Default::default(),
         }
     }

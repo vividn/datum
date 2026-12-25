@@ -13,6 +13,7 @@ pub(crate) struct UpdateParsing {
     comment: Vec<String>,
     comment_remainder: bool,
     dry_run: bool,
+    no_atomic: bool,
 }
 
 pub(crate) fn update_args_registry() -> Vec<LiftedSpec<UpdateParsing>> {
@@ -48,8 +49,9 @@ pub(crate) fn update_args_registry() -> Vec<LiftedSpec<UpdateParsing>> {
         p.dry_run = true;
         Ok(())
     }));
-    // What every such line does now (da_hs79znw9), still accepted.
-    r.push(local_switch(None, Some("all-or-nothing"), |_| Ok(())));
+    for spec in input::flag_registry::ATOMIC_SPECS {
+        r.push(lift(|p: &mut UpdateParsing| &mut p.no_atomic, spec));
+    }
     r
 }
 
@@ -95,6 +97,7 @@ pub(crate) fn parse_update_args(tail: &[&str]) -> Result<UpdateArgs> {
         comment: composed.comment,
         comment_remainder: composed.comment_remainder,
         dry_run: composed.dry_run,
+        no_atomic: composed.no_atomic,
         output: composed.output,
     })
 }

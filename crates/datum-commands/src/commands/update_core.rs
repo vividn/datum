@@ -235,7 +235,8 @@ pub fn update_from_args(
 /// and hid prefixes work), and applies the same payload to every resolved
 /// row.
 ///
-/// Every row is changed, or on the first refusal none (da_hs79znw9).
+/// Every row is changed, or on the first refusal none (da_hs79znw9); under
+/// `--no-atomic` each row that can be.
 ///
 /// `--dry-run` prints what would be mutated and returns without writing.
 pub fn update_batch_from_args(
@@ -268,7 +269,11 @@ pub fn update_batch_from_args(
         let why = refuse_deleted(strategy.verb(), &e.slug.0, &e.hid);
         (e.slug.to_string(), why)
     });
-    crate::commands::helpers::refuse_unresolved(&entries, refused.chain(token_errors).collect())?;
+    let mut failures = crate::commands::helpers::Failures::resolved(
+        args.no_atomic,
+        &entries,
+        refused.chain(token_errors).collect(),
+    )?;
 
     // da-60n1b: each entry's payload parses as a log line of it would — a key
     // its field's spec types parses as that type or refuses, and a relative
@@ -278,12 +283,14 @@ pub fn update_batch_from_args(
     // types them: it reuses the first parse, which is literal (da-xvtbd).
     let mut specs = std::collections::HashMap::new();
     let mut payloads = Vec::with_capacity(entries.len());
+    let mut parsed = Vec::with_capacity(entries.len());
     // A `*_time` key naming a wall time a fall-back night repeats is asked
     // about once, as a log asks (da-job98).
     let mut later = std::collections::BTreeMap::new();
-    for e in &entries {
+    for e in entries {
         if strategy == UpdateStrategy::Rekey {
             payloads.push(untyped.clone());
+            parsed.push(e);
             continue;
         }
         if !specs.contains_key(&e.field) {
@@ -297,12 +304,18 @@ pub fn update_batch_from_args(
         let parse = |later: &_| {
             parse_update_payload(&args, strategy, spec, Some(base.clone()), Some(later))
         };
-        let Some(p) = crate::commands::reading::asking(&mut later, parse)? else {
+        let p = crate::commands::reading::asking(&mut later, parse);
+        let Some(p) = failures.keep(&e.slug, p)? else {
+            continue;
+        };
+        let Some(p) = p else {
             println!("Aborted.");
-            return Ok(());
+            return failures.finish();
         };
         payloads.push((p.value, p.extra));
+        parsed.push(e);
     }
+    let entries = parsed;
 
     let output = args.output()?;
     let delim = crate::config::resolve_id_delimiter(args.id_delimiter.as_deref());
@@ -321,7 +334,7 @@ pub fn update_batch_from_args(
             live,
             if live == 1 { "entry" } else { "entries" },
         );
-        return Ok(());
+        return failures.finish();
     }
 
     // da-uzxj: prompt before mutating when the user defaulted to
@@ -346,7 +359,7 @@ pub fn update_batch_from_args(
             db, None, false, &label, &entries,
         )? {
             println!("Aborted.");
-            return Ok(());
+            return failures.finish();
         }
     }
 
@@ -362,13 +375,15 @@ pub fn update_batch_from_args(
             id: args.id.as_deref(),
         })
         .collect();
-    let outcomes = update_all(&reqs, db)?;
+    let outcomes = failures.write(&reqs, |r| r.id_or_slug, |reqs| update_all(reqs, db))?;
     let touched_hids: Vec<_> = outcomes.iter().map(|o| o.entry.hid.clone()).collect();
-    let _ = datum_core::last_docs::set_last_docs(db, &touched_hids);
+    if !touched_hids.is_empty() {
+        let _ = datum_core::last_docs::set_last_docs(db, &touched_hids);
+    }
     for outcome in &outcomes {
         render_outcome(outcome, &output, db);
     }
-    Ok(())
+    failures.finish()
 }
 
 /// Print the post-mutation confirmation: `UPDATE`, after a `RENAME` when the
@@ -983,6 +998,7 @@ mod tests {
             comment: Vec::new(),
             comment_remainder: false,
             dry_run: false,
+            no_atomic: false,
             output: Default::default(),
         }
     }

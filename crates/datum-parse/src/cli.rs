@@ -734,6 +734,9 @@ pub struct UpdateArgs {
     /// appended comment.
     pub comment_remainder: bool,
     pub dry_run: bool,
+    /// `--no-atomic`: of several entries, write those that can be and name the
+    /// rest; the default writes all or none (docs/dev/cli.md).
+    pub no_atomic: bool,
     /// `-A/--show-all` / `--show` / `-o/--format-string`.
     pub output: OutputArgs,
 }
@@ -820,6 +823,9 @@ pub struct RetimeArgs {
     /// `-r`/`--relative`: read `time` as a pure shift of the entry's
     /// at — `-y` moves it a day and keeps its clock.
     pub relative: bool,
+    /// `--no-atomic`: of several entries, write those that can be and name the
+    /// rest; the default writes all or none (docs/dev/cli.md).
+    pub no_atomic: bool,
     /// A time flag (`-t`/`-q`/`-y`/`-d`/`-D`) was typed, the positional
     /// aside: without `-r` they read from now, as a log's do, and a
     /// positional alone from the entry's own time (da-1f9d5).
@@ -844,6 +850,9 @@ pub struct DeleteArgs {
     /// the pointer's age and proceeds; `datum undo` is the way back.
     pub id_or_slug: Option<String>,
     pub dry_run: bool,
+    /// `--no-atomic`: of several entries, write those that can be and name the
+    /// rest; the default writes all or none (docs/dev/cli.md).
+    pub no_atomic: bool,
     /// `--all`: every live entry, as one command — one step of the undo
     /// stack, so a bare `undo` brings them all back (da-97gth).
     pub all: bool,

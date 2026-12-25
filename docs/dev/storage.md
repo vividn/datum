@@ -136,7 +136,8 @@ memory (`db/spool.rs`, da-9q3fr), with the changes already queued landed in
 it first. It prints what it would write with QUEUED as the action word, and
 the ops it signed, its resolved effect (the entry a log makes, which entry an
 undo takes back, a retime's new time), go as one fsynced JSON line to
-`<db>.spool` before it exits 0. A command that may ask its person (`edit`,
+`<db>.spool` before it exits. One that fails after a write (`--no-atomic`) queues
+what it wrote, as an unqueued one keeps it, and exits 1. A command that may ask its person (`edit`,
 an `update` or `retime` of `_LAST` by default) runs on the snapshot from the
 start, whatever the lock, and its line lands at once when it can: what the
 person answered is about the entry they saw, and nothing is run twice. The

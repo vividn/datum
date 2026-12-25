@@ -17,14 +17,14 @@ use anyhow::{Context, Result};
 use datum_core::{
     db::{Db, RetimeFilter},
     entry::Entry,
-    ids::{resolve_quickid_single, Slug},
+    ids::{resolve_quickid_single, Hid, Slug},
     time::{parse_date, parse_time, DatumTime, TimeCtx},
 };
 
 use crate::args::{OutputFlagsExt, RetimeArgs};
 use crate::commands::follow_zone::lived_zone;
 use crate::commands::helpers::{
-    refuse_unresolved, registry_of, resolve_batch, unchanged, BatchMode, FieldName,
+    registry_of, resolve_batch, unchanged, BatchMode, Failures, FieldName,
 };
 use crate::commands::log_core::{build_time_anchored, build_time_from_flags, zone_agrees};
 use crate::commands::reading::which_reading;
@@ -45,14 +45,14 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     // del/update/get already share (da-obes). The bulk-filter path keeps
     // single-slug resolution: a comma list combined with --field/--after/
     // --before is out of scope.
-    let resolved_entries: Vec<Entry> = if want_bulk_filter {
-        args.slug
+    let (resolved_entries, token_errors): (Vec<Entry>, _) = if want_bulk_filter {
+        let entry = args
+            .slug
             .as_deref()
             .map(|raw| resolve_quickid_single(db, raw))
             .transpose()
-            .map_err(anyhow::Error::from)?
-            .into_iter()
-            .collect()
+            .map_err(anyhow::Error::from)?;
+        (entry.into_iter().collect(), Vec::new())
     } else {
         let pattern = args
             .slug
@@ -60,10 +60,6 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
             .unwrap_or(datum_core::ids::resolve::LAST_TOKEN);
         let (entries, token_errors) =
             resolve_batch(db, pattern, BatchMode::Live, FieldName::Newest);
-        // Any token that fails to resolve fails the whole command, the
-        // same all-or-nothing contract get uses: a bad piece surfaces as
-        // an error rather than being silently dropped, so retime never
-        // mutates a partial set.
         if let Some((_, err)) = token_errors.first() {
             // da-496ai: a lone unsigned number is an id since da-q1k4p,
             // so `retime 30` meant as the old shift lands here. With a
@@ -79,8 +75,12 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
                 anyhow::bail!("{err}\nhint: to shift _LAST by {n} minutes, write `retime +{n}`");
             }
         }
-        refuse_unresolved(&entries, token_errors)?;
-        entries
+        (entries, token_errors)
+    };
+    // A bulk filter that selects nothing is refused once its rows are read.
+    let mut failures = match want_bulk_filter {
+        true => Failures::new(args.no_atomic),
+        false => Failures::resolved(args.no_atomic, &resolved_entries, token_errors)?,
     };
 
     // da-uzxj integration: when the user defaulted to `_LAST` (no
@@ -122,7 +122,7 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     // The shift then applies to every filter, so a comma list retimes all
     // named entries by the same amount.
     let slugs: Vec<Slug> = resolved_entries.into_iter().map(|e| e.slug).collect();
-    let filters: Vec<RetimeFilter> = if want_bulk_filter {
+    let mut filters: Vec<RetimeFilter> = if want_bulk_filter {
         vec![RetimeFilter {
             slug_or_hid: slugs.first().map(Slug::as_str),
             field: args.field.as_deref(),
@@ -139,17 +139,40 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
             .collect()
     };
 
-    let several = want_bulk_filter || filters.len() > 1;
+    // Under `--no-atomic` a bulk filter is its entries, each on its own.
+    let selected: Vec<Hid> = match want_bulk_filter && args.no_atomic {
+        true => (db.retime_targets(&filters)?.into_iter())
+            .map(|e| e.hid)
+            .collect(),
+        false => Vec::new(),
+    };
+    if want_bulk_filter && args.no_atomic {
+        anyhow::ensure!(!selected.is_empty(), "no entries retimed");
+        filters = selected
+            .iter()
+            .map(|hid| RetimeFilter {
+                slug_or_hid: Some(hid.as_str()),
+                ..RetimeFilter::default()
+            })
+            .collect();
+    }
+
+    let several = !args.no_atomic && (want_bulk_filter || filters.len() > 1);
 
     // A `timezone` entry is in the zone it names (da-yw6o2), whatever `-z` says.
     if args.time.timezone.is_some() {
-        for zone in db
-            .retime_targets(&filters)?
-            .iter()
-            .filter_map(datum_core::timezone_field::zone_it_names)
-        {
-            zone_agrees(&args.time, &zone)?;
+        let mut agreeing = Vec::with_capacity(filters.len());
+        for filter in filters {
+            let agrees = db
+                .retime_targets(std::slice::from_ref(&filter))?
+                .iter()
+                .filter_map(datum_core::timezone_field::zone_it_names)
+                .try_for_each(|zone| zone_agrees(&args.time, &zone));
+            if failures.keep(named(&filter), agrees)?.is_some() {
+                agreeing.push(filter);
+            }
         }
+        filters = agreeing;
     }
 
     // What was typed: a from-now read below fills `-z` with the lived zone.
@@ -159,7 +182,9 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     if let Some(offset_str) = args.offset.as_deref() {
         let offset = datum_core::time::parse_duration(offset_str)
             .with_context(|| format!("Invalid --offset value '{offset_str}'"))?;
-        return report(db, several, db.update_times(&filters, offset), &output);
+        return report(db, several, &filters, failures, &output, |f| {
+            db.update_times(f, offset)
+        });
     }
 
     // Path 2a — `-r/--relative` reads the time-args as a pure shift of
@@ -175,7 +200,7 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     // Path 2c — `-T` takes the time away: the entry becomes a note
     // (da-1d0v2). The parser refuses it beside any other time arg.
     if args.time.omit_timestamp {
-        return report(db, several, db.clear_at(&filters), &output);
+        return report(db, several, &filters, failures, &output, |f| db.clear_at(f));
     }
 
     // Path 2b — a target built from the time-args (da-1f9d5, vividn,
@@ -248,22 +273,30 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
                 Some(later) => args.time.later = later,
                 None => {
                     println!("Aborted.");
-                    return Ok(());
+                    return failures.finish();
                 }
             }
         }
     }
-    let moved = db.set_start_time(&filters, zone_stated, |own| {
+    let place = |own: &DatumTime| {
         let mut t = build(&args.time, own)
             .map_err(|e| datum_core::error::DatumError::Other(format!("{e:#}")))?;
         if shifted && t.uncertainty.is_none() {
             t.uncertainty.clone_from(&own.uncertainty);
         }
         Ok(t)
-    });
-    report(db, several, moved, &output)
+    };
+    report(db, several, &filters, failures, &output, |f| {
+        db.set_start_time(f, zone_stated, place)
+    })
 }
 
+/// The entry a filter of one names.
+fn named<'a>(filter: &RetimeFilter<'a>) -> &'a str {
+    filter.slug_or_hid.unwrap_or_default()
+}
+
+/// Move what `filters` select through `write`, and echo it.
 /// da-bgq2: one RETIME echo per moved row — the shape every write has, its
 /// moved time `old → new` (da-amc4h) — rather than a count and a raw offset.
 /// A retime that matched nothing is an error, not a silent success: the
@@ -272,19 +305,26 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
 fn report(
     db: &Db,
     several: bool,
-    moved: datum_core::error::Result<Vec<datum_core::db::Retimed>>,
+    filters: &[RetimeFilter],
+    mut failures: Failures,
     output: &OutputArgs,
+    write: impl Fn(&[RetimeFilter]) -> datum_core::error::Result<Vec<datum_core::db::Retimed>>,
 ) -> Result<()> {
-    let moved = unchanged(several, moved.map_err(Into::into))?;
-    if moved.is_empty() {
-        anyhow::bail!("no entries retimed");
-    }
+    let moved = failures.write(
+        filters,
+        |f| named(f),
+        |f| {
+            let moved = unchanged(several, write(f).map_err(Into::into))?;
+            anyhow::ensure!(!moved.is_empty(), "no entries retimed");
+            Ok(moved)
+        },
+    )?;
     crate::cmd::stamp_batch(db);
     let registry = registry_of(db, moved.iter().map(|r| &r.entry));
     for r in &moved {
         show_retime(&r.before, &r.entry, registry.as_ref(), output);
     }
-    Ok(())
+    failures.finish()
 }
 
 /// `-r/--relative` shifts the entry's own time, so an absolute clock or
