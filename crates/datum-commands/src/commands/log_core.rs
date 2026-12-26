@@ -715,9 +715,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         anyhow::bail!(TIMELESS_DUR);
     }
     // da_3e1edbmx: a start past the calendar is refused, as an end is.
-    if let (Some(at), Some(DurSpan::Of(d))) = (&entry.at, entry.dur.as_ref().map(|d| &d.span)) {
-        at.end_after(-*d)?;
-    }
+    entry.check_start()?;
     // da-h8dvi: a zone the neighbours gave is a derivation, not something
     // said, so the entry records it as one and the log says so — where the
     // entry kept it: an `at=` key with an offset of its own did not.

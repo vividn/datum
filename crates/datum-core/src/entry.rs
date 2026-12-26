@@ -483,6 +483,15 @@ impl Entry {
         }
     }
 
+    /// Returns `InvalidTime` where the start, `at` less `dur`, is past the
+    /// calendar ([`DatumTime::end_after`]).
+    pub fn check_start(&self) -> crate::error::Result<()> {
+        if let (Some(at), Some(DurSpan::Of(d))) = (&self.at, self.dur.as_ref().map(|d| &d.span)) {
+            at.end_after(-*d)?;
+        }
+        Ok(())
+    }
+
     /// The instant this row's influence begins: [`Self::computed_start_utc`]
     /// for a row that spans a duration, `at` for one that does not.
     /// Unlike `computed_start_utc` this answers for EVERY timed row, which

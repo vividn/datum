@@ -483,3 +483,33 @@ fn a_start_past_the_calendar_is_refused() {
     run_cli(&["on", "near", "3d"], &db).unwrap();
     assert_eq!(only(&db, "near").duration_seconds(), Some(3 * 86_400));
 }
+
+/// da_n5gktrva: so is one an update's duration or a retime's move puts there,
+/// and nothing of a list is stored.
+#[test]
+fn a_start_moved_past_the_calendar_is_refused() {
+    let _g = freeze_time("2026-09-10T12:00:00Z");
+    let db = fresh_db();
+    run_cli(&["on", "near", "10000d"], &db).unwrap();
+    run_cli(&["on", "far", "10000d"], &db).unwrap();
+    let held = [only(&db, "near"), only(&db, "far")];
+    let shapes = held.each_ref().map(shape);
+    let ids = format!("{},{}", held[0].hid, held[1].hid);
+    let far = held[1].hid.as_str();
+    for argv in [
+        &["update", far, "dur=5000000d"][..],
+        &["update", &ids, "dur=5000000d"],
+        &["update", far, "at=-105192000h"],
+        &["retime", far, "--offset", "-4383000d"],
+        &["retime", &ids, "--offset", "-4383000d"],
+        &["retime", far, "-r", "-t", "-105192000h"],
+    ] {
+        let msg = format!("{:#}", run_cli(argv, &db).expect_err("past the calendar"));
+        assert!(msg.contains("outside the calendar"), "{argv:?}: {msg}");
+        let now = [only(&db, "near"), only(&db, "far")].each_ref().map(shape);
+        assert_eq!(now, shapes, "{argv:?}");
+    }
+    run_cli(&["update", far, "dur=4d"], &db).unwrap();
+    run_cli(&["retime", far, "--offset", "-1d"], &db).unwrap();
+    assert_eq!(only(&db, "far").duration_seconds(), Some(4 * 86_400));
+}

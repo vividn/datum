@@ -653,6 +653,11 @@ fn settle_edit(existing: Entry, mut updated: Entry, db: &Db) -> Result<Edit> {
     if columns(&existing) == columns(&updated) {
         return Ok((existing, None));
     }
+    // Only a start this moves: a row already past the calendar still takes
+    // other edits.
+    if (&existing.at, &existing.dur) != (&updated.at, &updated.dur) {
+        updated.check_start()?;
+    }
     crate::commands::helpers::enforce_spec_lists(&updated, db)?;
     Ok((existing, Some(updated)))
 }

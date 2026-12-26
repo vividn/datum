@@ -104,7 +104,8 @@ impl Db {
         })
     }
 
-    /// Apply `change` to every row the filters select, in one transaction
+    /// Apply `change` to every row the filters select, refusing one whose
+    /// start it would move past the calendar, in one transaction
     /// (da-sunq: a mid-batch failure — rekey collision, disk error — rolls
     /// back every row already changed, so a partial retime is never
     /// visible), through [`Db::save_edits`]. Rows moving later are written
@@ -123,6 +124,12 @@ impl Db {
                 for (nth, before) in self.retime_targets(filters)?.into_iter().enumerate() {
                     let mut e = before.clone();
                     change(&mut e)?;
+                    e.check_start().map_err(|err| match err {
+                        DatumError::InvalidTime(why) => {
+                            DatumError::InvalidTime(format!("{}: {why}", before.slug))
+                        }
+                        err => err,
+                    })?;
                     moves.push((nth, before, e));
                 }
                 // Moving later: latest first, so by the time negated.
