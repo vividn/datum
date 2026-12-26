@@ -279,7 +279,7 @@ laid out the same way.
   «Upgrading your data…» once the first answer is a second late — the
   upgrade heard by the worker as the pre-migration backup is created,
   which the worker keeps in OPFS beside the database (da-hse93).
-  It stays until the bar is ready, and at any time says «Another
+  It stays until the bar is ready, an upgrade named until then, and at any time says «Another
   datum.day tab or window is using your data» while another tab has held
   the files' lock past a second (da-89kom): the one wait with no deadline,
   which a tab the phone froze mid-burst could make forever (suspected,

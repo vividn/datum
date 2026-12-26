@@ -46,21 +46,20 @@ const held = (from) => `
 	};
 `;
 
+/** The boot's `help --json`, whose answer makes the bar ready, answered a second after the others (da_kwlt6aji). */
+const lateHelp = `
+	const now = self.postMessage.bind(self);
+	let help;
+	self.addEventListener('message', ({ data }) => {
+		if (data.argv?.includes('help')) help ??= data.id;
+	});
+	self.postMessage = (message) => (message.cli && message.id === help ? setTimeout(() => now(message), 1000) : now(message));
+`;
+
 /** When things first showed, from the navigation: a frame-by-frame watch, kept on `window.__marks`. */
 const watch = (context) =>
 	context.addInitScript(() => {
 		const marks = (window.__marks = { said: [] });
-		// When the upgrade was over: the first command's answer after its notice, heard before the app hears it.
-		window.Worker = class extends Worker {
-			constructor(...args) {
-				super(...args);
-				let upgrading = false;
-				this.addEventListener('message', ({ data }) => {
-					if (data.notice === 'upgrading') upgrading = true;
-					else if (upgrading && data.cli) marks.over ??= performance.now();
-				});
-			}
-		};
 		// The copies of the last visit are in closed shadow roots: kept here as they are made.
 		const roots = [];
 		const attach = Element.prototype.attachShadow;
@@ -254,16 +253,11 @@ describe('before the CLI answers', () => {
 				await app.reload();
 				const marks = await marksOf(app.page);
 				// Whatever was said before the upgrade began, the upgrade is what
-				// was said from then until it was over. The bar may wait on another
-				// answer after it, and the line then says «Opening» again; and on a
-				// loaded runner the count passes 9 s (da_uupgrbqt).
+				// was said from then until the bar was ready.
 				const lines = marks.said.map(([, line]) => line);
 				const from = lines.findIndex((line) => line.startsWith('Upgrading'));
 				assert.ok(from >= 0, `the upgrade was never named: ${lines.join(' | ')}`);
-				assert.ok(
-					marks.said.slice(from).every(([at, line]) => (at < marks.over ? /^Upgrading\b.* \d+ s$/ : /^Opening\b.* \d+ s$/).test(line)),
-					`over at ${marks.over} ms: ${marks.said.map(([at, line]) => `${at} ${line}`).join(' | ')}`
-				);
+				assert.ok(lines.slice(from).every((line) => /^Upgrading\b.* \d+ s$/.test(line)), lines.join(' | '));
 				assert.ok(marks.quiet !== undefined, 'the line stayed after the upgrade');
 				const status = await app.run(['db', 'migrate', 'status']);
 				// Its first two lines: the schema version, then the binary's target.
@@ -271,7 +265,7 @@ describe('before the CLI answers', () => {
 				assert.ok(current !== undefined && current === target, status.stdout);
 				assert.equal((await app.run(['tail', '-n', '1'])).stdout.includes('coffee'), true);
 			},
-			{ prepare: async (context) => (await inWorker(held('upgrade'))(context), await watch(context)) }
+			{ prepare: async (context) => (await inWorker(lateHelp + held('upgrade'))(context), await watch(context)) }
 		);
 	});
 

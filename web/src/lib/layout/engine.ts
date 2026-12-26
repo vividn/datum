@@ -32,6 +32,7 @@ import { currentDb } from '#lib/database.ts';
 import { conflictsArgv, entriesHistoryArgv, fieldsArgv, grammarArgv, nowArgv, recencyArgv, stepArgv, type Reads } from '#lib/calls.ts';
 import { listsConflicts, type Conflicted } from '#lib/conflicts.ts';
 import { kindAsked } from '#lib/track.ts';
+import { ready, upgrading } from '#lib/waiting.ts';
 import { openField, specOpens } from '#lib/fieldWidget.ts';
 import { openPlace, settledTree } from './shell.js';
 import { FIELDS } from './draft.js';
@@ -48,16 +49,10 @@ import {
 	stateLabel
 } from '#lib/fields.ts';
 
+export { ready };
+
 /** Bumped after every command; the panes re-run theirs when it changes. */
 export const epoch = writable(0);
-
-/**
- * True once `initDb()` has resolved and the grammar is read: the widgets that
- * ask the CLI mount. Nothing waits for it (da-xlbte): the bar and the collect
- * widget take input from the first paint, and what they run queues in the
- * worker behind its `open`, on the clock it was pressed at (`gesture`).
- */
-export const ready = writable(false);
 
 /**
  * The bar as it stood when this database was last left (da-ch6oc): the
@@ -187,6 +182,7 @@ export async function boot(): Promise<void> {
 		// No grammar: every command stays active.
 	}
 	ready.set(true);
+	upgrading.set(null);
 	booting();
 	// The line takes the typing once datum is ready (da-wnjkf): once, and
 	// only where nothing has the focus yet (a line typed early has it) and the
