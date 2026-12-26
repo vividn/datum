@@ -20,6 +20,7 @@ use std::fs::{File, TryLockError};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -120,8 +121,8 @@ struct DbStore<'a>(
     Cell<Option<&'a dyn Fn()>>,
     (Option<&'a str>, Option<&'a str>),
     /// The sessions served now (da-ymgiv), and those it dialed past their
-    /// handshake (da-mghh3).
-    RefCell<(Open, Open)>,
+    /// handshake (da-mghh3), one count for every store of a `sync run`.
+    Rc<RefCell<(Open, Open)>>,
 );
 
 impl<'a> DbStore<'a> {
@@ -133,6 +134,16 @@ impl<'a> DbStore<'a> {
         if let Some(told) = self.1 {
             f(&mut told.lock().unwrap());
         }
+    }
+
+    /// [`tell`](Self::tell), a step `sync -v` says as it comes.
+    fn step(&self, f: impl FnOnce(&mut Told)) {
+        self.tell(|t| {
+            f(t);
+            if t.steps.is_some() {
+                t.say_now();
+            }
+        });
     }
 }
 
@@ -186,6 +197,8 @@ struct Told {
     more: bool,
     /// Every op is applied, and the two copies hash what they hold.
     verifying: bool,
+    /// `sync -v`'s (da_3rhgjr9b): each step is said as it comes, to this.
+    steps: Option<Box<dyn Fn(String) + Send>>,
 }
 
 impl Told {
@@ -202,7 +215,15 @@ impl Told {
             preparing: None,
             more: false,
             verifying: false,
+            steps: None,
         }))
+    }
+
+    /// `sync -v`'s, of its session with `p`.
+    fn steps(p: &Peer, say: impl Fn(String) + Send + 'static) -> Arc<Mutex<Self>> {
+        let told = Told::new(format!("still waiting for {}", p.label));
+        told.lock().unwrap().steps = Some(Box::new(say));
+        told
     }
 
     /// The session is with `label` from here. One this copy `serves` starts
@@ -228,9 +249,12 @@ impl Told {
 
     /// Say what the session is doing, if it last did [`WAITING`] ago.
     fn say(&mut self) {
-        if Instant::now() < self.said + WAITING {
-            return;
+        if Instant::now() >= self.said + WAITING {
+            self.say_now();
         }
+    }
+
+    fn say_now(&mut self) {
         self.said = Instant::now();
         let ((sent, of), (done, all)) = (self.sent, self.applied);
         // A session of more than one round says which, and how far in all.
@@ -271,7 +295,11 @@ impl Told {
         };
         if !self.whom.is_empty() {
             let s = self.began.elapsed().as_secs();
-            eprintln!("{}{how} ({s}s)", self.whom);
+            let line = format!("{}{how} ({s}s)", self.whom);
+            match &self.steps {
+                Some(say) => say(line),
+                None => eprintln!("{line}"),
+            }
         }
     }
 }
@@ -291,6 +319,14 @@ async fn telling<T>(told: &Arc<Mutex<Told>>, session: impl Future<Output = T>) -
     let out = session.await;
     saying.abort();
     out
+}
+
+/// [`telling`], where there is one to tell.
+async fn told_by<T>(told: Option<&Arc<Mutex<Told>>>, session: impl Future<Output = T>) -> T {
+    match told {
+        Some(told) => telling(told, session).await,
+        None => session.await,
+    }
 }
 
 impl Store for DbStore<'_> {
@@ -381,7 +417,7 @@ impl Store for DbStore<'_> {
     }
 
     fn progress(&self, done: usize, of: usize) {
-        self.tell(|t| t.applied = (done, of));
+        self.step(|t| t.applied = (done, of));
     }
 
     fn applying(&self) -> bool {
@@ -429,7 +465,11 @@ impl Store for DbStore<'_> {
     }
 
     fn sent(&self, done: usize, of: usize) {
-        self.tell(|t| t.sent = (done, of));
+        // Told op by op: a step once the round's are all sent.
+        match done == of {
+            true => self.step(|t| t.sent = (done, of)),
+            false => self.tell(|t| t.sent = (done, of)),
+        }
     }
 
     fn got(&self, n: usize) {
@@ -461,7 +501,7 @@ impl Store for DbStore<'_> {
     }
 
     fn verifying(&self) {
-        self.tell(|t| t.verifying = true);
+        self.step(|t| t.verifying = true);
     }
 
     /// Hashed on a connection of its own, off the session's thread, which
@@ -532,7 +572,7 @@ impl Store for DbStore<'_> {
                 dialed,
             )
             .map_err(refusal)?;
-        self.tell(|t| t.met(label, !dialed, invite.is_some()));
+        self.step(|t| t.met(label, !dialed, invite.is_some()));
         if dialed {
             if let Some(welcomed) = self.2.take() {
                 welcomed();
@@ -1397,8 +1437,8 @@ fn print_no_address(db: &Db) -> Result<()> {
 
 /// `datum sync`: sync with every member once — whom first, then each as
 /// its session ends ([`said`]); `verbose` adds the route, the time and an
-/// offline one's words. While a `sync run` serves this copy it asks that
-/// to, and prints what its sessions did: a second set of sessions would
+/// offline one's words, and on stderr each step as the session goes. While a
+/// `sync run` serves this copy it asks that to, and prints what its sessions did: a second set of sessions would
 /// double the traffic, and bind the endpoint key twice (da-tltjj).
 pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
     if let Some(j) = db.sync_join_pending()? {
@@ -1415,8 +1455,13 @@ pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
     let names: Vec<&str> = peers.iter().map(|p| p.label.as_str()).collect();
     println!("syncing with {}", names.join(", "));
     if let Some(daemon) = asks(db).and_then(|p| std::os::unix::net::UnixStream::connect(p).ok()) {
-        use std::io::BufRead;
+        use std::io::{BufRead, Write};
         eprintln!("this copy's sync daemon is syncing it");
+        if verbose {
+            (&daemon)
+                .write_all(STEPS.as_bytes())
+                .context("asking the sync daemon")?;
+        }
         let mut lines = std::io::BufReader::new(daemon).lines();
         let stopped = "this copy's sync daemon stopped before it finished: `datum sync` again";
         let garbled =
@@ -1425,7 +1470,13 @@ pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
         let of: usize = next()?.parse().context(garbled)?;
         let (mut failed, mut synced) = (0, 0);
         for _ in 0..of {
-            let answer: serde_json::Value = serde_json::from_str(&next()?).context(garbled)?;
+            let answer = loop {
+                let said: serde_json::Value = serde_json::from_str(&next()?).context(garbled)?;
+                match said["step"].as_str() {
+                    Some(step) => eprintln!("{step}"),
+                    None => break said,
+                }
+            };
             let (ok, line) = (answer["ok"].as_bool(), answer["line"].as_str());
             let (ok, line) = ok.zip(line).context(garbled)?;
             failed += usize::from(!ok);
@@ -1444,7 +1495,6 @@ pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
         // told no relay keeps the one it held (da-d750q).
         let ep = datum_sync_wire::bind_now(db.sync_endpoint_secret()?, &net(Some(db))?).await?;
         let ep = &bound(db, ep);
-        let store = &DbStore::new(db);
         // Each said as its session ends, not after the slowest (da-a4fxr).
         let mut dials: FuturesUnordered<_> = peers
             .iter()
@@ -1452,7 +1502,16 @@ pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
                 // The whole dial, connecting included.
                 let start = Instant::now();
                 let asked = Asked::now();
-                let rep = async { dial(store, ep, addr(p)?, None, Some(&asked)).await }.await;
+                let told = verbose.then(|| Told::steps(p, |line| eprintln!("{line}")));
+                let store = &DbStore(
+                    db,
+                    told.as_deref(),
+                    Cell::new(None),
+                    (None, None),
+                    Rc::default(),
+                );
+                let session = async { dial(store, ep, addr(p)?, None, Some(&asked)).await };
+                let rep = told_by(told.as_ref(), session).await;
                 (p, rep, start.elapsed())
             })
             .collect();
@@ -1557,16 +1616,37 @@ fn gap(d: Duration) -> String {
     }
 }
 
+/// A line for a `datum sync` that asked, and whether it is a step, which only
+/// one that asked for [`STEPS`] reads.
+type Said = (bool, String);
+
+/// What `datum sync -v` writes to the run's socket: send each step too. A
+/// datum before it (da_3rhgjr9b) writes nothing, and would read a step as garbled.
+const STEPS: &str = "steps\n";
+
 /// A push to `p`: its session, tagged with the peer. `asked`, a `datum sync`
 /// waiting on it, is told its line as it ends.
 fn push<'a>(
     store: &'a DbStore<'a>,
     ep: &'a Endpoint,
     p: Peer,
-    asked: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    asked: Option<tokio::sync::mpsc::UnboundedSender<Said>>,
 ) -> Session<'a> {
     Box::pin(async move {
         let start = Instant::now();
+        let told = asked.clone().map(|to| {
+            Told::steps(&p, move |line| {
+                let step = serde_json::json!({ "step": line }).to_string() + "\n";
+                let _ = to.send((true, step));
+            })
+        });
+        let store = &DbStore(
+            store.0,
+            told.as_deref(),
+            Cell::new(None),
+            store.3,
+            store.4.clone(),
+        );
         // Test knob: this copy slow, as on a loaded box (datum-sync-wire's
         // `serve` waits it too). A dial goes late, so the peer's dial
         // crosses it, and its refusal as busy is heard twice as late, once
@@ -1578,7 +1658,8 @@ fn push<'a>(
             }
             // A person is waiting on an ask's dial, and on no round's.
             let reach = asked.as_ref().map(|_| Asked::now());
-            let rep = async { dial(store, ep, addr(&p)?, None, reach.as_ref()).await }.await;
+            let session = async { dial(store, ep, addr(&p)?, None, reach.as_ref()).await };
+            let rep = told_by(told.as_ref(), session).await;
             // Asked, a dial given way to a session between the two copies
             // (da-vj3ly, da-mghh3) waits that session out and dials again,
             // so `datum sync` says this one verified, not that one runs
@@ -1599,7 +1680,7 @@ fn push<'a>(
             }
         };
         if let Some(asked) = asked {
-            let _ = asked.send(answer(&p, &rep, start.elapsed()));
+            let _ = asked.send((false, answer(&p, &rep, start.elapsed())));
         }
         (Some((p.id, p.label)), rep)
     })
@@ -1742,13 +1823,27 @@ pub fn run(db: &Db, up: impl Fn(String), stop: impl Fn() -> Result<()>) -> Resul
                 // `datum sync` asks to sync now: every member, backing off
                 // or not, each session's line answered as it ends.
                 Ok((asked, _)) = ask(&asks) => {
-                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Said>();
                     tokio::spawn(async move {
-                        use tokio::io::AsyncWriteExt;
-                        let mut asked = asked;
-                        while let Some(line) = rx.recv().await {
-                            if asked.write_all(line.as_bytes()).await.is_err() {
-                                return;
+                        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+                        let (asks, mut asked) = asked.into_split();
+                        let (mut asks, mut line) = (BufReader::new(asks), String::new());
+                        let (mut read, mut steps) = (false, false);
+                        loop {
+                            tokio::select! {
+                                // The ask first, so no step goes unsent for being
+                                // said before it is read. No line, a datum that
+                                // writes none or one gone, asks for no steps.
+                                biased;
+                                _ = asks.read_line(&mut line), if !read => {
+                                    (read, steps) = (true, line == STEPS);
+                                }
+                                said = rx.recv() => {
+                                    let Some((step, line)) = said else { return };
+                                    if (!step || steps) && asked.write_all(line.as_bytes()).await.is_err() {
+                                        return;
+                                    }
+                                }
                             }
                         }
                     });
@@ -1756,7 +1851,7 @@ pub fn run(db: &Db, up: impl Fn(String), stop: impl Fn() -> Result<()>) -> Resul
                         Some(_) => Vec::new(),
                         None => synced_peers(db)?,
                     };
-                    let _ = tx.send(format!("{}\n", peers.len()));
+                    let _ = tx.send((false, format!("{}\n", peers.len())));
                     let vector = db.sync_vector()?;
                     for p in peers {
                         pushed.insert(p.id.clone(), vector.clone());

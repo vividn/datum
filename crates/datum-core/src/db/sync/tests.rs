@@ -1280,3 +1280,118 @@ fn a_chain_refusal_is_its_own_variant() {
         other => panic!("{other:?}"),
     }
 }
+
+/// `from` sends `to` rounds of at most `limit` until one moves nothing,
+/// as a session does; what the last left waiting.
+fn session(from: &Db, to: &Db, limit: usize) -> ApplySummary {
+    loop {
+        let since = to.sync_vector().unwrap();
+        let asked = to.sync_provisional().unwrap();
+        let peer = to.sync_endpoint_id().unwrap();
+        let round = from
+            .sync_ops_round(&since, &asked, false, Some(&peer), Some(limit))
+            .unwrap();
+        let s = apply_at(to, 0, &round);
+        if to.sync_vector().unwrap() == since {
+            return s;
+        }
+    }
+}
+
+/// A chain of `n` copies, the first its founder, each holding it all.
+fn chained(n: usize) -> Vec<Db> {
+    let all: Vec<Db> = (0..n).map(|_| Db::open_in_memory().unwrap()).collect();
+    let write = |r| all[0].sync_chain_write(r, true).unwrap();
+    write(json!({"type": "genesis", "chain": "c1", "admins": [], "label": "0"}));
+    for (i, db) in all.iter().enumerate().skip(1) {
+        let i = i.to_string();
+        write(
+            json!({"type": "invite", "chain": "c1", "invite_id": i, "caps": {},
+                     "secret_hash": chain::secret_hash(&i), "expires": "2099-01-01T00:00:00Z"}),
+        );
+        let id = db.sync_endpoint_id().unwrap();
+        all[0]
+            .sync_handshake(&id, &i, "{}", Some(&i), Some(""), 0, None, false)
+            .unwrap();
+    }
+    for db in &all[1..] {
+        assert_eq!(session(&all[0], db, 100).held, 0);
+    }
+    all
+}
+
+/// A create names no op of a non-member its copy refused; one signed before
+/// that names it, and waits for it on no copy: the op stays where it came
+/// (da_3rhgjr9b). Admitted later, its ops land after the create that named
+/// one, here at the create's own slug, and the copy ends as one that got them
+/// in order (ístina, on #2911).
+#[test]
+fn an_op_that_saw_a_non_members_refused_op_applies() {
+    for before in [false, true] {
+        let all = chained(2);
+        let (a, b) = (&all[0], &all[1]);
+        let (stranger, fresh) = (Db::open_in_memory().unwrap(), Db::open_in_memory().unwrap());
+        let id = stranger.sync_endpoint_id().unwrap();
+        let point = crate::entry::Verb::Point;
+        let mut e = Entry::new("coffee", point, None, None, None, None, "t");
+        e.state = Some(json!(1));
+        stranger.insert_entry(&e).unwrap();
+        assert!(!apply_at(a, 0, &every_op(&stranger)).refused.is_empty());
+        if before {
+            // Without its notice, `unname` leaves it: a create as signed before.
+            a.conn.execute("DELETE FROM sync_notices", []).unwrap();
+        }
+        (e.hid, e.state) = (new_hid(), Some(json!(2)));
+        a.insert_entry(&e).unwrap();
+        let named = |l: &String| Op::parse(l).unwrap().deps.contains_key(&id);
+        assert_eq!(every_op(a).iter().any(named), before);
+
+        let s = session(a, b, 100);
+        assert_eq!((s.held, s.held_why), (0, None));
+        assert_eq!(count(b, "coffee"), 1);
+        let held = "SELECT COUNT(*) FROM ops WHERE endpoint = ?1";
+        let held = |db: &Db| {
+            db.conn
+                .query_row(held, [&id], |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
+        assert_eq!(held(b), 0, "never sent");
+
+        for (db, name) in [(&stranger, "s"), (&fresh, "f")] {
+            let invite = json!({"type": "invite", "chain": "c1", "invite_id": name, "caps": {},
+                "secret_hash": chain::secret_hash(name), "expires": "2099-01-01T00:00:00Z"});
+            a.sync_chain_write(invite, true).unwrap();
+            let id = db.sync_endpoint_id().unwrap();
+            a.sync_handshake(&id, name, "{}", Some(name), Some(""), 0, None, false)
+                .unwrap();
+        }
+        // `fresh` gets the admission first, then the ops in HLC order.
+        for db in [b, &fresh] {
+            assert_eq!(session(a, db, 100).held, 0);
+            assert!(held(db) > 0, "its op came");
+            let hash = |db: &Db| db.sync_state_hash(None).unwrap();
+            assert_eq!(hash(a), hash(db), "before: {before}");
+        }
+    }
+}
+
+/// A refused op moves no clock, so an op that saw it may sort before it: a
+/// round cut between them held ops that all waited, and each session brought
+/// that round again (da_3rhgjr9b).
+#[test]
+fn a_round_brings_the_refused_ops_its_own_saw_whatever_their_clock() {
+    let all = chained(3);
+    let (a, b, c) = (&all[0], &all[1], &all[2]);
+    let id = c.sync_endpoint_id().unwrap();
+    let revoke = json!({"type": "revoke", "chain": "c1", "endpoint": id});
+    a.sync_chain_write(revoke, true).unwrap();
+    let s = apply_at(a, 0, &log_at(c, 60_000, "intrusion"));
+    assert!(!s.refused.is_empty());
+    for field in ["coffee", "tea", "water", "juice"] {
+        log_at(a, 0, field);
+    }
+    let s = session(a, b, 2);
+    assert_eq!((s.held, s.held_why), (0, None));
+    let hash = |db: &Db| db.sync_state_hash(None).unwrap();
+    assert_eq!(hash(a), hash(b));
+}

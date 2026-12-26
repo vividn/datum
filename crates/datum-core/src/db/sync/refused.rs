@@ -89,10 +89,64 @@ pub(super) fn refuse(
     Ok(())
 }
 
+/// The ops held waiting.
+pub(super) fn waiting_ops(conn: &Connection) -> Result<Vec<Op>> {
+    conn.prepare_cached("SELECT body FROM ops WHERE applied = 0")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .map(|b| Op::parse(&b?))
+        .collect()
+}
+
+/// Leave out of `deps` what a non-member's refused ops added: this copy's
+/// entries show none of it, and no copy is sent it (da_3rhgjr9b). Read from
+/// the notice each such endpoint has, so a log with none loads no chain.
+pub(super) fn unname(conn: &Connection, deps: &mut BTreeMap<String, i64>) -> Result<()> {
+    let refused: Vec<String> = conn
+        .prepare_cached("SELECT substr(subject, 9) FROM sync_notices WHERE kind = 'refused'")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if !refused.iter().any(|e| deps.contains_key(e)) {
+        return Ok(());
+    }
+    let chain = Chain::load(conn)?;
+    for e in refused.iter().filter(|e| chain.member(e).is_none()) {
+        let applied = "SELECT COALESCE(MAX(seq), 0) FROM ops WHERE endpoint = ?1 AND applied = 1";
+        let applied: i64 = conn.query_row(applied, [e], |r| r.get(0))?;
+        if let Some(n) = deps.get_mut(e) {
+            *n = applied.min(*n);
+        }
+    }
+    deps.retain(|e, n| *n > 0 || !refused.contains(e));
+    Ok(())
+}
+
+/// The first of `op`'s deps this copy lacks and waits for. Not one on an
+/// endpoint neither of `chains`, the records applied and those waiting too,
+/// has as a member: its ops change nothing and no copy relays them, so what
+/// named one, signed before [`unname`], waited for good
+/// (da_3rhgjr9b). Admitted by a record still to come, its ops fold in then: a
+/// create names that record too, and waits for it, and an edit refused
+/// meanwhile is judged again as they land ([`refold::by_rows`]).
+pub(super) fn lacks<'a>(
+    op: &'a Op,
+    chains: [&Chain; 2],
+    vector: &BTreeMap<String, i64>,
+) -> Option<(&'a String, &'a i64)> {
+    let stranger = |e: &str| chains.iter().all(|c| c.exists() && c.member(e).is_none());
+    op.deps
+        .iter()
+        .find(|(e, n)| vector.get(*e).copied().unwrap_or(0) < **n && !stranger(e))
+}
+
 /// What `op`, held, waits for, by `vector` and the clock at `now`
 /// (da_immyclv1): this clock, a seq of its own endpoint's (a gap), or an op
 /// of another's its deps name (a dep).
-pub(super) fn waits_for(op: &Op, vector: &BTreeMap<String, i64>, now: i64) -> String {
+pub(super) fn waits_for(
+    op: &Op,
+    chains: [&Chain; 2],
+    vector: &BTreeMap<String, i64>,
+    now: i64,
+) -> String {
     let have = |e: &str| vector.get(e).copied().unwrap_or(0);
     let at = format!("{}/{}", op.endpoint, op.seq);
     if let Some(ahead) = clock_ahead(&op.hlc, now) {
@@ -104,7 +158,7 @@ pub(super) fn waits_for(op: &Op, vector: &BTreeMap<String, i64>, now: i64) -> St
             have(&op.endpoint)
         );
     }
-    match op.deps.iter().find(|(e, n)| have(e) < **n) {
+    match lacks(op, chains, vector) {
         Some((e, n)) => format!(
             "{at}: a dep, {e}/{n}, where this copy holds {e}'s to {}",
             have(e)

@@ -1176,7 +1176,7 @@ pub struct KitUninstallArgs {
 pub enum SyncCommand {
     /// `datum sync [-v | --verbose]` — sync with every member once, then one
     /// line of status; `verbose` adds each session's route and time, and an
-    /// offline member's error (da-a4fxr).
+    /// offline member's error (da-a4fxr), and on stderr each step as it comes.
     Now {
         verbose: bool,
     },

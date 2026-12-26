@@ -44,6 +44,35 @@ pub(super) fn named(conn: &Connection, chain: &Chain) -> Result<BTreeMap<String,
     Ok(most)
 }
 
+/// An op as a round reads it: endpoint, seq, body, applied, hid, HLC.
+pub(super) type Row = (String, i64, String, i64, String, String);
+
+/// Per endpoint, the highest seq the ops of a round cut at the HLC `cut` name
+/// in their deps, and those they name in turn: they go too, whatever their
+/// HLC. A refused op moves no clock, so one that saw it may sort before it,
+/// and a round of ops that all wait on one past the cut was brought again by
+/// every session (da_3rhgjr9b).
+pub(super) fn named_past(rows: &[Row], cut: Option<&str>) -> Result<BTreeMap<String, i64>> {
+    let mut named = BTreeMap::new();
+    let Some(cut) = cut else { return Ok(named) };
+    let mut left: Vec<&Row> = rows.iter().filter(|r| matches!(r.3, 1 | 2)).collect();
+    // Each pass takes rows out of `left` or ends.
+    loop {
+        let goes = |r: &&Row| r.5.as_str() <= cut || named.get(&r.0).is_some_and(|n| r.1 <= *n);
+        let (go, rest): (Vec<_>, Vec<_>) = left.into_iter().partition(goes);
+        if go.is_empty() {
+            return Ok(named);
+        }
+        for r in go {
+            for (e, n) in Op::parse(&r.2)?.deps {
+                let m = named.entry(e).or_insert(0);
+                *m = n.max(*m);
+            }
+        }
+        left = rest;
+    }
+}
+
 /// Runs sorted and merged, a reversed one dropped: each seq once.
 pub(super) fn merged(mut all: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
     all.sort_unstable();

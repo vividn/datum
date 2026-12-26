@@ -1138,4 +1138,49 @@ mod tests {
             assert_eq!(hash(&b, &r), hash(&r, &b));
         }
     }
+
+    /// An edit names its entry's ops alone, so it may come before the record
+    /// that admits the endpoint it saw, and is judged then: an any-entry
+    /// writer's, with no create to read a field from, is refused until the
+    /// create comes, and the copy ends as one that got them in order
+    /// (da_3rhgjr9b).
+    #[test]
+    fn an_edit_before_the_admission_of_the_endpoint_it_saw_ends_the_same() {
+        let [a, b, c, x] = [(); 4].map(|()| Db::open_in_memory().unwrap());
+        genesis(&a, "a");
+        admit(&a, &b, "b", json!({}));
+        let device = [7u8; 32];
+        let caps = json!({"role": "writer", "any_entry": true, "fields": ["coffee"], "of": 1});
+        standing(&a, &device, json!({ "caps": caps }));
+        let proof = x.sync_standing_claim(&device, "c1").unwrap();
+        knock(&a, &x, Some(&proof), None).unwrap();
+        send(&a, &x);
+        send(&a, &b);
+        // b hears of the agent x, and not of c.
+        admit(&a, &c, "c", json!({}));
+        log(&c, "coffee");
+        send(&c, &a);
+        send(&a, &x);
+        let sql = "SELECT slug FROM entries WHERE field = 'coffee'";
+        let slug: String = x.conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        let mut e = x.get_entry(&slug).unwrap();
+        e.state = Some(json!(2));
+        x.save_existing_entry(&e).unwrap();
+        send(&x, &a);
+        assert_eq!(a.get_entry(&slug).unwrap().state, Some(json!(2)));
+
+        let since = b.sync_vector().unwrap();
+        let mut lines = a.sync_ops_since(&since, false, None).unwrap();
+        // x's edit first, a line at a time, then the records, then c's.
+        let by = |l: &str| serde_json::from_str::<Value>(l).unwrap()["endpoint"].clone();
+        lines.sort_by_key(|l| (by(l) != id(&x), by(l) == id(&c)));
+        let first = b.sync_apply(&lines[0]).unwrap();
+        assert_eq!((first.held, first.refused.len()), (0, 1), "{first:?}");
+        for l in &lines[1..] {
+            b.sync_apply(l).unwrap();
+        }
+        assert_eq!(b.get_entry(&slug).unwrap().state, Some(json!(2)));
+        let hash = |db: &Db| db.sync_state_hash(None).unwrap();
+        assert_eq!(hash(&a), hash(&b));
+    }
 }

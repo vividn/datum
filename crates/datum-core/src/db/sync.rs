@@ -124,7 +124,7 @@ pub use join::PendingJoin;
 pub use provisional::Runs;
 use provisional::{holds, spans};
 pub(crate) use refused::UNWRITTEN;
-use refused::{of_the_moment, refuse, UNWRITTEN_BY};
+use refused::{of_the_moment, refuse, waiting_ops, UNWRITTEN_BY};
 pub use rejoin::Reentry;
 use rewipe::{DERIVED, TAKEN};
 pub(super) use spooled::{apply_spooled, own_seq, signed_since};
@@ -966,7 +966,7 @@ fn push(
 /// it had left ([`met`], da-vkeg0, da-8mh8i). A create always names its own
 /// endpoint, told so from one signed before. A restore names it all too, so
 /// every copy applies it where this one did, though it saw none of it
-/// ([`Op::saw`], da-oeeus).
+/// ([`Op::saw`], da-oeeus). None names a stranger's op ([`refused::unname`]).
 fn deps_here(
     conn: &Connection,
     ep: &Endpoint,
@@ -977,6 +977,7 @@ fn deps_here(
     let of = (!matches!(kind, "create" | "restore") && effect["set"].get("slug").is_none())
         .then_some(hid);
     let mut deps = vector_where(conn, of)?;
+    refused::unname(conn, &mut deps)?;
     if of.is_none() {
         deps.entry(ep.id.clone()).or_insert(0);
     }
@@ -2058,7 +2059,8 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
     // entry's ops, so order is no matter — and what it holds is ready;
     // `settle_filter` refuses what falls outside its filter (da-u81u1).
     let mine = endpoint(conn)?.id;
-    let filtered = Chain::load_with_waiting(conn)?.filter(&mine).is_some();
+    let known = Chain::load_with_waiting(conn)?;
+    let filtered = known.filter(&mine).is_some();
     let now = now_ms();
     let waiting = loop {
         let mut waiting = waiting_ops(conn)?;
@@ -2073,10 +2075,10 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
         let mut progressed = false;
         for op in &waiting {
             let have = |e: &str| vector.get(e).copied().unwrap_or(0);
-            // At or below `have`: a refused op the membership now allows.
-            // An op from a clock too far ahead waits for this one.
-            let ready = (filtered
-                || op.seq <= have(&op.endpoint) + 1 && op.deps.iter().all(|(e, n)| have(e) >= *n))
+            // At or below `have`: a refused op the membership now allows. An
+            // op from a clock too far ahead waits for this one.
+            let lacks = || refused::lacks(op, [&chain, &known], &vector).is_some();
+            let ready = (filtered || op.seq <= have(&op.endpoint) + 1 && !lacks())
                 && clock_ahead(&op.hlc, now).is_none();
             if !ready {
                 continue;
@@ -2175,7 +2177,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
     s.held = waiting.len();
     s.held_why = waiting
         .first()
-        .map(|op| refused::waits_for(op, &vector, now));
+        .map(|op| refused::waits_for(op, [&chain, &known], &vector, now));
     crate::integrity::detect_moved(conn, crate::integrity::DetectedBy::SyncPull)?;
     // What a later record allowed again — a re-admission (da-j8c4l), whose
     // deps were the very ops its revoke refused — is not refused.
@@ -2200,13 +2202,6 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
         [UNWRITTEN],
     )?;
     Ok(())
-}
-
-fn waiting_ops(conn: &Connection) -> Result<Vec<Op>> {
-    conn.prepare_cached("SELECT body FROM ops WHERE applied = 0")?
-        .query_map([], |r| r.get::<_, String>(0))?
-        .map(|b| Op::parse(&b?))
-        .collect()
 }
 
 /// The membership moved: refused ops it now allows wait again, and applied
@@ -3129,9 +3124,8 @@ impl Db {
     }
 
     /// [`Db::sync_ops_since`], and with a `limit` only the `limit` of them
-    /// lowest by HLC (da-ymgiv), the purged seqs aside: a copy's HLC passes
-    /// every op it has applied, so each op's deps sort before it, and a
-    /// round of them applies whole, which the next round continues. A
+    /// lowest by HLC (da-ymgiv), the purged seqs aside, and any later op they
+    /// name ([`provisional::named_past`]), so a round applies whole. A
     /// filtered reader's lines are not cut. Each signed op at a seq in
     /// `asked`, which the peer holds only provisionally
     /// ([`Db::sync_provisional`]), goes too, whatever `since` says; a stub
@@ -3167,9 +3161,8 @@ impl Db {
                     filtered_lines(tx, since, filter, &chain, own_only.then_some(&mine))?;
                 return Ok(lines);
             }
-            // A member's refused op goes too, for every copy to refuse
-            // itself: the ops after it are counted past it. A non-member's
-            // stays here.
+            // A member's refused op goes too, for every copy to refuse itself:
+            // the ops after it are counted past it. A non-member's stays here.
             let serves = |e: &str, applied: i64| {
                 !(own_only && e != mine || applied == 2 && chain.member(e).is_none())
             };
@@ -3216,7 +3209,7 @@ impl Db {
                     .into_iter()
                     .map(move |s| (e, s))
             }) {
-                rows.extend(stmt.query_map(params![e, a, b], |r| {
+                let more = stmt.query_map(params![e, a, b], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, i64>(1)?,
@@ -3225,14 +3218,20 @@ impl Db {
                         r.get::<_, String>(4)?,
                         r.get::<_, String>(5)?,
                     ))
-                })?);
+                })?;
+                for row in more {
+                    rows.push(row?);
+                }
             }
-            for row in rows {
-                let (e, seq, body, applied, hid, hlc) = row?;
+            let named = provisional::named_past(&rows, cut.as_deref())?;
+            for (e, seq, body, applied, hid, hlc) in rows {
                 let sent = lacks(&e, seq)
                     || overlap && e == mine && since.get(&e) == Some(&seq) && !body.is_empty()
                     || matches!(applied, 1 | 2) && asks(&e, seq);
-                let past = applied != 3 && cut.as_ref().is_some_and(|c| &hlc > c);
+                let cut = cut
+                    .as_ref()
+                    .filter(|_| named.get(&e).is_none_or(|n| seq > *n));
+                let past = applied != 3 && cut.is_some_and(|c| &hlc > c);
                 if !sent || !serves(&e, applied) || past {
                     continue;
                 }

@@ -92,6 +92,11 @@ connect. A dial still connecting when a session the peer dialed leaves one
 kept runs on that one, closing its own as busy (da-qv0do). `sync run` and
 `sync -v` say «on the connection kept».
 
+`sync -v` says each step on stderr as its sessions go: the member met, the ops
+received, sent and applied, the verify (da_3rhgjr9b). A `sync run` it asks sends the
+steps as `{"step": …}` lines, only to one that wrote `steps` to its socket: a datum
+before it reads each line as a session's answer.
+
 `DATUM_SYNC_BIND=<ip:port>` binds one address with no relay or discovery (the
 tests), `DATUM_SYNC_RELAY=<url>` one relay and nothing else.
 `sync relay <URL>` sets that relay for one copy, under the variable: kept in its
@@ -137,8 +142,11 @@ through, and finishes there once that copy updates
 (`DATUM_SYNC_TEST_BEFORE_FLOORS` plays it in the tests). A joiner whose
 admission only waits writes no `describe` until the chain applies.
 
-A round carries at most 8,192 ops, the lowest by HLC so each applies whole, and
-applies before the next is sent; rounds go on while full, so a big catch-up
+A round carries at most 8,192 ops, the lowest by HLC so each applies whole, and any
+later one their deps name (a refused op moves no clock, so one that saw it may sort
+before it), and applies before the next is sent; a member's refused op is sent as any
+is, a non-member's stays where it came: no op names it in its deps, and one signed
+before that waits for it on no copy (da_3rhgjr9b); rounds go on while full, so a big catch-up
 finishes in one session and one cut short loses a round (da-ymgiv).
 A round arrives whole before it applies, so a copy whose store yields, datum.day,
 asks for 256 ops first and then twice the last while one lands within 8 s

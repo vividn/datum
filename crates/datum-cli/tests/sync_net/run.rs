@@ -78,6 +78,44 @@ fn sync_asks_the_run_serving_its_copy_and_binds_nothing_of_its_own() {
     assert!(a.has("swim"));
 }
 
+/// `sync -v` says each step while its session goes, dialing itself and
+/// asking the run that serves its copy (da_3rhgjr9b): its verify is said
+/// with the verify still running.
+#[test]
+fn sync_v_says_each_step_before_the_session_ends() {
+    let (a, mut b) = paired();
+    b.env.push(("DATUM_SYNC_TEST_VERIFY_DELAY_S", "3"));
+    let _a_runs = a.serve(&["sync", "run"]);
+    let watch = |field: &str| {
+        b.ok(&["occur", field]);
+        let mut cmd = b.cmd(&["sync", "-v"]);
+        let mut child = cmd.stderr(Stdio::piped()).spawn().unwrap();
+        let mut said = String::new();
+        // Held to the end: a line said to a closed pipe would panic.
+        let mut err = BufReader::new(child.stderr.take().unwrap());
+        for line in err.by_ref().lines() {
+            said += &(line.unwrap() + "\n");
+            if said.contains("verifying that both copies agree") {
+                break;
+            }
+        }
+        assert!(child.try_wait().unwrap().is_none(), "over already: {said}");
+        assert!(child.wait().unwrap().success(), "{said}");
+        assert!(said.contains("syncing "), "{said}");
+        assert!(a.has(field));
+        said
+    };
+    let said = watch("walk");
+    assert!(
+        said.contains("ops sent") && !said.contains("sync daemon"),
+        "{said}"
+    );
+    let _b_runs = b.serve(&["sync", "run"]);
+    let socket = PathBuf::from(format!("{}.sync", b.db().display()));
+    eventually("b's run taking asks", || socket.exists());
+    assert!(watch("swim").contains("sync daemon"));
+}
+
 /// A second `sync run` on a copy one serves is refused before it binds
 /// anything, and leaves the first's socket answering asks (da_hzgdb4vp).
 #[test]
