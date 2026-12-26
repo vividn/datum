@@ -15,6 +15,7 @@ line to `$TMPDIR/datum-gates.log`. So run the gate, `--full` if you need the who
 suite, rather than `pnpm test` with `DATUM_TEST_CONCURRENCY` pinned, which that log
 never sees.
 Its last line, on a red run too, says what ran and what did not, «NOT run here: …, left to CI»: take your closing words from it (da_7zppy4gm).
+When the diff touches a crate in `datum-cli.wasm` and not every web file ran, it adds that `cd web && pnpm test` runs them all (da_miianu67).
 `node web/scripts/test.mjs` runs against the build already in `web/build`; `pnpm test` (and the gate) builds first, so
 after a `web/src/` edit run one of those, or `DATUM_TEST_LEVERS=1 pnpm run build`, before `test.mjs`, which refuses a
 build made without the levers (da_1tt0reyh).

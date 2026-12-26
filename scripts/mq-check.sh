@@ -59,7 +59,7 @@ done
 sel="$(mktemp -d)"
 web_red= rust_red= rust_asked=
 summary() {
-  local all ran crates n rust rest verb=ran
+  local all ran crates n rust rest verb=ran reads=
   all="$(cd web && find tests -name '*.test.mjs' | sort)"
   ran="$(sort -u "$sel/web.ran" 2>/dev/null | comm -12 - <(echo "$all") | grep -c . || true)"
   all="$(grep -c . <<<"$all" || true)"
@@ -76,6 +76,11 @@ summary() {
     rust="$n Rust tests" rest="the other Rust tests of $crates crates"
     [ "$n" != 0 ] || rest="$crates crates"
   fi
+  # The crates are those in datum-cli.wasm, whose commands the web tests run (da_miianu67).
+  if [ -z "$full" ] && [ "$ran" != "$all" ] &&
+    grep -qP '^crates/datum-(cli|commands|core|layout|parse|sync|sync-wire)/(?!tests/)' <<<"${changed:-}"; then
+    reads="; a changed command is read by web tests the selection doesn't reach: \`cd web && pnpm test\` runs them all"
+  fi
   [ "$ran" = "$all" ] || rest="$((all - ran)) web test files, $rest"
   if [ -n "$dry" ]; then
     verb="would run" ran="$ran web test files"
@@ -83,7 +88,7 @@ summary() {
     ran="$ran web test files$(verdict "$ran" "$web_red")" rust="$rust$(verdict "${n:-0}" "$rust_red")"
   fi
   [ "$1" = 0 ] || verb="FAILED (exit $1); $verb"
-  echo "mq-check: $verb $ran, $rust; NOT run here: $rest, left to CI"
+  echo "mq-check: $verb $ran, $rust; NOT run here: $rest, left to CI$reads"
 }
 verdict() { if [ -n "$2" ]; then echo " (NOT passed)"; elif [ "$1" != 0 ]; then echo " (passed)"; fi; }
 gate_start=

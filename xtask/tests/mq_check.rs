@@ -653,6 +653,42 @@ fn the_last_line_says_what_ran_and_what_did_not() {
     );
 }
 
+/// da_miianu67: a command's change went green on 14 web files and was reverted for two others.
+#[test]
+fn a_changed_commands_last_line_names_the_web_run_that_reads_it() {
+    let clause = "; a changed command is read by web tests the selection doesn't reach: `cd web && pnpm test` runs them all";
+    let repo = Repo::new("last-line-cli", 0);
+    repo.write("scripts/install-nextest.sh", "exit 0\n");
+    repo.write("scripts/check-changed.sh", "exit 0\n");
+    let base = repo.commit("stubs");
+    repo.git(&["update-ref", "refs/remotes/origin/staging", &base]);
+    repo.write("web/tests/b.test.mjs", "// edited\n");
+    repo.write("crates/datum-cli/tests/t.rs", "// a test\n");
+    repo.commit("a web test and a crate's own");
+    let ran = |files: &str| format!("[ -z \"$DATUM_TEST_RAN\" ] || {files} >\"$DATUM_TEST_RAN\"");
+    let some = ran("echo tests/b.test.mjs");
+    let line = last_line(&repo, &some, &[]);
+    assert!(line.contains("ran 1 web test files (passed)"), "{line}");
+    assert!(line.ends_with("left to CI"), "{line}");
+
+    repo.write("crates/datum-cli/src/lib.rs", "// changed\n");
+    repo.commit("a command");
+    let line = last_line(&repo, &some, &[]);
+    assert!(
+        line.starts_with("mq-check: ran 1 web test files (passed)"),
+        "{line}"
+    );
+    assert!(line.ends_with(&format!("left to CI{clause}")), "{line}");
+
+    for (then, flags) in [
+        (&some, &["--full"][..]),
+        (&ran("find tests -name '*.test.mjs'"), &[]),
+    ] {
+        let line = last_line(&repo, then, flags);
+        assert!(line.ends_with("left to CI"), "{line}");
+    }
+}
+
 #[test]
 fn a_full_run_of_everything_leaves_the_e2e_full_cohort_alone() {
     let repo = Repo::new("last-line-full", 0);
