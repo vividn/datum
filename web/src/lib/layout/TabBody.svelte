@@ -146,7 +146,7 @@
 	});
 	let body: HTMLElement | undefined = $state();
 	/**
-	 * A tall tab's screen, its scroller's content box, in px (a phone's rough patch is given back to it, `--tall-more`, since the page scrolls): what a fitted root's
+	 * A tall tab's screen, its scroller's content box, in px: what a fitted root's
 	 * panes take their shares of, their `fit` siblings on top (da-83y6w, Layout.svelte).
 	 */
 	let screen = $state(0);
@@ -189,7 +189,7 @@
 	onfocusin={!active && kept ? (e) => refuse(body!, e) : undefined}
 	style:min-width={active && least ? `${least.width}px` : null}
 	style:min-height={active && (least || tall) ? `max(${least?.height ?? 0}px, ${(tall ?? 0) * 100}%)` : null}
-	style:--tall-height={active && tall !== undefined && screen > 0 ? `calc(${tall * screen}px + var(--tall-more, 0px))` : null}
+	style:--tall-height={active && tall !== undefined && screen > 0 ? `${tall * screen}px` : null}
 	style:transform={moved}
 	style:margin={(!active && shy > 0) || (beside && moved) ? `${shy}px` : null}
 >{@render children?.()}</div>
