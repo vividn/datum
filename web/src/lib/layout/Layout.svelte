@@ -594,9 +594,7 @@
 		{#each pane.id === rootId ? pane.tabs.filter((t, i) => i === peek || i === pane.active || opened.includes(t.id)) : pane.tabs as tab (tab.id)}
 		{@const content = tab.content}
 		{@const at = pane.id === rootId ? drawnAt(tab, tab === active || tab === pane.tabs[peek], epoch, behind) : epoch}
-		<!-- A fitted tall root's panes take shares of the screen and never grow into the least height: it would be blank room to scroll (da_enphdctq). -->
-		{@const fitted = tab.tall !== undefined && isSplit(content) && content.children.some((c) => c.fit)}
-		{@const least = pane.id === rootId && isSplit(content) && !soleWidgetOf(tab) ? { ...legible(pane), ...(fitted && { height: 0 }) } : undefined}
+		{@const least = pane.id === rootId && isSplit(content) && !soleWidgetOf(tab) ? legible(pane) : undefined}
 		{@const tall = pane.id === rootId ? ((tab === active && $dragged?.tall) || tab.tall) : undefined}
 		<TabBody
 			active={tab === active}

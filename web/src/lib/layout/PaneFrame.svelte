@@ -2082,6 +2082,7 @@
 		:global(:root:has(section.stripped)) {
 			/* Over the page's own 0.75rem: 28.8px in all. */
 			--strip-rise: 1.05rem;
+			--tall-more: var(--strip-rise);
 		}
 	}
 	/* A short phone's is 24px, 60% of its 40: at 390×664 Collect's rows have little room (collect-rest and collect-kinds tests) */
