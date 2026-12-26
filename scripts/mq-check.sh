@@ -27,7 +27,8 @@
 # MAX_LOCAL_WEB_FILES, a can runs the PR's own new and edited tests, says why,
 # and passes: CI is the verdict and the box is shared. `--full` (or MQ_FULL=1)
 # is the whole web suite, whatever the diff, and the closure's whole crates, which
-# the refinery's verdict always runs. `--dry-run` prints what would run and runs no check.
+# the refinery's verdict always runs. DATUM_WEB_TESTS=all on a diff touching crates/
+# is the whole web suite alone. `--dry-run` prints what would run and runs no check.
 #
 # The queue's environment may not have node on PATH (it is nvm's, loaded by
 # an interactive shell's rc file), so the web half puts it there itself.
@@ -216,7 +217,10 @@ rust="$(printf '%s\n' "$changed" | grep -E '^(crates/|xtask/|Cargo\.(toml|lock)$
 # sync store those that sync, as CI does (da-ako1r, da-33tn8).
 web="$(printf '%s\n' "$changed" | grep -E '^web/|^crates/datum-core/src/migrations/|^crates/datum-sync-wire/src/|^crates/datum-core/src/db/sync|^crates/datum-commands/src/commands/sync' || true)"
 # No path says which web tests a crate's change reaches, so --full asks none (da_v1ms9zv0).
-[ -z "$full" ] || web=all
+# Nor has the web map an edge from crates/, so DATUM_WEB_TESTS=all beside one is the whole suite too (da_0chgsysg).
+web_full="$full"
+[ "${DATUM_WEB_TESTS:-}" != all ] || ! grep -q '^crates/' <<<"$changed" || web_full=1
+[ -z "$web_full" ] || web=all
 
 [ -z "$integration" ] || echo "mq-check: this is a PR into $integration, read against $pr_base"
 
@@ -360,7 +364,7 @@ web_slot() {
     sleep 2
   done
 }
-if [ -n "$full" ]; then
+if [ -n "$web_full" ]; then
   if [ -n "$dry" ]; then echo "mq-check: the web suite would take one of two box-wide slots"; else web_slot; fi
 fi
 
@@ -428,8 +432,8 @@ if [ -n "$web" ] || { [ -n "$integration" ] && [ -n "$rust" ]; }; then
   # wrong for these two (da-x38v, da-9az39).
   [ -z "$refinery" ] || export DATUM_TEST_CONCURRENCY="${DATUM_TEST_CONCURRENCY:-6}"
   [ -z "$can" ] || export DATUM_TEST_CONCURRENCY=6
-  if [ -n "$full" ]; then
-    echo "mq-check: --full: running the web check and suite"
+  if [ -n "$web_full" ]; then
+    echo "mq-check: $([ -n "$full" ] && echo --full || echo 'DATUM_WEB_TESTS=all, and the diff touches crates/'): running the web check and suite"
     if [ -z "$dry" ]; then
       # web/tests/sync*.test.mjs pair with a native `datum` from target/debug
       # (or $CARGO_TARGET_DIR/debug — datumBinary() reads it too),

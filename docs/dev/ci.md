@@ -46,7 +46,8 @@ read it (`READS_TESTS` and `READS_SRC` in `web/scripts/testmap.mjs`: `wait-caps`
 `initorder` and their kind), with plain `node --test`, no build, in seconds (da-riuti,
 da_r2vvn0r1). `--full` (or `MQ_FULL=1`) runs the
 closure's whole crates and, whatever the diff, the whole web suite, as the refinery's verdict always
-does (`*/alchemiter`); `--dry-run` prints what would run and runs no check. Do not
+does (`*/alchemiter`); `DATUM_WEB_TESTS=all` on a diff touching `crates/` runs the whole web suite
+and leaves the Rust tests the selection's (da_0chgsysg); `--dry-run` prints what would run and runs no check. Do not
 run `cargo test --workspace` or `scripts/check.sh` for a localized change. CI on a PR runs the Rust tests
 its change can reach by per-test coverage (`cargo xtask testmap select`
 against the `testmap` branch's map of a staging commit, da-fnt3v) — for
@@ -71,7 +72,9 @@ change, and those reading the whole build for a `docs/` one too (`WHOLE_PAGE`: e
 file a build emits, which no import shows, da_0m700k3c), and the lists and rules above; three
 hops or more is staging's. A changed file with no reader at either is named in the PR's fail-before comment with the map's
 count of the tests reaching it, for a reviewer to ask for them (da_g6wye27f). `select` prints each file's hops. A `Web-Tests: all` commit trailer, or the
-`web-tests/all` label, selects by the map instead, below: adding the label runs the PR's current head again, with no
+`web-tests/all` label, selects by the map instead, below, or every web test file when the diff touches `crates/` too,
+to which the map has no edge (da_0chgsysg; not yet on a PR of `crates/`, docs and markdown alone, no migration or sync, whose gate skips the
+web before it reads either). Adding the label runs the PR's current head again, with no
 push, once the run in progress ends, and any other label runs nothing (da_0lu14yf9).
 A trailer naming test files (`Web-Tests: daystrip, nowpoint`, or `web/tests/daystrip.test.mjs`) adds them to the
 selection, every commit's adding up. A name no test file has fails `mq-check.sh` and CI's gate,

@@ -59,6 +59,8 @@
 // #2474 changed draft.ts and shell.ts, and the map ran 271 of 317 files. The
 // map's selection stays the escape: a `Web-Tests: all` trailer on a commit of
 // the PR, or DATUM_WEB_TESTS=all (ci.yml sets it for the `web-tests/all` label).
+// The map has no edge from crates/, so with a crates/ file changed too either
+// writes FULL (da_0chgsysg).
 // Between the two, a trailer naming test files (`Web-Tests: daystrip, nowpoint`,
 // or `web/tests/daystrip.test.mjs`) adds them to the selection (da_dynmxg7z);
 // every commit's trailers add up, and a name no test file has is refused, with
@@ -737,8 +739,9 @@ function select(mapPath, base, out) {
 		process.exit(UNKNOWN_TEST);
 	}
 	const all = process.env.DATUM_WEB_TESTS === 'all' || trailer;
-	if (all) console.log(`by the map, as asked (${trailer ? 'a Web-Tests: all trailer' : 'DATUM_WEB_TESTS=all'})`);
-	else console.log("the narrow rule (da-6akb0qt1): what this PR adds or edits and the tests naming a changed file or a module importing it, up to two hops; staging's full run tests the rest (a `Web-Tests: all` trailer or the web-tests/all label selects by the map, a `Web-Tests: <file>, <file>` one adds those)");
+	const everything = all && changed.some((p) => p.startsWith('crates/'));
+	if (all) console.log(`${everything ? 'every web test file' : 'by the map'}, as asked (${trailer ? 'a Web-Tests: all trailer' : 'DATUM_WEB_TESTS=all'})`);
+	else console.log("the narrow rule (da-6akb0qt1): what this PR adds or edits and the tests naming a changed file or a module importing it, up to two hops; staging's full run tests the rest (a `Web-Tests: all` trailer or the web-tests/all label selects by the map, or every file when crates/ changed, a `Web-Tests: <file>, <file>` one adds those)");
 	// Only a web change has readers to find: a crate's or a doc's reads no test file.
 	const reading = !all && changed.some((p) => p.startsWith('web/'));
 	const readers = all ? undefined : reading ? readersOf(tests, (t) => readFileSync(join(web, t), 'utf8')) : new Map();
@@ -747,7 +750,8 @@ function select(mapPath, base, out) {
 	const byFile = choose({ map, behind, changed, tests, acts, readers, importers });
 	let chosen = byFile;
 	// The narrow rule reads no map and no changed line.
-	if (all && map && !map.functions) console.log('by file: the map holds no functions');
+	if (everything) chosen = { ...byFile, full: ['all, and the diff touches crates/: every web test file (the map has no edge from crates/)'] };
+	else if (all && map && !map.functions) console.log('by file: the map holds no functions');
 	else if (all && map && !byFile.full) {
 		try {
 			chosen = choose({ map, behind, changed, tests, acts, narrow: narrowing(map, changedLines(map, base)) });

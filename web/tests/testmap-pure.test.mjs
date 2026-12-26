@@ -504,9 +504,9 @@ test('the skip rule takes the innermost function, the whole file outside any, an
 
 /**
  * `select` run in a throwaway repository whose PR branch makes `edit` to a.ts: its web.tests and stdout, for a map
- * holding `functions` or none. By the map unless `narrow`; `texts` the test files' own, `trailers` a line ending each of the PR's commits, `status` select's exit.
+ * holding `functions` or none. The edit is to each of `paths` where given. By the map unless `narrow`; `texts` the test files' own, `trailers` a line ending each of the PR's commits, `status` select's exit.
  */
-function selected(t, edit, { narrow = false, texts = {}, trailers = [''], status = 0 } = {}) {
+function selected(t, edit, { narrow = false, texts = {}, trailers = [''], status = 0, paths = [`web/${SOURCE}`] } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'datum-skip-'));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const work = join(dir, 'work');
@@ -520,13 +520,13 @@ function selected(t, edit, { narrow = false, texts = {}, trailers = [''], status
 	git('init', '-q', '-b', 'staging');
 	mkdirSync(join(work, 'web/scripts'), { recursive: true });
 	copyFileSync(fileURLToPath(new URL('../scripts/testmap.mjs', import.meta.url)), join(work, 'web/scripts/testmap.mjs'));
-	put(`web/${SOURCE}`, TEXT);
+	for (const p of [`web/${SOURCE}`, ...paths]) put(p, TEXT);
 	for (const f of Object.keys(FILES)) put(`web/${f}`, texts[f] ?? '');
 	git('add', '.');
 	git('commit', '-q', '-m', 'base');
 	const commit = git('rev-parse', 'HEAD');
 	git('checkout', '-q', '-b', 'pr');
-	put(`web/${SOURCE}`, edit(TEXT));
+	for (const p of paths) put(p, edit(TEXT));
 	for (const trailer of trailers) git('commit', '--allow-empty', '-qam', `pr${trailer && `\n\n${trailer}`}`);
 	return (functions = FUNCTIONS) => {
 		const mapPath = join(dir, 'map.json');
@@ -534,8 +534,8 @@ function selected(t, edit, { narrow = false, texts = {}, trailers = [''], status
 		const out = join(dir, 'sel');
 		const r = spawnSync(process.execPath, [join(work, 'web/scripts/testmap.mjs'), 'select', mapPath, 'staging', out], { cwd: work, env, encoding: 'utf8' });
 		assert.equal(r.status, status, r.stderr);
-		const listed = join(out, 'web.tests');
-		return { tests: status ? [] : readFileSync(listed, 'utf8').split('\n').filter(Boolean), stdout: r.stdout, stderr: r.stderr, out, unnamed: existsSync(join(out, 'UNNAMED')) ? readFileSync(join(out, 'UNNAMED'), 'utf8') : '' };
+		const written = (f) => (existsSync(join(out, f)) ? readFileSync(join(out, f), 'utf8') : '');
+		return { tests: written('web.tests').split('\n').filter(Boolean), full: written('FULL'), stdout: r.stdout, stderr: r.stderr, out, unnamed: written('UNNAMED') };
 	};
 }
 
@@ -668,6 +668,21 @@ test('select runs the narrow rule unless a Web-Tests: all trailer or DATUM_WEB_T
 	assert.deepEqual(asked.tests, BOOTS);
 	assert.match(asked.stdout, /by the map, as asked \(a Web-Tests: all trailer\)/);
 	assert.match(selected(t, edit, { texts })().stdout, /by the map, as asked \(DATUM_WEB_TESTS=all\)/);
+});
+
+test('«all» on a diff touching crates/ is every web test file, which the map has no edge to say (da_0chgsysg)', (t) => {
+	const crate = 'crates/datum-commands/src/commands/undo.rs';
+	const edit = (s) => s.replace('return x;', 'return x + 1;');
+	const why = 'all, and the diff touches crates/: every web test file (the map has no edge from crates/)\n';
+	for (const asked of [{ paths: [crate] }, { paths: [crate, `web/${SOURCE}`] }, { paths: [crate], narrow: true, trailers: ['Web-Tests: all'] }]) {
+		const r = selected(t, edit, asked)();
+		assert.equal(r.full, why);
+		assert.ok(r.stdout.includes(why), r.stdout);
+	}
+	const narrow = selected(t, edit, { paths: [crate], narrow: true })();
+	assert.deepEqual([narrow.full, narrow.tests], ['', []]);
+	const web = selected(t, edit)();
+	assert.deepEqual([web.full, web.tests], ['', BOOTS]);
 });
 
 test('a Web-Tests: trailer naming test files adds them to the selection, and a name of none is refused (da_dynmxg7z)', (t) => {

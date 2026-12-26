@@ -152,6 +152,11 @@ impl Repo {
 
     /// The gate's plan, as `role` would run it: (exit ok, stdout + stderr).
     fn plan(&self, role: &str, flags: &[&str]) -> (bool, String) {
+        self.plan_asking(role, flags, "")
+    }
+
+    /// `plan` with `web_tests` for DATUM_WEB_TESTS.
+    fn plan_asking(&self, role: &str, flags: &[&str], web_tests: &str) -> (bool, String) {
         // The gate reads cargo-nextest's presence, not what it does.
         let stubs = self.dir.join(".git/stubs");
         std::fs::create_dir_all(&stubs).unwrap();
@@ -173,6 +178,7 @@ impl Repo {
             .env_remove("GT_ROLE")
             .env_remove("MQ_BASE")
             .env_remove("MQ_FULL")
+            .env("DATUM_WEB_TESTS", web_tests)
             .env_remove("CI")
             .output()
             .unwrap();
@@ -494,6 +500,32 @@ fn the_flag_runs_the_whole_web_suite_whatever_the_diff() {
     }
 }
 
+/// da_0chgsysg: `DATUM_WEB_TESTS=all` beside a crate is the whole web suite, the Rust half still
+/// the selection; with no crate changed it selects by the map.
+#[test]
+fn all_asked_of_a_diff_touching_crates_runs_the_whole_web_suite() {
+    let repo = Repo::new("all-crates", 0);
+    repo.write("crates/a/src/lib.rs", "pub fn a() -> u8 {\n    2\n}\n");
+    repo.commit("the change");
+    assert!(!repo.can_plan().contains("web check and suite"));
+    let (ok, plan) = repo.plan_asking("daydumb/cans/x", &[], "all");
+    assert!(ok, "{plan}");
+    assert!(
+        plan.contains("the diff touches crates/: running the web check and suite"),
+        "{plan}"
+    );
+    assert!(plan.contains("one of two box-wide slots"), "{plan}");
+    assert!(plan.contains("-- --exact reaches_a"), "{plan}");
+
+    let web = Repo::new("all-web", 0);
+    web.write("web/src/a.ts", "changed\n");
+    web.commit("the change");
+    let (ok, plan) = web.plan_asking("daydumb/cans/x", &[], "all");
+    assert!(ok, "{plan}");
+    assert!(plan.contains("by the map, as asked"), "{plan}");
+    assert!(!plan.contains("web check and suite"), "{plan}");
+}
+
 /// A can's real gate, with `pnpm` and `cargo` a stub that says what it was given
 /// and then runs `then`: its child, for the test to signal its bash, and the path
 /// of what the stub said.
@@ -565,6 +597,7 @@ fn gate_home(
         .env_remove("GT_ROLE")
         .env_remove("MQ_BASE")
         .env_remove("MQ_FULL")
+        .env_remove("DATUM_WEB_TESTS")
         .env_remove("CI")
         .stdout(out.try_clone().unwrap())
         .stderr(out)
