@@ -777,6 +777,8 @@ describe('a pinch-zoomed page pans, it does not switch', () => {
 			async (app) => {
 				const { page } = app;
 				const cdp = await page.context().newCDPSession(page);
+				// Nothing behind the app: the drag right was seen to go back to `about:blank` in local runs (da_38m2uxnf).
+				await cdp.send('Page.resetNavigationHistory');
 				const zoom = async (pageScaleFactor) => {
 					await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor });
 					await page.waitForFunction((s) => visualViewport.scale === s && visualViewport.offsetLeft === 0, pageScaleFactor);

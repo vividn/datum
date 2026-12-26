@@ -73,8 +73,8 @@ A web test that answers a read through `setRunner` after a reload loses to a wid
 A web test pinch-zooms with CDP's `Emulation.setPageScaleFactor` (Chromium only), and a touch's points stay CSS px: zoomed, the
 browser pans the view under a drag and the point under the finger hardly moves until the view meets its edge, so drag
 toward the edge it rests at (`layout-swipe.test.mjs`, da_qy7a92jo).
-In a local run that drag may be Chromium's overscroll back, which lands the page on `about:blank` behind the app, not a
-missed tab: log `framenavigated` before reading the tabs (da_38m2uxnf).
+In some local runs a drag right there went back to `about:blank` behind the app, not to a missed tab: send CDP's
+`Page.resetNavigationHistory` first, and there is nothing to go back to (da_38m2uxnf).
 
 A web test that scrolls after a real touch panned the box waits for the pan's `scrollend` first, armed before the `touchEnd`:
 the coast after the lift goes on through a `scrollTo`, and moves the box off it again (`bar-strip.test.mjs`, da_z6vu8t64).
