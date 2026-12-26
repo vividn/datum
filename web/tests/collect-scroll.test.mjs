@@ -16,8 +16,9 @@ after(stopApp);
 
 // The second SE, 375×667: on the first, 320×568, the tutorial's collect is a third shorter since da-je8ju, two rows at
 // the smallest zoom, and the café's five overrun it however small, so «rows that fit» could not be played there.
-// 12px taller since the input row is (da_ljl0j4av): at 667 the third row is 3px short of its room.
-const PHONE = { device: devices['iPhone SE (3rd gen)'], viewport: { width: 375, height: 679 }, resize: true, query: '?db=tutorial' };
+// 33px taller: the third row needs 67px of room, which a lesson's collect has from 684 up since its screen is the
+// scroller's alone (da_enphdctq); at 679 it has 66.
+const PHONE = { device: devices['iPhone SE (3rd gen)'], viewport: { width: 375, height: 700 }, resize: true, query: '?db=tutorial' };
 const TAB = 'moment';
 const FIELDS = `[data-pane="${TAB}-fields"]`;
 const SCROLLER = 'section.holder.root > .content';
