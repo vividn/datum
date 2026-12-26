@@ -247,13 +247,15 @@ describe('collect out of modify mode', () => {
 			assert.equal(await page.locator(ROOM).getAttribute('data-pans'), 'x', 'the rows run past the room, so a finger pans them');
 			const holdOpen = async () => {
 				// The field nearest the rows' middle, which a swipe before it cannot
-				// have panned out of view as it may the first (da-ywxa0).
+				// have panned out of view as it may the first (da-ywxa0). Its middle
+				// may be, the columns standing wider apart than the room: then the
+				// finger goes on the part still in it (da_u75nk6vj).
 				const box = await rowsBox(page);
 				const [field, at] = await page.locator(`${ROOM} .spot.shelf button[data-field]`).evaluateAll((all, c) => {
 					const mid = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
 					const near = all.reduce((a, b) => (Math.hypot(mid(a).x - c.x, mid(a).y - c.y) <= Math.hypot(mid(b).x - c.x, mid(b).y - c.y) ? a : b));
-					return [near.dataset.field, mid(near)];
-				}, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+					return [near.dataset.field, { x: Math.min(Math.max(mid(near).x, c.left), c.right), y: mid(near).y }];
+				}, { x: box.x + box.width / 2, y: box.y + box.height / 2, left: box.x, right: box.x + box.width - 16 });
 				// So a hold that fails says which it was: a finger off the field, or a hold on it that opened nothing.
 				const under = await page.evaluate(({ x, y }) => { const el = document.elementFromPoint(x, y); return el?.closest('[data-field]')?.dataset.field ?? el?.outerHTML.slice(0, 80) ?? null; }, at);
 				assert.equal(under, field, `the finger at (${Math.round(at.x)},${Math.round(at.y)}) lands on ${field}`);
