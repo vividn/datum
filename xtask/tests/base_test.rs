@@ -1,8 +1,10 @@
 //! scripts/base-test.sh (da_qtffywgm) on a fixture repo whose vite and wasm
 //! module are stubs and whose runner is `node --test`: a test the head breaks
-//! fails in the head's column alone, one red on staging too in both, and a base
-//! with another lockfile is refused. No worktree outlives a run.
+//! fails in the head's column alone, whether its web/ or its crates broke it, one
+//! red on staging too in both, and a base with another lockfile gets its own
+//! install. No worktree or cargo output outlives a run.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -25,14 +27,21 @@ impl Repo {
             "scripts/base-test.sh",
             &std::fs::read_to_string(script).unwrap(),
         );
-        repo.write(".gitignore", "node_modules/\nwasm/\n/tmp/\n");
+        repo.write(".gitignore", "node_modules/\nwasm/\n/target/\n/tmp/\n");
         repo.write("web/pnpm-lock.yaml", "lock\n");
         repo.write("web/node_modules/.pnpm/lock.yaml", "lock\n");
         repo.write("web/node_modules/vite/bin/vite.js", "");
-        repo.write("web/src/lib/wasm/SOURCE", "");
+        repo.write("crates/value", "1");
         repo.write(
             "web/scripts/ensure-wasm.mjs",
-            "console.log('ensure-wasm: kept');\n",
+            "import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';\n\
+             const web = import.meta.dirname + '/..', dir = web + '/src/lib/wasm';\n\
+             const crates = readFileSync(web + '/../crates/value', 'utf8');\n\
+             const kept = existsSync(dir + '/value') && readFileSync(dir + '/value', 'utf8') === crates;\n\
+             mkdirSync(dir, { recursive: true });\n\
+             writeFileSync(dir + '/value', crates);\n\
+             if (!kept) mkdirSync(process.env.CARGO_TARGET_DIR ?? web + '/../target', { recursive: true });\n\
+             console.log('ensure-wasm: ' + (kept ? 'kept' : 'built'));\n",
         );
         repo.write(
             "web/scripts/test.mjs",
@@ -50,9 +59,20 @@ impl Repo {
              import { readFileSync } from 'node:fs';\n\
              test('the value is one', () => {\n\
              \tassert.equal(readFileSync('value', 'utf8'), '1');\n\
+             \tassert.equal(readFileSync('src/lib/wasm/value', 'utf8'), '1');\n\
              });\n",
         );
         repo.write("web/value", "1");
+        // Beside the repo's own files, so that a commit holds it.
+        repo.write(
+            "bin/pnpm",
+            "#!/bin/sh\n\
+             [ \"$1\" = store ] && echo /store && exit\n\
+             echo \"$PWD $*\"\n\
+             mkdir -p node_modules/vite/bin && : > node_modules/vite/bin/vite.js\n",
+        );
+        let pnpm = repo.0.join("bin/pnpm");
+        std::fs::set_permissions(pnpm, std::fs::Permissions::from_mode(0o755)).unwrap();
         repo.git(&["init", "-q"]);
         repo.commit();
         repo.staging_here();
@@ -100,6 +120,15 @@ impl Repo {
             .cmd("bash")
             .args(["scripts/base-test.sh", "web/tests/v.test.mjs", "x2"])
             .env("TMPDIR", self.0.join("tmp"))
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    self.0.join("bin").display(),
+                    std::env::var("PATH").unwrap()
+                ),
+            )
+            .env_remove("CARGO_TARGET_DIR")
             .env_remove("NODE_OPTIONS")
             .output()
             .unwrap();
@@ -109,6 +138,11 @@ impl Repo {
             1,
             "a worktree is left: {said}"
         );
+        let left = std::fs::read_dir(self.0.join("target"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(left, ["toolchains"], "cargo output is left: {said}");
         (out.status.code(), said.into_owned())
     }
 }
@@ -147,17 +181,30 @@ fn a_test_red_on_staging_too_fails_in_both() {
 }
 
 #[test]
-fn a_base_with_another_lockfile_is_refused() {
+fn a_break_in_the_heads_crates_fails_in_its_column_alone() {
+    let repo = Repo::new("crates");
+    repo.write("crates/value", "2");
+    repo.commit();
+    let (code, said) = repo.run();
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(failed(&said), "failed 0 of 2 2 of 2", "{said}");
+}
+
+#[test]
+fn a_base_with_another_lockfile_gets_its_own_install() {
     let repo = Repo::new("lock");
     repo.write("web/pnpm-lock.yaml", "newer\n");
     repo.write("web/node_modules/.pnpm/lock.yaml", "newer\n");
     repo.commit();
     let (code, said) = repo.run();
-    assert_eq!(code, Some(2), "{said}");
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(failed(&said), "failed 0 of 2 0 of 2", "{said}");
+    let logs = std::fs::read_dir(repo.0.join("tmp")).unwrap();
+    let logs = logs.last().unwrap().unwrap().path();
+    let base = std::fs::read_to_string(logs.join("base-install.log")).unwrap();
     assert!(
-        said.contains("can't: the base's") && said.contains("pnpm-lock.yaml"),
-        "{said}"
+        base.contains("/base/web install --frozen-lockfile --offline --store-dir /store"),
+        "{base}"
     );
-    let left = std::fs::read_dir(repo.0.join("tmp")).unwrap().count();
-    assert_eq!(left, 0, "a refused run leaves its directory");
+    assert!(!logs.join("head-install.log").exists(), "{said}");
 }

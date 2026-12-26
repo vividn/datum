@@ -99,6 +99,8 @@ already out, or kept from before, on the main thread, and the worker never sees 
 
 «Is this red mine?», of a web test: `scripts/base-test.sh tests/<file>.test.mjs [xN] [--staging]` runs it N times at the merge
 base (or staging's tip) and N at HEAD, each in a clean worktree, and shows both columns with the box's load (da_qtffywgm).
+A side whose lockfile or crates are not the checkout's gets its own offline install or wasm module, which can take minutes
+to build (da_4srdtncx).
 
 Install the browsers with `pnpm exec playwright install` in `web/`, never `npx`: npx's newer Playwright fetches other
 builds and removes the pinned ones as unused.

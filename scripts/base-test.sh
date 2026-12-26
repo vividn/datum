@@ -6,10 +6,12 @@
 #
 # --staging takes origin/staging's tip as the base. Each side is a clean
 # worktree of its own, built once, and the runs go one at a time, base then
-# head, so the box's load falls on both alike. Both borrow this checkout's
-# node_modules and wasm module (a can's pnpm store is read-only), so a base with
-# another lockfile or other crates is refused, never installed or built for. It gives no verdict: the two columns are the answer, with the load
-# each run started at, since on a loaded box a web test times out on its own.
+# head, so the box's load falls on both alike. A side borrows this checkout's
+# node_modules, wasm module and native datum where its lockfile and crates are
+# the same, and else has its own: an offline pnpm install, and the module its
+# ensure-wasm.mjs fetches or builds (minutes) (da_4srdtncx). It gives no
+# verdict: the two columns are the answer, with the load each run started at,
+# since on a loaded box a web test times out on its own.
 #
 # A run is web/scripts/test.mjs's, whose own retry of a failed file is neither
 # read nor counted, though a FAIL's seconds hold it.
@@ -35,33 +37,49 @@ if [ -n "$staging" ]; then sha[base]=$(git rev-parse origin/staging); else sha[b
 for s in base head; do
     git cat-file -e "${sha[$s]}:web/$file" 2>/dev/null || die "$file is not in the $s (${sha[$s]:0:9}): nothing to compare"
 done
-[ -d web/node_modules ] || die "no web/node_modules to borrow: run pnpm install in web/ first"
 node web/scripts/ensure-wasm.mjs
 git diff --quiet "${sha[base]}" HEAD -- "web/$file" || echo "base-test: $file differs between the two: each side runs its own"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/base-test.XXXXXX")
+# A side's own cargo output: on disk beside this checkout's, as /tmp may be memory.
+target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
+own=$target/${tmp##*/}
 trap 'for s in base head; do git worktree remove --force "$tmp/$s" 2>/dev/null || true; done
+    rm -rf "${own:?}"
     compgen -G "$tmp/*.log" >/dev/null || rm -rf "${tmp:?}"' EXIT
 trap 'exit 130' INT TERM HUP
 echo "$file" > "$tmp/only"
+mkdir -p target/toolchains
+declare -A cargo
 for s in base head; do
     git worktree add -q --detach "$tmp/$s" "${sha[$s]}"
-    cmp -s web/node_modules/.pnpm/lock.yaml "$tmp/$s/web/pnpm-lock.yaml" ||
-        die "can't: the $s's (${sha[$s]:0:9}) web/pnpm-lock.yaml is not the one web/node_modules was installed from"
-    # Not $app and .vite-temp, which svelte-kit and vite write for one tree.
-    mkdir -p "$tmp/$s/web/node_modules" "$tmp/$s/web/src/lib/wasm"
-    ln -s "$root"/web/node_modules/{.bin,.pnpm,@*,[a-z]*} "$tmp/$s/web/node_modules/"
+    mkdir -p "$tmp/$s/web/node_modules" "$tmp/$s/web/src/lib/wasm" "$tmp/$s/target"
+    ln -s "$root/target/toolchains" "$tmp/$s/target/"
+    if cmp -s web/node_modules/.pnpm/lock.yaml "$tmp/$s/web/pnpm-lock.yaml"; then
+        # Not $app and .vite-temp, which svelte-kit and vite write for one tree.
+        ln -s "$root"/web/node_modules/{.bin,.pnpm,@*,[a-z]*} "$tmp/$s/web/node_modules/"
+    else
+        echo "$s: its own pnpm install, for its own lockfile"
+        store=$(cd web && pnpm store path) # pnpm takes another store in another filesystem
+        (cd "$tmp/$s/web" && pnpm install --frozen-lockfile --offline --store-dir "$store") > "$tmp/$s-install.log" 2>&1 ||
+            { tail -20 "$tmp/$s-install.log"; die "the $s's packages did not install: $tmp/$s-install.log"; }
+    fi
     cp -p web/src/lib/wasm/* "$tmp/$s/web/src/lib/wasm/"
-    # Anything but «kept» is another module than this checkout's, whose native
-    # `datum` the sync tests would still run.
-    wasm=$(node "$tmp/$s/web/scripts/ensure-wasm.mjs" --fetch-only) || true
-    [[ $wasm == *"ensure-wasm: kept"* ]] || die "can't: the $s's (${sha[$s]:0:9}) crates are not the ones this checkout's wasm module was built from"
+    echo "$s: its wasm module"
+    CARGO_TARGET_DIR=$own/$s node "$tmp/$s/web/scripts/ensure-wasm.mjs" 2>&1 | tee "$tmp/$s-wasm.log" | grep --line-buffered '^ensure-wasm: ' ||
+        { tail -20 "$tmp/$s-wasm.log"; die "the $s's wasm module did not build: $tmp/$s-wasm.log"; }
+    # «kept»: its crates are this checkout's. Else the sync tests, which pair
+    # with a native `datum`, need its own of that too.
+    cargo[$s]=$own/$s
+    from=$tmp/$s
+    if grep -q '^ensure-wasm: kept' "$tmp/$s-wasm.log"; then
+        cargo[$s]=$target
+        from=$root
+    fi
+    if grep -q 'support/sync' "$tmp/$s/web/$file"; then
+        (cd "$from" && CARGO_TARGET_DIR=${cargo[$s]} cargo build -q --locked -p datum-cli) || die "the $s's native datum did not build"
+    fi
 done
-
-# The sync tests pair with a native `datum`, which both sides take from here.
-export CARGO_TARGET_DIR
-CARGO_TARGET_DIR=$(realpath -m "${CARGO_TARGET_DIR:-target}")
-if grep -q 'support/sync' "$tmp"/{base,head}/web/"$file"; then cargo build -q --locked -p datum-cli; fi
 
 declare -A pid
 for s in base head; do
@@ -101,7 +119,7 @@ for i in $(seq "$n"); do
     for s in base head; do
         log=$tmp/$s-$i.log load=$(cut -d' ' -f1 /proc/loadavg) t=$SECONDS code=0
         # No known flake: a listed file that passes its retry would exit 0.
-        (cd "$tmp/$s/web" && DATUM_KNOWN_FLAKES=/dev/null DATUM_TEST_ONLY="$tmp/only" node scripts/test.mjs) > "$log" 2>&1 || code=$?
+        (cd "$tmp/$s/web" && CARGO_TARGET_DIR=${cargo[$s]} DATUM_KNOWN_FLAKES=/dev/null DATUM_TEST_ONLY="$tmp/only" node scripts/test.mjs) > "$log" 2>&1 || code=$?
         said=$(failures "$log")
         if ! grep -q 'slowest first' "$log"; then
             mark='no result' said=$(tail -20 "$log")
