@@ -89,8 +89,9 @@ file it skipped; staging's full web run catches what it misses.
 A PR's CI runs no web suite for a change under `crates/` (da-q587o): one that
 changes only `crates/`, docs and markdown runs none and only checks that the
 CLI still compiles for datum.day (`node web/scripts/build-cli-wasm.mjs
---check`), and one that also changes `web/` runs the web tests its `web/`
-change selects. A change under `crates/datum-core/src/migrations/` also runs
+--check`) unless it asks for «all» by the label or the trailer (da_odo711qe),
+and one that also changes `web/` runs the web tests its `web/` change
+selects. A change under `crates/datum-core/src/migrations/` also runs
 the web tests that upgrade a file (`UPGRADE_TESTS` in `web/scripts/testmap.mjs`,
 da-ako1r), as a schema bump reaches every browser's next open, and one to
 datum.day's sync store (`crates/datum-sync-wire/src/`, core's `db/sync*`, the

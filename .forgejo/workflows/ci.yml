@@ -309,8 +309,10 @@ jobs:
       # rust-toolchain.toml, .forgejo/, kits/, tests/fixtures/, and
       # crates/datum-cli/tests/fixtures/, which web/tests/dbio.test.mjs reads.
       # Markdown under web/ runs too (web/static/ is served), and so does an
-      # empty diff. Every push runs everything — to main, and to staging, whose
-      # green commit is what main is promoted to (ct-yesk). WEB is always set
+      # empty diff. So does a crates/ change that asks for «all», by the label or
+      # the trailer the selection below reads (da_odo711qe). Every push
+      # runs everything — to main, and to staging, whose green commit
+      # is what main is promoted to (ct-yesk). WEB is always set
       # and the web steps test `== '1'`: an expression compares loosely, so an
       # UNSET env.WEB equals '0' and `!= '0'` would skip them on a push.
       - name: Can this change reach the web?
@@ -318,12 +320,17 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
+          DATUM_WEB_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'web-tests/all') && 'all' || '' }}
         run: |
           set -euo pipefail
           if [ "$EVENT" != pull_request ]; then echo "WEB=1" >> "$GITHUB_ENV"; exit 0; fi
           git fetch -q --no-tags --unshallow origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
           files=$(git diff --name-only "origin/$BASE...HEAD")
-          if [ -n "$files" ] && ! grep -qvE '^crates/|^docs/|\.md$|^scripts/mq-check\.sh$' <<<"$files" \
+          asked="$DATUM_WEB_TESTS"$'\n'$(git log --format='%(trailers:key=Web-Tests,valueonly,unfold)' "origin/$BASE..HEAD")
+          if grep -q '^crates/' <<<"$files" && grep -qiE '(^|,)[[:space:]]*all[[:space:]]*(,|$)' <<<"$asked"; then
+            echo "WEB=1" >> "$GITHUB_ENV"
+            echo "web suite runs: crates/ changed, and «all» is asked"
+          elif [ -n "$files" ] && ! grep -qvE '^crates/|^docs/|\.md$|^scripts/mq-check\.sh$' <<<"$files" \
             && ! grep -qE '^web/|^crates/datum-cli/tests/fixtures/|^crates/datum-core/src/migrations/|^crates/datum-sync-wire/src/|^crates/datum-core/src/db/sync|^crates/datum-commands/src/commands/sync' <<<"$files"; then
             echo "WEB=0" >> "$GITHUB_ENV"
             if grep -vE '^crates/[^/]+/tests/' <<<"$files" | grep -qE '^crates/'; then
