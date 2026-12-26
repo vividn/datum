@@ -291,7 +291,20 @@ describe('rows from height', () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
-				await seed(app, 40);
+				// Under the cap, and more than any step holds: the rows held are a
+				// count of their own at each n, so a stale one is not taken for it.
+				const total = 250;
+				await seed(app, total);
+				await atRest(page);
+				// A new box is a new listing laid, even at the same count: its rows
+				// are `aria-busy` until the page above is in.
+				await page.evaluate((tail) => {
+					window.__redraws = 0;
+					new MutationObserver(() => {
+						if (document.querySelector(tail).ariaBusy === 'true') window.__redraws++;
+					}).observe(document.querySelector(tail), { attributeFilter: ['aria-busy'] });
+				}, BUSY.replace('[aria-busy="true"]', ''));
+				const redraws = () => page.evaluate(() => window.__redraws);
 				let hair = Infinity;
 				let from = null;
 				let crossed = false;
@@ -300,12 +313,15 @@ describe('rows from height', () => {
 				// change (da-mwp4m, da-7xp82, da_vmp1152r each left 790 to 870 short
 				// of a row).
 				for (let height = 790; height <= 1000 && !(crossed && hair < 0.5); height++) {
+					const before = await redraws();
 					await page.setViewportSize({ width: 1280, height });
-					// Two frames: the box is laid out at the new size, so the
-					// pane is not found at rest in the box it is leaving.
-					await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+					// The pane hears the new box 150 ms late (`SETTLE_MS`): until
+					// then it is at rest with the rows of the box before.
+					await until(redraws, (n) => n > before).catch(async () => {
+						assert.fail(`1280x${height}: no redraw at the new height; the pane holds ${await rowCount(page)} rows`);
+					});
 					const g = await atRest(page);
-					assertFits(g, `1280x${height}`, 40);
+					assertFits(g, `1280x${height}`, total);
 					hair = Math.min(hair, g.box - g.head - g.n * g.row);
 					from ??= g.box;
 					crossed = g.box - from > g.row;
@@ -313,7 +329,8 @@ describe('rows from height', () => {
 				assert.ok(crossed, `the sweep did not cross a row`);
 				assert.ok(hair < 0.5, `no step landed within half a pixel past an edge (closest ${hair}px)`);
 			},
-			{ viewport: { width: 1280, height: 790 } }
+			// A pixel short of the first step, so that it too is a resize.
+			{ viewport: { width: 1280, height: 789 } }
 		);
 	});
 });
