@@ -56,3 +56,25 @@ test('view, one update, and revert to a past version', async () => {
 		{ viewport: { width: 1280, height: 1200 } }
 	);
 });
+
+test('opening an entry’s sheet leaves `_LAST` where it was', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			assert.equal((await app.runLine('moment coffee -y -t 10:00 kind=latte')).code, 0);
+			assert.equal((await app.runLine('moment tea -y -t 11:00')).code, 0);
+			await app.reload();
+			const last = async () => (await app.run(['get', '_LAST::hid'])).stdout.trim();
+			const was = await last();
+			const row = page.locator(`${PANE} tbody tr`, { hasText: 'coffee' });
+			await until(() => row.count(), (n) => n === 1, 30000);
+			await row.click();
+			await page.locator(`${PANE} .tools [data-command="view"]`).click();
+			const sheet = page.locator(SHEET);
+			await until(() => sheet.locator('.keys').innerText(), (t) => t.includes('latte'), 30000);
+			assert.notEqual(await sheet.getAttribute('data-entry-sheet'), was);
+			assert.equal(await last(), was);
+		},
+		{ viewport: { width: 1280, height: 1200 } }
+	);
+});

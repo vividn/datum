@@ -53,7 +53,11 @@
 	const differs = (key: string) => (entries.length > 1 && before[key] === '' ? 'they differ' : undefined);
 
 	async function load(): Promise<void> {
-		const [got, past] = await Promise.all([run(entryArgv(ids)), run(entriesHistoryArgv(hids))]);
+		// The page's own look at them, so `_LAST` stays where the person left it; `history` never moves it.
+		const [got, past] = await Promise.all([
+			run(entryArgv(ids), undefined, undefined, undefined, undefined, ['DATUM_NOT_UNDOABLE=1']),
+			run(entriesHistoryArgv(hids))
+		]);
 		if (got.code !== 0) return void (error = got.stderr || `no entry ${ids}`);
 		try {
 			// A document each, one after another.
