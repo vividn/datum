@@ -44,6 +44,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 step 'cargo build --workspace --all-targets'
 cargo build --workspace --all-targets
 
+# For mq-check.sh's last line: whose whole tests ran.
+[[ "${1:-}" == --no-tests || -z "${MQ_CRATES:-}" ]] || echo all >"$MQ_CRATES"
 if [[ "${1:-}" == --no-tests ]]; then
     printf '\nTest run left to the caller.\n'
 elif command -v cargo-nextest >/dev/null 2>&1; then

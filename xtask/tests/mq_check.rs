@@ -61,6 +61,8 @@ impl Repo {
         }
         repo.write("crates/a/src/lib.rs", "pub fn a() -> u8 {\n    1\n}\n");
         repo.write("crates/a/tests/t.rs", "#[test]\nfn old() {}\n");
+        repo.write("crates/a/Cargo.toml", "");
+        repo.write("crates/b/Cargo.toml", "");
         let mut reached = vec!["tests/a.test.mjs".to_string()];
         reached.extend((0..reaching).map(|i| format!("tests/many{i}.test.mjs")));
         let others = ["tree", "tutorial", "b"].map(|t| format!("tests/{t}.test.mjs"));
@@ -623,6 +625,72 @@ fn a_killed_gate_does_not_log_as_passed() {
     assert!(log.contains("s exit=143 load="), "{log}");
 }
 
+/// The last line of what the gate said, run on stubs that run `then`.
+fn last_line(repo: &Repo, then: &str, flags: &[&str]) -> String {
+    let (mut child, _) = gate_with(repo, then, flags);
+    child.wait().unwrap();
+    let out = std::fs::read_to_string(repo.dir.join(".git/gate.out")).unwrap();
+    out.lines().last().unwrap().to_string()
+}
+
+/// da_7zppy4gm: two changes green here were reverted by tests this gate had not run,
+/// and their cans wrote «all passed». The fixture has 4 web test files and 2 crates.
+#[test]
+fn the_last_line_says_what_ran_and_what_did_not() {
+    let repo = Repo::new("last-line", 0);
+    repo.write("web/tests/b.test.mjs", "// edited\n");
+    repo.commit("one web test file");
+    assert_eq!(
+        repo.can_plan().lines().last().unwrap(),
+        "mq-check: would run 1 web test files, 0 Rust tests; NOT run here: 3 web test files, 2 crates, left to CI"
+    );
+
+    // The suite's own record, not the plan, is what counts: here two files, then red.
+    let some = "[ -z \"$DATUM_TEST_RAN\" ] || { printf 'tests/a.test.mjs\\ntests/b.test.mjs\\n' >\"$DATUM_TEST_RAN\"; exit 7; }";
+    assert_eq!(
+        last_line(&repo, some, &["--full"]),
+        "mq-check: FAILED (exit 7); ran 2 web test files (NOT passed), 0 Rust tests; NOT run here: 2 web test files, 2 crates, left to CI"
+    );
+}
+
+#[test]
+fn a_full_run_of_everything_leaves_the_e2e_full_cohort_alone() {
+    let repo = Repo::new("last-line-full", 0);
+    repo.write("scripts/check-changed.sh", "echo all >\"$MQ_CRATES\"\n");
+    repo.commit("a stub battery");
+    repo.write("crates/a/src/lib.rs", "// changed\n");
+    repo.commit("the change");
+    let every = "[ -z \"$DATUM_TEST_RAN\" ] || find tests -name '*.test.mjs' >\"$DATUM_TEST_RAN\"";
+    assert_eq!(
+        last_line(&repo, every, &["--full"]),
+        "mq-check: ran 4 web test files (passed), 2 crates' Rust tests (passed); NOT run here: the e2e-full cohort, left to CI"
+    );
+    repo.write(
+        "scripts/check-changed.sh",
+        "echo 1 >\"$MQ_CRATES\"; exit 5\n",
+    );
+    assert_eq!(
+        last_line(&repo, every, &["--full"]),
+        "mq-check: FAILED (exit 5); ran 0 web test files, 1 crates' Rust tests (NOT passed); NOT run here: 4 web test files, 1 crates and the e2e-full cohort, left to CI"
+    );
+}
+
+/// A selection's count is nextest's own, colored or not: a name no test has runs none.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn a_selections_last_line_counts_what_nextest_ran() {
+    let summary = r"\033[32;1m     Summary\033[0m [   0.1s] \033[1m7\033[0m tests run: 7 passed, 90 skipped\n";
+    let installs = format!(
+        "v=9.9.9\nprintf '%s\\n' 'echo release: 9.9.9' \"printf '{summary}'\" >$CARGO_HOME/bin/cargo-nextest\nchmod +x $CARGO_HOME/bin/cargo-nextest\n"
+    );
+    let (_repo, out) = gate_without_nextest("last-line-nextest", &installs, &[]);
+    assert_eq!(
+        out.lines().last().unwrap(),
+        "mq-check: ran 0 web test files, 7 Rust tests (passed); NOT run here: 4 web test files, the other Rust tests of 2 crates, left to CI",
+        "{out}"
+    );
+}
+
 #[test]
 fn a_dry_run_logs_nothing() {
     let repo = Repo::new("gate-none", 0);
@@ -645,7 +713,7 @@ fn gate_without_nextest(case: &str, installer: &str, flags: &[&str]) -> (Repo, S
     repo.commit("the change");
     let home = repo.dir.join(".git/cargo-home");
     let then = format!(
-        "[ \"$1\" != nextest ] || exec {}/bin/cargo-nextest",
+        "[ \"$7\" != select ] || {{ mkdir -p \"${{10}}\"; echo reaches_a >\"${{10}}/workspace.tests\"; }}\n[ \"$1\" != nextest ] || exec {}/bin/cargo-nextest",
         home.display()
     );
     let (mut child, _) = gate_home(&repo, &then, flags, None, &home);

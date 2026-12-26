@@ -418,19 +418,21 @@ test('fails', () => { throw new Error('always'); });
 
 	// da-e0gtq: a PR's selection. Not passed on, or a run THIS file starts
 	// would take the PR's list for its own and run nothing.
-	test('DATUM_TEST_ONLY runs the files it lists alone, and keeps the list to itself', (t) => {
+	test('DATUM_TEST_ONLY runs the files it lists alone, DATUM_TEST_RAN gets those that ran, and both stay its own', (t) => {
 		const dir = mkdtempSync(join(tmpdir(), 'datum-only-'));
 		t.after(() => rmSync(dir, { recursive: true, force: true }));
 		const list = join(dir, 'web.tests');
 		writeFileSync(list, 'tests/picked.test.mjs\n');
 		const picked = `import test from 'node:test';
 import assert from 'node:assert/strict';
-test('sees no list', () => assert.equal(process.env.DATUM_TEST_ONLY, undefined));
+test('sees no list', () => assert.equal(process.env.DATUM_TEST_ONLY ?? process.env.DATUM_TEST_RAN, undefined));
 `;
-		const { code, out } = suite({ 'picked.test.mjs': picked, 'other.test.mjs': always }, '', { DATUM_TEST_ONLY: list });
+		const ran = join(dir, 'web.ran');
+		const { code, out } = suite({ 'picked.test.mjs': picked, 'other.test.mjs': always }, '', { DATUM_TEST_ONLY: list, DATUM_TEST_RAN: ran });
 		assert.match(out, /^test: 1 of 2 files, the ones this change reaches/m);
 		assert.match(out, /^ +[\d.]+ s +tests\/picked\.test\.mjs$/m);
 		assert.doesNotMatch(out, /other\.test\.mjs/);
 		assert.equal(code, 0, out);
+		assert.equal(readFileSync(ran, 'utf8'), 'tests/picked.test.mjs\n');
 	});
 });

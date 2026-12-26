@@ -14,6 +14,7 @@ A can's gate runs six web files at nice 10, whatever the caller pinned, and adds
 line to `$TMPDIR/datum-gates.log`. So run the gate, `--full` if you need the whole
 suite, rather than `pnpm test` with `DATUM_TEST_CONCURRENCY` pinned, which that log
 never sees.
+Its last line, on a red run too, says what ran and what did not, «NOT run here: …, left to CI»: take your closing words from it (da_7zppy4gm).
 `node web/scripts/test.mjs` runs against the build already in `web/build`; `pnpm test` (and the gate) builds first, so
 after a `web/src/` edit run one of those, or `DATUM_TEST_LEVERS=1 pnpm run build`, before `test.mjs`, which refuses a
 build made without the levers (da_1tt0reyh).

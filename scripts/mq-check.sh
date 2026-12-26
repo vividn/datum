@@ -51,6 +51,48 @@ for arg in "$@"; do
   esac
 done
 
+# The last line of every run, a red or killed one too: what ran and what did not
+# (da_7zppy4gm), since a can takes its closing words from the last thing it reads.
+# Each half is what ran itself recorded: the web files as they completed, nextest's
+# own counts, the crates whose whole tests check-changed.sh came to. `web_red` and
+# `rust_red` are set while a half's tests run, so an exit there leaves them set.
+sel="$(mktemp -d)"
+web_red= rust_red= rust_asked=
+summary() {
+  local all ran crates n rust rest verb=ran
+  all="$(cd web && find tests -name '*.test.mjs' | sort)"
+  ran="$(sort -u "$sel/web.ran" 2>/dev/null | comm -12 - <(echo "$all") | grep -c . || true)"
+  all="$(grep -c . <<<"$all" || true)"
+  crates="$(git ls-files '*/Cargo.toml' | wc -l)"
+  if [ -e "$sel/crates.ran" ]; then
+    n="$(cat "$sel/crates.ran")"
+    [ "$n" != all ] || n=$crates
+    rust="$n crates' Rust tests" rest="the e2e-full cohort"
+    [ "$n" = "$crates" ] || rest="$((crates - n)) crates and $rest"
+  elif [ -n "$dry" ] && [ -n "$rust_asked" ]; then
+    rust="the closure's crates' Rust tests" rest="the crates outside it and the e2e-full cohort"
+  else
+    n="$(sed 's/\x1b\[[0-9;]*m//g' "$sel/nextest.log" 2>/dev/null | awk '$1 == "Summary" && match($0, /[0-9]+(\/[0-9]+)? tests? run/) { n += substr($0, RSTART) } END { print n + 0 }')"
+    rust="$n Rust tests" rest="the other Rust tests of $crates crates"
+    [ "$n" != 0 ] || rest="$crates crates"
+  fi
+  [ "$ran" = "$all" ] || rest="$((all - ran)) web test files, $rest"
+  if [ -n "$dry" ]; then
+    verb="would run" ran="$ran web test files"
+  else
+    ran="$ran web test files$(verdict "$ran" "$web_red")" rust="$rust$(verdict "${n:-0}" "$rust_red")"
+  fi
+  [ "$1" = 0 ] || verb="FAILED (exit $1); $verb"
+  echo "mq-check: $verb $ran, $rust; NOT run here: $rest, left to CI"
+}
+verdict() { if [ -n "$2" ]; then echo " (NOT passed)"; elif [ "$1" != 0 ]; then echo " (passed)"; fi; }
+gate_start=
+trap 'code=$?; [ -z "$gate_start" ] || { echo "$(date -Is) $role ran=$((SECONDS - gate_start))s exit=$code load=$(cut -d" " -f1 /proc/loadavg)" >>"${TMPDIR:-/tmp}/datum-gates.log"; } 2>/dev/null || true; summary "$code" || true; rm -rf "$sel"' EXIT
+# Left to itself a killed bash runs that trap with the last command's status.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # Who runs it decides how hard it may press on the box. The refinery's verdict
 # (role `<kiez>/alchemiter`) names its own numbers, so its files are not the
 # cans'; its whole web suite still takes a slot below, as any does. A can sharing the box runs the same gate before
@@ -171,8 +213,6 @@ web="$(printf '%s\n' "$changed" | grep -E '^web/|^crates/datum-core/src/migratio
 # No path says which web tests a crate's change reaches, so --full asks none (da_v1ms9zv0).
 [ -z "$full" ] || web=all
 
-sel="$(mktemp -d)"
-trap 'rm -rf "$sel"' EXIT
 [ -z "$integration" ] || echo "mq-check: this is a PR into $integration, read against $pr_base"
 
 # What CI's `cargo nextest` steps run, read from `testmap select`'s lists: its
@@ -181,7 +221,7 @@ rust_tests() {
   git show origin/testmap:testmap.json >"$sel/testmap.json" 2>/dev/null || { rm -f "$sel/testmap.json"; echo "mq-check: no testmap branch"; }
   ${MQ_XTASK:-cargo run -q -p xtask --} testmap select "$sel/testmap.json" "$pr_base" "$sel/rust" ||
     { mkdir -p "$sel/rust"; echo "the selection failed" >"$sel/rust/FULL"; }
-  local cohort names new run
+  local cohort names=() new run
   for cohort in workspace e2e-full; do
     run=(cargo nextest run --workspace --no-fail-fast --no-tests=pass)
     [ "$cohort" = workspace ] || run=(cargo nextest run -p datum-commands --test e2e --features e2e-full --no-fail-fast --no-tests=pass)
@@ -198,7 +238,14 @@ rust_tests() {
       run+=("${new[@]}" -- --exact "${names[@]}")
     fi
     echo "mq-check: Rust tests ($cohort): ${run[*]}"
-    [ -n "$dry" ] || "${run[@]}"
+    if [ -n "$dry" ]; then
+      [ "$cohort" = workspace ] || new=() # asked of both cohorts, planned once
+      echo "Summary $((${#new[@]} + ${#names[@]})) tests run" >>"$sel/nextest.log"
+    else
+      rust_red=1
+      "${run[@]}" 2>&1 | tee -a "$sel/nextest.log"
+      rust_red=
+    fi
   done
 }
 
@@ -315,11 +362,6 @@ fi
 if [ -n "$can" ] && [ -z "$dry" ] && [ -n "$rust$web" ]; then
   renice -n 10 -p $$ >/dev/null || true
   gate_start=$SECONDS
-  trap 'code=$?; rm -rf "$sel"; { echo "$(date -Is) $role ran=$((SECONDS - gate_start))s exit=$code load=$(cut -d" " -f1 /proc/loadavg)" >>"${TMPDIR:-/tmp}/datum-gates.log"; } 2>/dev/null || true' EXIT
-  # Left to itself a killed bash runs that trap with the last command's status.
-  trap 'exit 129' HUP
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
 fi
 
 if [ -n "$rust" ]; then
@@ -357,7 +399,12 @@ if [ -n "$rust" ]; then
   fi
   if [ -n "$full" ] || [ -n "$nextest_missing" ]; then
     [ -n "$full" ] || echo "mq-check: cargo-nextest is not installed, and a selection needs it: the closure's whole crates run"
-    [ -n "$dry" ] || bash scripts/check-changed.sh --base "$merge_base"
+    rust_asked=1
+    if [ -z "$dry" ]; then
+      rust_red=1
+      MQ_CRATES="$sel/crates.ran" bash scripts/check-changed.sh --base "$merge_base"
+      rust_red=
+    fi
     [ -z "$dry" ] || echo "mq-check: Rust tests: the closure's whole crates"
   else
     [ -n "$dry" ] || bash scripts/check-changed.sh --base "$merge_base" --no-tests
@@ -385,7 +432,12 @@ if [ -n "$web" ] || { [ -n "$integration" ] && [ -n "$rust" ]; }; then
       # every time, not only when missing: a stale one tests another tree's CLI,
       # and on a warm tree the build is a no-op (da-df5g9).
       cargo build -p datum-cli
-      (cd web && pnpm install --frozen-lockfile && pnpm run check && pnpm test)
+      (cd web && pnpm install --frozen-lockfile && pnpm run check)
+      web_red=1
+      (cd web && DATUM_TEST_RAN="$sel/web.ran" pnpm test)
+      web_red=
+    else
+      (cd web && find tests -name '*.test.mjs') >"$sel/web.ran"
     fi
   else
     web_selection
@@ -394,15 +446,22 @@ if [ -n "$web" ] || { [ -n "$integration" ] && [ -n "$rust" ]; }; then
       if [ -s "$sel/rules.tests" ]; then
         mapfile -t rules <"$sel/rules.tests"
         rules_start=$SECONDS
+        web_red=1
+        cp "$sel/rules.tests" "$sel/web.ran"
         (cd web && node --test "${rules[@]}")
+        web_red=
         echo "mq-check: the rules over every test or source file passed in $((SECONDS - rules_start))s"
       fi
       (cd web && pnpm run check)
       if [ -s "$sel/web.tests" ]; then
         cargo build -p datum-cli
+        web_red=1
         sweep=$([ -s "$sel/web/SWEEP" ] && echo 1 || true)
-        (cd web && DATUM_TEST_PR=1 DATUM_TEST_SWEEP="$sweep" DATUM_TEST_ONLY="$sel/web.tests" pnpm test)
+        (cd web && DATUM_TEST_PR=1 DATUM_TEST_SWEEP="$sweep" DATUM_TEST_ONLY="$sel/web.tests" DATUM_TEST_RAN="$sel/web.ran" pnpm test)
+        web_red=
       fi
+    else
+      cat "$sel/rules.tests" "$sel/web.tests" >"$sel/web.ran"
     fi
   fi
 fi

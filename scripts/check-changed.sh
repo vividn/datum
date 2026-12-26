@@ -221,6 +221,8 @@ cargo clippy "${P_ARGS[@]}" --all-targets -- -D warnings
 step "cargo build ${P_ARGS[*]} --all-targets"
 cargo build "${P_ARGS[@]}" --all-targets
 
+# For mq-check.sh's last line: whose whole tests ran.
+[[ ${#NO_TESTS[@]} -gt 0 || -z "${MQ_CRATES:-}" ]] || echo "$SELECTED_COUNT" >"$MQ_CRATES"
 if [[ ${#NO_TESTS[@]} -gt 0 ]]; then
     note "Test run left to the caller."
 elif command -v cargo-nextest >/dev/null 2>&1; then

@@ -113,7 +113,8 @@
 // choice — and the run takes those of its files alone. `DATUM_TEST_COVERAGE`
 // names a directory, and every process of the run records into it what it
 // executed (tests/support/coverage.mjs), which `testmap.mjs index` makes the
-// map that choice is read from.
+// map that choice is read from. `DATUM_TEST_RAN` names a file each test file is
+// appended to as it completes, for mq-check.sh's last line (da_7zppy4gm).
 //
 // A SILENT RUN IS A HANG, AND SAYS WHOSE (da-jiz9q). Node 24 bounds each test
 // and hook, never a file's process (its `FileTest` has no timeout), and prints
@@ -133,7 +134,7 @@
 import { availableParallelism, constants, cpus, loadavg, tmpdir, totalmem } from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { run } from 'node:test';
 import { spec as Spec, tap } from 'node:test/reporters';
@@ -246,6 +247,8 @@ const known = JSON.parse(readFileSync(record, 'utf8'));
 const onlyList = process.env.DATUM_TEST_ONLY;
 // Not passed on: a run a test starts (test-runner.test.mjs) takes its own files.
 delete process.env.DATUM_TEST_ONLY;
+const ranList = process.env.DATUM_TEST_RAN;
+delete process.env.DATUM_TEST_RAN;
 const only = onlyList && new Set(readFileSync(onlyList, 'utf8').split('\n').filter(Boolean));
 const selected = all.filter((f) => !only || only.has(f));
 const files = shardFiles(selected, shard, known);
@@ -323,6 +326,7 @@ const fail = (f) => {
 stream.on('test:complete', (t) => {
 	if (t.nesting === 0 && t.file && !files.includes(t.name)) inside[t.file] = (inside[t.file] ?? 0) + t.details.duration_ms;
 	if (t.nesting !== 0 || !files.includes(t.name)) return;
+	if (ranList && !notRun) appendFileSync(ranList, `${t.name}\n`);
 	took[t.name] = hooked.has(t.name) ? { ...t.details, passed: false } : t.details;
 	if (!took[t.name].passed) fail(t.name);
 });
