@@ -3162,7 +3162,8 @@ impl Db {
                 return Ok(lines);
             }
             // A member's refused op goes too, for every copy to refuse itself:
-            // the ops after it are counted past it. A non-member's stays here.
+            // the ops after it are counted past it. A revoked one's too: what a copy
+            // not yet told signed after it waits for it (da_idd1d9vc). A non-member's stays.
             let serves = |e: &str, applied: i64| {
                 !(own_only && e != mine || applied == 2 && chain.member(e).is_none())
             };

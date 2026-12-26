@@ -145,9 +145,11 @@ admission only waits writes no `describe` until the chain applies.
 A round carries at most 8,192 ops, the lowest by HLC so each applies whole, and any
 later one their deps name (a refused op moves no clock, so one that saw it may sort
 before it), and applies before the next is sent; a member's refused op is sent as any
-is, a non-member's stays where it came: no op names it in its deps, and one signed
-before that waits for it on no copy (da_3rhgjr9b); rounds go on while full, so a big catch-up
-finishes in one session and one cut short loses a round (da-ymgiv).
+is, a revoked one's too, since a copy not yet told of the revoke may have signed
+ops that name it (da_idd1d9vc); a non-member's stays where it came: no op names it in
+its deps, and one signed before that waits for it on no copy (da_3rhgjr9b); rounds go
+on while full, so a big catch-up finishes in one session and one cut short loses a
+round (da-ymgiv).
 A round arrives whole before it applies, so a copy whose store yields, datum.day,
 asks for 256 ops first and then twice the last while one lands within 8 s
 (`Ask.round`, where both handshakes say `sizes`), and its chunks double only while

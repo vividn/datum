@@ -1395,3 +1395,32 @@ fn a_round_brings_the_refused_ops_its_own_saw_whatever_their_clock() {
     let hash = |db: &Db| db.sync_state_hash(None).unwrap();
     assert_eq!(hash(a), hash(b));
 }
+
+/// A copy needs a revoked member's op from after its revoke (da_idd1d9vc):
+/// `d`, not yet told, applies it and signs an op that names it, which waits
+/// for it on every copy.
+#[test]
+fn an_op_that_saw_a_revoked_members_late_op_needs_it() {
+    let all = chained(4);
+    let (a, b, c, d) = (&all[0], &all[1], &all[2], &all[3]);
+    let id = b.sync_endpoint_id().unwrap();
+    let seq = a.sync_vector().unwrap().get(&id).copied().unwrap_or(0);
+    let revoke = json!({"type": "revoke", "chain": "c1", "endpoint": id, "seq": seq});
+    a.sync_chain_write(revoke, true).unwrap();
+    log_at(b, 0, "late");
+    assert!(session(b, d, 100).refused.is_empty());
+    log_at(d, 0, "coffee");
+    session(d, a, 100);
+    assert_eq!((count(a, "late"), count(a, "coffee")), (0, 1));
+
+    let since = c.sync_vector().unwrap();
+    let mut round = a.sync_ops_since(&since, false, None).unwrap();
+    round.retain(|l| Op::parse(l).unwrap().endpoint != id);
+    let s = apply_at(c, 0, &round);
+    assert_eq!((s.held, count(c, "coffee")), (1, 0), "without it");
+
+    assert_eq!(session(a, c, 100).held, 0);
+    assert_eq!((count(c, "late"), count(c, "coffee")), (0, 1));
+    let hash = |db: &Db| db.sync_state_hash(None).unwrap();
+    assert_eq!(hash(a), hash(c));
+}
