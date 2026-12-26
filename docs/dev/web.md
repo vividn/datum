@@ -460,7 +460,9 @@ laid out the same way.
 - A field's spec edited on its page (its basics and sections, da_b6sqpx7k) is held and written as ONE
   `setup F` with a flag per thing changed (`changeArgv`, `track.ts`, da_xf1obsvv) when its page is left or the app
   hidden, never on a timer, and held in localStorage until then (`hold`/`flush`/`recover`, `layout/basics.ts`): a
-  visit's edits are one undo, a reload loses none, and one taken back writes nothing. A control the pages gain needs
+  visit's edits are one undo, a reload loses none, and one taken back writes nothing. Held a field each, one the CLI
+  refuses stays, tried again at the next load and shown in its form (`heldEdit`), until it is written or taken back.
+  A control the pages gain needs
   its `setup` flag there.
 - Each of those pages has its own versions at its foot (`FieldVersions.svelte`, da_4v2q53wd): a view over the one spec's
   `history`, of what touched a key the page shows, marked «also changes data» where it touched another page's. Which

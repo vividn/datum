@@ -37,7 +37,7 @@ export const STALE = 'datum.stale.v1';
 /** The fields bar as it last stood (`lastBar` in engine.ts, da-ch6oc): a copy too, and goes with them. */
 export const FIELDS = 'datum.fields.v1';
 
-/** A field's edit not yet written (basics.ts): the next load runs it. */
+/** The fields' edits not yet written, a list (basics.ts): the next load runs them. */
 export const HELD_EDIT = 'datum-field-basics';
 
 /**
@@ -47,7 +47,9 @@ export const HELD_EDIT = 'datum-field-basics';
 export function forgetCopies(dbs: string[]): void {
 	for (const key of [STALE, FIELDS, HELD_EDIT]) {
 		try {
-			if (dbs.includes(JSON.parse(get(key) ?? 'null')?.db)) set(key, null);
+			const all = [JSON.parse(get(key) ?? 'null')].flat();
+			const left = all.filter((c) => !dbs.includes(c?.db));
+			if (left.length < all.length) set(key, left.length ? JSON.stringify(left) : null);
 		} catch {
 			// Unreadable, so nobody's: its reader passes over it too.
 		}

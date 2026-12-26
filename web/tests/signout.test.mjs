@@ -218,11 +218,11 @@ for (const tabs of [1, 2])
 			}
 			await signedInAsAdmin(app);
 			assert.deepEqual(await heldDbs(page, ['datum', 'other']), ['datum', 'other']);
-			// As a visit leaves them: an icon each, a rename, an edit not yet written and a purge's mark.
+			// As a visit leaves them: an icon each, a rename, an edit each not yet written and a purge's mark.
 			await page.evaluate(() => {
 				localStorage.setItem('datum-db-icons', JSON.stringify({ datum: 'sun', other: 'moon' }));
 				localStorage.setItem('datum.db.moved', JSON.stringify([{ from: 'old', to: 'datum', at: 1 }, { from: 'was', to: 'other', at: 1 }]));
-				localStorage.setItem('datum-field-basics', JSON.stringify({ db: 'datum', argv: ['occur', 'secret'] }));
+				localStorage.setItem('datum-field-basics', JSON.stringify(['datum', 'other'].map((db) => ({ db, argv: ['setup', db === 'datum' ? 'secret' : 'water'] }))));
 				localStorage.setItem('datum.repl.v1.purged', '["purge:x"]');
 				localStorage.setItem('datum.stale.v1', JSON.stringify({ db: 'datum', copies: { x: 'coffee' } }));
 			});
@@ -243,7 +243,7 @@ for (const tabs of [1, 2])
 			const kept = await page.evaluate(() => ({ ...localStorage }));
 			assert.doesNotMatch(JSON.stringify(kept), /coffee|milk|secret/);
 			// What the fresh `datum` writes for itself at a load, and `other`'s own.
-			const ofOther = ['datum.repl.v1:other', 'datum-db-icons', 'datum.db.moved'];
+			const ofOther = ['datum.repl.v1:other', 'datum-db-icons', 'datum.db.moved', 'datum-field-basics'];
 			const anew = ['datum.fields.v1', 'datum.stale.v1'];
 			assert.deepEqual(Object.keys(kept).filter((k) => !KEPT.test(k) && !anew.includes(k)).sort(), ofOther.sort());
 			assert.match(kept['datum.repl.v1:other'], /occur water/);

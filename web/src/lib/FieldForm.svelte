@@ -41,13 +41,14 @@
 		changeArgv,
 		draggedTo,
 		editedSpec,
+		editsSince,
+		formOf,
 		isHidden,
-		keyRows,
 		listed,
 		moved,
-		placeOf,
 		stateRows,
 		VERBS,
+		type Edits,
 		type KeyRow,
 		type Place,
 		type Spec,
@@ -57,16 +58,19 @@
 
 	let {
 		spec,
+		/** Edits not written yet, a refused one's, to open with. */
+		edit,
 		/** The section it draws. */
 		tab,
 		/** Its edits as the save that writes them, or null while there are none. */
-		pending = $bindable(null),
+		pending = $bindable(),
 		/** Run a write on the saved spec at once and read it again: a state renamed, archived or brought back (da-sbgff). */
 		onact,
 		/** Go to another field: an anchor's link in the placement. */
 		onopen
 	}: {
 		spec: Spec;
+		edit?: Partial<Edits>;
 		tab: 'basics' | 'data' | 'aliases';
 		pending?: Save | null;
 		onact: (argv: string[]) => Promise<RunResult>;
@@ -74,23 +78,28 @@
 	} = $props();
 
 	// The form is drawn from the spec it opened with; a new spec mounts a new form.
-	const opening = untrack(() => spec);
-	const { field, verb } = opening;
-	let color = $state(opening.color ?? '');
+	const field = untrack(() => spec.field);
 	/** On is `true` listed among the states (da-ksx39), as a field listing `false` keeps off: its own row under off, saved first. */
 	const isOn = (s: StateRow) => s.name.trim() === 'true';
-	let states: StateRow[] = $state(stateRows(opening).filter((r) => !isOn(r)).map((r) => ({ ...r, saved: true })));
+	/** The edits as the database has them, by this form: as it opened, then as last written. */
+	let saved: Edits = $state.raw(
+		untrack(() => ({ ...formOf(spec), states: stateRows(spec).map((r) => ({ ...r, saved: true })).sort((a, b) => +isOn(b) - +isOn(a)) }))
+	);
+	const opening = untrack(() => ({ ...saved, ...edit }));
+	const { verb } = opening;
+	let color = $state(opening.color);
+	let states: StateRow[] = $state(opening.states.filter((r) => !isOn(r)));
 	/** The states archived, kept for their past rows: listed under the states, each brought back by its `…`. */
-	const archived = opening.archived_states ?? [];
-	let on: StateRow | null = $state(stateRows(opening).find(isOn) ?? null);
+	const archived = untrack(() => spec.archived_states ?? []);
+	let on: StateRow | null = $state(opening.states.find(isOn) ?? null);
 	let symbol = $state(opening.symbol ?? '');
-	let keys: KeyRow[] = $state(keyRows(opening));
-	let autoalias = $state(!opening.no_autoalias);
-	let neverFalse = $state(!!opening.never_false);
-	let place: Place = $state(placeOf(opening));
+	let keys: KeyRow[] = $state(opening.keys ?? []);
+	let autoalias = $state(!!opening.autoalias);
+	let neverFalse = $state(!!opening.neverFalse);
+	let place: Place = $state(opening.place ?? {});
 	let icon = $state(opening.icon ?? '');
 	/** The field a bare state names an entry of (`state_lookup_field`), or none. */
-	let lookup = $state(opening.state_lookup_field ?? '');
+	let lookup = $state(opening.lookup ?? '');
 	// A record's data is with its appearance: it has no data of its own (da-eh4dl).
 	const panel = $derived(verb === 'add' && tab === 'data' ? 'basics' : tab);
 
@@ -99,7 +108,7 @@
 		verb,
 		color,
 		// Basics' to edit, carried.
-		description: opening.description ?? '',
+		description: opening.description,
 		states: on ? [on, ...states] : states,
 		keys,
 		autoalias,
@@ -111,12 +120,10 @@
 	});
 	/** The spec a save would store, which the placement draws. */
 	const drafted = $derived(editedSpec(spec, edits));
-	/** The spec as the database has it, by this form: as it opened, then as last written. */
-	let saved: Spec = $state.raw(untrack(() => $state.snapshot(drafted) as Spec));
 	$effect.pre(() => {
-		const now = $state.snapshot(drafted) as Spec;
-		const argv = changeArgv(saved, now);
-		pending = argv && { argv, wrote: () => (saved = now) };
+		const now = $state.snapshot(edits) as Edits;
+		const argv = changeArgv(editedSpec(spec, saved), editedSpec(spec, now));
+		pending = argv && { argv, edit: editsSince(saved, now), wrote: () => (saved = now) };
 	});
 	/** The kinds the pictures draw in a lane, which the placement places and the eye hides (an all-day's band is not `dayview --sample`'s, da-0cf4z). */
 	const drawn = verb !== 'add' && verb !== 'allday';
@@ -372,7 +379,7 @@
 						{#each archived as name (name)}
 							<li class="gone">
 								<span></span>
-								<span class="swatch" style:background={opening.state_colors[name] || defaultColor(name)} aria-hidden="true"></span>
+								<span class="swatch" style:background={spec.state_colors[name] || defaultColor(name)} aria-hidden="true"></span>
 								<span class="name">{name}</span>
 								<button
 									type="button"

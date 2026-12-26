@@ -36,8 +36,8 @@
 	import Swatch from '#lib/Swatch.svelte';
 	import { shellJoin } from '#lib/shellSplit.ts';
 	import { owe } from '#lib/tour.ts';
-	import { changeArgv, declareArgv, draftSpec, editedSpec, formOf, VERBS, verbOfKind, type Spec, type Verb } from '#lib/track.ts';
-	import { hold, renameField, saveOnLeaving } from './basics.js';
+	import { changeArgv, declareArgv, draftSpec, editedSpec, editsSince, formOf, VERBS, verbOfKind, type Edits, type Spec, type Verb } from '#lib/track.ts';
+	import { heldEdit, hold, renameField, saveOnLeaving } from './basics.js';
 	import { fields, press } from './engine.js';
 	import FieldVersions from './FieldVersions.svelte';
 
@@ -59,12 +59,12 @@
 	const ink = $derived(fieldInk(tint, ICON));
 	const kind = $derived(VERBS.find((v) => v.verb === verb));
 
-	type Edits = Parameters<typeof editedSpec>[1];
-	const laid = (spec: Spec, edits: Partial<Edits> = {}) => editedSpec(spec, { ...formOf(spec), ...edits });
-	const drafted = $derived(button && base && verb ? laid(base, { verb, color, symbol, icon, description }) : null);
-	/** The spec as read or last written: what an edit differs from. */
-	let saved: Spec | null = $state.raw(null);
-	const argv = $derived(saved && drafted && changeArgv(saved, drafted));
+	/** The edits the form opened with: the spec's, and over them any not written yet. */
+	let opening = $state.raw<Edits | null>(null);
+	const edits = $derived(opening && verb ? { ...opening, verb, color, symbol, icon, description } : null);
+	/** The edits as read or last written: what an edit differs from. */
+	let saved = $state.raw<Edits | null>(null);
+	const argv = $derived(base && saved && edits && changeArgv(editedSpec(base, saved), editedSpec(base, edits)));
 
 	async function load(): Promise<void> {
 		const r = await run(specShowArgv(field));
@@ -76,15 +76,16 @@
 		}
 		// A field logged with no setup has no spec: its first edit sets one up.
 		const b = spec ?? draftSpec(field, { verb: verb ?? 'occur', color: '', description: '', states: [] });
-		[color, symbol, icon, description, verb] = [b.color ?? '', b.symbol ?? '', b.icon ?? '', b.description ?? '', b.verb];
-		saved = laid(b);
+		saved = formOf(b);
+		opening = { ...saved, ...heldEdit(field)?.edit };
+		[color, symbol = '', icon = '', description, verb] = [opening.color, opening.symbol, opening.icon, opening.description, opening.verb];
 		base = b;
 	}
 	if (untrack(() => button)) void load();
 
 	$effect(() => {
-		const now = drafted;
-		hold(argv, () => (saved = now));
+		const now = edits;
+		if (saved && now) hold(field, argv && { argv, edit: editsSince(saved, now), wrote: () => (saved = now) });
 	});
 	saveOnLeaving();
 

@@ -72,7 +72,7 @@
 	async function revert(v: SpecVersion): Promise<void> {
 		busy = true;
 		try {
-			if (held && v === versions[0]) hold(null);
+			if (held && v === versions[0]) hold(field, null);
 			else {
 				await flush();
 				await load();

@@ -13,7 +13,7 @@
 	import type { FieldButton } from '#lib/fields.ts';
 	import { run, type RunResult } from '#lib/run.ts';
 	import { draftSpec, verbOfKind, type Save, type Spec } from '#lib/track.ts';
-	import { flush, hold, saveOnLeaving } from './basics.js';
+	import { flush, heldEdit, hold, saveOnLeaving } from './basics.js';
 	import { fields, press } from './engine.js';
 	import FieldVersions from './FieldVersions.svelte';
 
@@ -22,7 +22,8 @@
 	let spec: Spec | null = $state.raw(null);
 	/** Bumped by every read, so the form is drawn afresh from it. */
 	let read = $state(0);
-	let pending: Save | null = $state.raw(null);
+	/** The form's edits; undefined until it has drawn. */
+	let pending: Save | null | undefined = $state.raw();
 
 	async function load(): Promise<void> {
 		const shown = await run(specShowArgv(button.field));
@@ -38,7 +39,9 @@
 	}
 	void load();
 
-	$effect(() => hold(pending?.argv ?? null, pending?.wrote));
+	$effect(() => {
+		if (pending !== undefined) hold(button.field, pending);
+	});
 	saveOnLeaving();
 
 	/** A write on the saved spec (a state renamed, archived, brought back): the edits held written first, then the spec read again. */
@@ -56,6 +59,7 @@
 		{#if spec}
 			<FieldForm
 				{spec}
+				edit={heldEdit(button.field)?.edit}
 				{tab}
 				bind:pending
 				onact={write}
@@ -63,7 +67,7 @@
 			/>
 		{/if}
 	{/key}
-	<FieldVersions field={button.field} page={tab === 'basics' ? 'appearance' : tab} {epoch} held={pending !== null} reload={load} />
+	<FieldVersions field={button.field} page={tab === 'basics' ? 'appearance' : tab} {epoch} held={!!pending} reload={load} />
 </div>
 
 <style>

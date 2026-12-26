@@ -512,8 +512,15 @@ export function editedSpec(
 	};
 }
 
+/** A form's edits, whole. */
+export type Edits = Parameters<typeof editedSpec>[1];
+
+/** What of `now` differs from `was`: laid over a spec's `formOf`, a form draws the edits again. */
+export const editsSince = (was: Edits, now: Edits): Partial<Edits> =>
+	Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k as keyof Edits])));
+
 /** The form's edits as `spec` reads: what `editedSpec(spec, formOf(spec))` leaves as it was. */
-export const formOf = (spec: Spec): Parameters<typeof editedSpec>[1] => ({
+export const formOf = (spec: Spec): Edits => ({
 	verb: spec.verb,
 	color: spec.color ?? '',
 	description: spec.description ?? '',
@@ -549,6 +556,8 @@ export const declareArgv = (field: string, edit: Parameters<typeof editedSpec>[1
 /** What a save runs: ONE command, which one Undo takes back (da-2pbvd), and what to do once it is written. */
 export interface Save {
 	argv: string[];
+	/** The edits it writes, for the form to show again if they are refused. */
+	edit: Partial<Edits>;
 	wrote?: () => void;
 }
 

@@ -8,7 +8,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { DESKTOP, PHONE, rootTab } from './support/layout.mjs';
-import { BASICS, W, leaveField, openField, pickImage, saveField, specOf } from './support/field.mjs';
+import { BASICS, FIELD_FORM, W, leaveField, openField, pickImage, saveField, specOf } from './support/field.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -72,6 +72,50 @@ describe('the fields place, on a phone', () => {
 			assert.notEqual(result.code, 0);
 			assert.match(result.stderr, /at most 4 kB/);
 			assert.equal((await specOf(app, 'tea')).icon, undefined, 'the refusal wrote');
+		});
+	});
+
+	// da_vcv7l0p4: one slot for every field lost tea's refused image to mood's edit.
+	test('a refused edit outlives an edit to another field and a reload: tried again, and shown to be corrected', async () => {
+		await phone.solo(async (app) => {
+			const { page } = app;
+			for (const field of ['tea', 'mood']) await app.run(['track', field, '--verb', 'occur']);
+			const held = () => page.evaluate(() => [JSON.parse(localStorage.getItem('datum-field-basics') ?? '[]')].flat().map((h) => h.argv[1]));
+			const image = page.locator(`${FIELD_FORM} .tile[aria-label="the field's symbol: image"]`);
+			await openField(page, 'tea', 'basics');
+			await pickImage(page, 'big.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="${'M0 0'.repeat(1200)}"/></svg>`);
+			assert.notEqual((await saveField(page)).code, 0);
+
+			await openField(page, 'mood', 'square');
+			await page.locator(`${BASICS} input.description`).fill('how it is');
+			assert.equal((await saveField(page)).code, 0);
+			// Mood's goes once it is written, and tea's stays.
+			await until(held, (h) => h.join() === 'tea');
+
+			await app.reload();
+			await openField(page);
+			await until(() => page.evaluate(() => window.datum.bar.last()?.result?.stderr ?? ''), (said) => /at most 4 kB/.test(said));
+			assert.deepEqual(await held(), ['tea']);
+
+			// Shown in either form, where another edit joins it and taking it back drops it.
+			await openField(page, 'tea', 'square');
+			await page.locator(`${BASICS} input.description`).fill('green');
+			assert.notEqual((await saveField(page)).code, 0);
+			await openField(page, 'tea', 'basics');
+			await image.click();
+			await page.locator(`${FIELD_FORM} .picker [role="option"]`).first().click();
+			await image.waitFor({ state: 'detached' });
+			assert.equal((await saveField(page)).code, 0);
+			const spec = await specOf(app, 'tea');
+			assert.deepEqual([spec.icon, spec.description], [undefined, 'green']);
+			await until(held, (h) => h.length === 0);
+
+			// An older version's, a lone object its form can't show, is not dropped by opening the form.
+			await page.evaluate(() => localStorage.setItem('datum-field-basics', JSON.stringify({ db: 'datum', argv: ['setup', 'mood', '--icon', 'x'] })));
+			await openField(page, 'mood', 'square');
+			await leaveField(page);
+			assert.deepEqual(await held(), ['mood']);
+			assert.deepEqual(app.errors, []);
 		});
 	});
 });
