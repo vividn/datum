@@ -97,6 +97,24 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 			}, options);
 		});
 
+		// da_rj11gztd: the entry makes the field pill context, and the state went alone: `change good`, a new field turned on.
+		test('a state tapped with an entry still selected changes its field, and makes no field of its name', async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				await seeded(app);
+				const [{ hid }] = JSON.parse((await app.runLine('tail mood -n 1 --json')).stdout).rows;
+				await page.evaluate((h) => window.datum.bar.setPills([{ id: 'hid', kind: 'hid', text: h }]), hid);
+				await page.locator(`${ENTRY} [data-card]`).waitFor();
+				await press(page.locator('section.pane[data-title="collect"] [data-now-field="mood"]'));
+				await press(page.locator(`${VIEW} [data-state="good"]`));
+				await page.locator(`${VIEW} [data-state="good"]`).waitFor({ state: 'detached' });
+				await app.idle();
+				const logged = (await app.entries()).filter((e) => e.state === 'good' || e.field === 'good').map((e) => [e.field, e.state]);
+				assert.deepEqual(logged, [['mood', 'good'], ['mood', 'good']]);
+				assert.deepEqual(app.errors, []);
+			}, options);
+		});
+
 		test('several entries’ refs stand whole in the card, side by side, and the × in view', async () => {
 			await withApp(async (app) => {
 				const { page } = app;

@@ -388,6 +388,15 @@ describe('a pill’s role: argument or context', () => {
 		// `tail` takes a field, and still gets none: context is in no argv.
 		assert.deepEqual(withPills(GRAMMAR, ['tail'], [mood, one]).argv, ['tail']);
 	});
+
+	// da_rj11gztd: `change outside`, its field left behind, turns on a new field named `outside`.
+	test('a state goes only with its field: beside an hid a log takes both, any other command neither', () => {
+		const state = { id: 'state', kind: 'state', text: 'happy' };
+		assert.deepEqual(withPills(GRAMMAR, ['change'], [one, mood, state]), { argv: ['change', 'mood', 'happy'], used: [mood, state] });
+		assert.deepEqual(withPills(GRAMMAR, ['get'], [one, mood, state]).argv, ['get', one.text]);
+		assert.deepEqual(withPills(GRAMMAR, ['change'], [state]).argv, ['change']);
+		assert.deepEqual(withPills(GRAMMAR, ['change', 'work'], [mood, state]).argv, ['change', 'work']);
+	});
 });
 
 describe('the selection a tap makes', () => {

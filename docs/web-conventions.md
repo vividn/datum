@@ -456,7 +456,8 @@ rule is decided but not yet everywhere, it names the bead.
     filters the verbs by `verbFits`, the same predicate `fieldsUnder` filters fields by, so the
     two lists cannot disagree. Only ARGUMENT pills narrow anything: a field pill beside a
     selected hid is CONTEXT, which narrows the panes and no command (`roleOf` / `argumentsOf`,
-    da-tu30m).
+    da-tu30m). A log command takes that field all the same, since it writes a new entry; a state
+    pill goes only with its field (`withPills`, da_rj11gztd).
 25. **Everything passes through the command line.** A tap composes a visible argv, and the echo
     shows what ran. A composed line finishes without a phone's keyboard, through the Send
     button (da-1pzwl).

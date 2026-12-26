@@ -10,7 +10,7 @@
 // here is pure; `select` in #lib/bar.ts applies it to the store.
 
 import type { Pill, PillSection } from './bar.js';
-import { argumentsOf, fits, pillWord, type Grammar, type Takes } from './commands.js';
+import { argumentsOf, fits, logs, pillWord, type Grammar, type Takes } from './commands.js';
 import type { EchoDoc } from './echo.js';
 import { isStatusState, stateLabel } from './fields.js';
 import { formatDur } from './stats.js';
@@ -212,10 +212,15 @@ export function withPills(
 ): { argv: string[]; used: Pill[] } {
 	const takes = argv.length ? grammar?.get(argv[0]) : undefined;
 	// A locked hid a tap already wrote into the line stays loaded (da-8ru0m): it is not added twice.
-	const used = argumentsOf(pills).filter(
+	// A log writes a new entry, so a selected one is not its: the field beside it is its argument, not context.
+	const args = argumentsOf(logs(argv[0]) ? pills.filter((p) => p.kind !== 'hid') : pills);
+	const taken = args.filter(
 		(p) =>
 			!skip.includes(p) && fits(takes, p) && (p.kind !== 'field' || fieldSlotOpen(takes, argv)) && !(p.kind === 'hid' && argv.includes(p.text))
 	);
+	// A state goes only with its field: alone, `change outside` turns on a new field of its name (da_rj11gztd).
+	const fielded = [...taken, ...skip].some((p) => p.kind === 'field');
+	const used = taken.filter((p) => p.kind !== 'state' || fielded);
 	const hid = used.find((p) => p.kind === 'hid');
 	const field = used.find((p) => p.kind === 'field');
 	const ids = hid ? [hid.text] : [];
