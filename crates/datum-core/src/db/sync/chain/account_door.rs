@@ -163,3 +163,41 @@ pub(crate) fn door_chain(conn: &rusqlite::Connection) -> Result<Option<String>> 
         .query_row([], |r| r.get(0))
         .optional()?)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Anyone with the store's token can seal a door to an account's key: one
+    /// signed by no member, or for another chain, opens nothing and leaves no
+    /// chain remembered (da_vlcmexjd).
+    #[test]
+    fn a_door_of_a_non_member_or_of_another_chain_opens_nothing() {
+        let db = Db::open_in_memory().unwrap();
+        let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"});
+        db.sync_chain_write(genesis, true).unwrap();
+        let ep = endpoint(&db.conn).unwrap();
+        let stray = SigningKey::from_bytes(&[5; 32]);
+        let stray_id = hex(stray.verifying_key().as_bytes());
+        let account = [9; 32];
+        let to = hex(SigningKey::from_bytes(&account).verifying_key().as_bytes());
+        let opens = |by: &str, key: &SigningKey, chain: &str| {
+            let payload = json!({
+                "chain": chain, "by": by, "names_key": hex(&[1; 32]),
+                "store": {"store": "local", "path": "/x"}, "epoch": "e", "secret": hex(&[2; 32]),
+            });
+            let sig = hex(&key.sign(&signed(&payload)).to_bytes());
+            let line = json!({"door": payload, "sig": sig}).to_string();
+            let (eph, sealed) = seal_under(SEALED, &to, line.as_bytes()).unwrap();
+            let door = json!({"eph": eph, "sealed": sealed}).to_string();
+            db.vault_account_door_open(door.as_bytes(), &account, "c1")
+                .unwrap()
+                .is_some()
+        };
+        assert!(!opens(&stray_id, &stray, "c1"), "a non-member's");
+        assert!(!opens(&ep.id, &stray, "c1"), "one forged as a member's");
+        assert!(!opens(&ep.id, &ep.key, "c2"), "another chain's");
+        assert_eq!(door_chain(&db.conn).unwrap(), None);
+        assert!(opens(&ep.id, &ep.key, "c1"), "a member's own");
+    }
+}

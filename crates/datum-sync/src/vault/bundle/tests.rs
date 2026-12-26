@@ -1816,3 +1816,66 @@ fn a_second_vault_leaves_the_first_as_it_was() {
     assert!(has(&b, "coffee"));
     assert_eq!(b.vault_stores().unwrap().len(), 1);
 }
+
+/// The account doors a push puts (docs/sync-vault.md §1.8, da_vlcmexjd): one
+/// for each `all` epoch, none for a filtered audience's; refused through a
+/// grant to another store; and none for a removed admin key's later epochs.
+#[test]
+fn account_doors_open_all_epochs_alone_in_their_own_store_to_admins_not_removed() {
+    let (dir, store) = store();
+    let kept = json!({"store": "local", "path": dir.path().join("vault")});
+    let (old, new) = ([9; 32], [8; 32]);
+    let admin = |k: &[u8; 32]| json!({"key": chain::ed25519_admin_key(k), "label": "k"});
+    let a = db();
+    let genesis = json!({"type": "genesis", "chain": "c1", "admins": [admin(&old)], "label": "a"});
+    a.sync_chain_write(by_admin(genesis), true).unwrap();
+    for r in channel::pin_records(&a, &mut kept.clone())
+        .unwrap()
+        .unwrap()
+    {
+        a.sync_chain_write(by_admin(r), true).unwrap();
+    }
+    let standing = json!({
+        "type": "standing", "chain": "c1", "device": device(21), "caps": coffee(), "label": "agent",
+    });
+    a.sync_chain_write(by_admin(standing), true).unwrap();
+    let push = |field: &str| {
+        log(&a, field);
+        channel::exchange(&a, &store, joins(&a, &kept)).unwrap();
+        epoch(&a).0
+    };
+    // The epochs `key`'s doors in the folder open to.
+    let opened = |key: &[u8; 32]| -> Vec<String> {
+        let doors = channel::account_door(&a, &store, &kept, key).unwrap();
+        doors.unwrap().1.into_keys().collect()
+    };
+    let put = |key: &[u8; 32]| {
+        let at = chain::account_doors(&chain::ed25519_admin_key(key));
+        all(&store).iter().filter(|n| n.starts_with(&at)).count()
+    };
+
+    let first = push("coffee");
+    let secrets = a.vault_secrets(&[]).unwrap();
+    assert!(secrets.values().any(|s| s.audience == device(21)));
+    assert_eq!((opened(&old), put(&old)), (vec![first.clone()], 1));
+
+    let other = json!({"store": "local", "path": "/elsewhere"});
+    let e = channel::account_door(&a, &store, &other, &old)
+        .err()
+        .unwrap();
+    assert!(e.to_string().contains("this grant is refused"), "{e}");
+
+    let mut add = admin(&new);
+    add["type"] = "add_admin".into();
+    add["chain"] = "c1".into();
+    a.sync_chain_write(by_admin(add), true).unwrap();
+    let mut remove = json!({
+        "type": "remove_admin", "chain": "c1", "key": chain::ed25519_admin_key(&old),
+    });
+    remove["sig"] = chain::sign_ed25519(&remove, &new).into();
+    a.sync_chain_write(remove, true).unwrap();
+    let second = push("tea");
+    assert_ne!(first, second);
+    assert_eq!((opened(&old), put(&old)), (vec![first], 1));
+    assert!(opened(&new).contains(&second));
+}
