@@ -218,11 +218,19 @@ export function loadSaves(db: string): LayoutListing[] {
 
 export const saveSaves = (db: string, saves: LayoutListing[]) => set(SAVES + db, JSON.stringify(saves));
 
-/** `from`'s tree and held saves as `to`'s: the database renamed (da-rktt6). */
+/** `from`'s tree, held saves and held field edits as `to`'s: the database renamed (da-rktt6). */
 export function moveShell(from: string, to: string): void {
 	for (const key of [SHELL, SAVES]) {
 		set(key + to, get(key + from));
 		set(key + from, null);
+	}
+	try {
+		const edits = [JSON.parse(get(HELD_EDIT) ?? '[]')].flat();
+		// Any already under `to` are of a database purged since: a rename onto one with data is refused.
+		const left = edits.filter((h) => h?.db !== to).map((h) => (h?.db === from ? { ...h, db: to } : h));
+		set(HELD_EDIT, left.length ? JSON.stringify(left) : null);
+	} catch {
+		// Unreadable, so nobody's.
 	}
 }
 

@@ -291,6 +291,24 @@ test('a new navigation to the old name, past the window, makes it again and stay
 	);
 });
 
+test('a field edit held as its database is renamed is still held under the new name, and no other database\'s moves', async () => {
+	await withApp(
+		async (app) => {
+			await app.run(['occur', 'mine']);
+			// One `setup` refuses, so it stays held should the new page try it.
+			const refused = { db: 'edit-1', argv: ['setup', 'mine', '--no-such-flag'], edit: {} };
+			const theirs = { db: 'stay', argv: ['setup', 'mine', '--color', 'blue'], edit: {} };
+			// Left by an `edit-2` purged since.
+			const stale = { db: 'edit-2', argv: ['setup', 'mine', '--color', 'green'], edit: {} };
+			await app.page.evaluate((all) => localStorage.setItem('datum-field-basics', JSON.stringify(all)), [stale, refused, theirs]);
+			await renameAt(app.page, 'edit-2');
+			const held = await app.page.evaluate(() => JSON.parse(localStorage.getItem('datum-field-basics')));
+			assert.deepEqual(held.sort((a, b) => a.db.localeCompare(b.db)), [{ ...refused, db: 'edit-2' }, theirs]);
+		},
+		{ query: '?db=edit-1' }
+	);
+});
+
 test('a page back from the back/forward cache follows a move it heard nothing of', async () => {
 	await withApp(
 		async (app) => {
