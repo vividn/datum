@@ -253,6 +253,8 @@ pub struct DropboxStore {
     hosts: Hosts,
     page: usize,
     access: Mutex<Option<String>>,
+    /// The names the last listing said were deleted.
+    deleted: Mutex<Vec<String>>,
     revoked: AtomicBool,
 }
 
@@ -275,6 +277,7 @@ impl DropboxStore {
             hosts,
             page: PAGE,
             access: Mutex::new(None),
+            deleted: Mutex::default(),
             revoked: AtomicBool::new(false),
         }
     }
@@ -375,26 +378,28 @@ impl DropboxStore {
 impl VaultStore for DropboxStore {
     fn list(&self, cursor: Option<&str>) -> Result<(Vec<String>, Option<String>), VaultError> {
         let mut cursor = cursor.map(String::from);
+        if cursor.is_none() {
+            self.deleted.lock().unwrap().clear();
+        }
         loop {
             let page = match &cursor {
                 None => self.rpc(
                     "",
                     "files/list_folder",
-                    json!({"path": "", "recursive": true, "limit": self.page}),
+                    json!({"path": "", "recursive": true, "limit": self.page, "include_deleted": true}),
                 )?,
                 Some(c) => self.rpc("", "files/list_folder/continue", json!({"cursor": c}))?,
             };
-            // A folder, a deletion, or a name the vault would not make is
-            // no blob of it.
-            let names: Vec<String> = page["entries"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|e| e[".tag"] == "file")
-                .filter_map(|e| e["path_display"].as_str()?.strip_prefix('/'))
-                .filter(|n| check_name(n).is_ok())
-                .map(String::from)
-                .collect();
+            // A folder, or a name the vault would not make, is no blob of it.
+            let tagged = |tag: &'static str| {
+                (page["entries"].as_array().into_iter().flatten())
+                    .filter(move |e| e[".tag"] == tag)
+                    .filter_map(|e| e["path_display"].as_str()?.strip_prefix('/'))
+                    .filter(|n| check_name(n).is_ok())
+                    .map(String::from)
+            };
+            self.deleted.lock().unwrap().extend(tagged("deleted"));
+            let names: Vec<String> = tagged("file").collect();
             let next = match page["has_more"] == true {
                 true => page["cursor"].as_str().map(String::from),
                 false => None,
@@ -407,6 +412,10 @@ impl VaultStore for DropboxStore {
             }
             return Ok((names, next));
         }
+    }
+
+    fn deleted(&self, _: &str) -> Result<Option<Vec<String>>, VaultError> {
+        Ok(Some(self.deleted.lock().unwrap().clone()))
     }
 
     fn get(&self, name: &str) -> Result<Vec<u8>, VaultError> {
@@ -761,7 +770,7 @@ mod tests {
         let got = store.get("c/x");
         assert!(matches!(got, Err(VaultError::Revoked)), "{got:?}");
         let words = got.unwrap_err().to_string();
-        assert!(words.contains("connect the vault again"), "{words}");
+        assert!(words.contains("the vault's grant has ended"), "{words}");
         // A revoke of a grant already ended counts as done (§3.5).
         store.revoke().unwrap();
         assert!(matches!(store.list(None), Err(VaultError::Revoked)));

@@ -41,6 +41,7 @@ struct State {
     /// Device code → polls so far.
     devices: HashMap<String, u32>,
     refreshes: u64,
+    sign_ins: usize,
     token_on_download: bool,
 }
 
@@ -94,6 +95,11 @@ impl Fake {
 
     pub fn refreshes(&self) -> u64 {
         self.state().refreshes
+    }
+
+    /// How many times a person signed in.
+    pub fn sign_ins(&self) -> usize {
+        self.state().sign_ins
     }
 
     /// No download link was sent an access token.
@@ -393,6 +399,7 @@ fn login(at: &str, q: &HashMap<String, String>, s: &mut State) -> (u16, Vec<u8>)
                 }
                 Some(_) => {
                     s.devices.remove(get("device_code"));
+                    s.sign_ins += 1;
                     s.refresh()
                 }
             }

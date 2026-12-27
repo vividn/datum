@@ -23,6 +23,7 @@ fn vault<S: VaultStore>(store: &S) -> Vault<'_, S> {
         chain: "c1".into(),
         limits: LIMITS,
         doors: Default::default(),
+        cleared: Default::default(),
     }
 }
 
@@ -942,11 +943,11 @@ fn an_agent_writes_into_another_agents_audience_without_reading_it() {
     assert!(has(&x, "coffee"), "Y's entry reached X");
 }
 
-/// The folder is writable by any holder of its token: a key planted there,
-/// sealed to every member, decrypts and is never written to (§6.1), and one
-/// unsigned or wrongly signed, dated far ahead, stops no push and is named.
+/// A key file no live full member signed is never written to, and stops the
+/// push: it may be an expel's own, changed to hide it (§2.3). One a connect
+/// cleared stops nothing.
 #[test]
-fn a_key_planted_in_the_folder_is_never_written_to_nor_stops_a_push() {
+fn a_key_planted_in_the_folder_is_never_written_to_and_stops_the_push_until_cleared() {
     let (_dir, store) = store();
     let v = vault(&store);
     let (a, b) = chained();
@@ -976,12 +977,16 @@ fn a_key_planted_in_the_folder_is_never_written_to_nor_stops_a_push() {
     }
     log(&a, "coffee");
     let pushed = v.push(&a).unwrap();
+    assert!(pushed.put.is_empty(), "{pushed:?}");
+    assert!(pushed.waits.contains(&Wait::Hidden), "{pushed:?}");
+    let hidden = a.vault_hidden(&names_commit(&NAMES)).unwrap();
+    assert_eq!(hidden.len(), planted.len() + 2);
+    let v = Vault {
+        cleared: hidden.into_iter().collect(),
+        ..v
+    };
+    let pushed = v.push(&a).unwrap();
     assert!(!pushed.put.is_empty(), "{pushed:?}");
-    let unverified = pushed
-        .said
-        .iter()
-        .filter(|s| s.contains("an unverified key record"));
-    assert_eq!(unverified.count(), planted.len() + 2, "{pushed:?}");
     for name in &pushed.put {
         assert_eq!(header_epoch(&store, name), held);
     }
@@ -1006,7 +1011,7 @@ fn a_newer_key_in_the_folder_than_the_fold_holds_stops_the_push() {
     let pushed = v.push(&a).unwrap();
     assert!(pushed.put.is_empty(), "{pushed:?}");
     assert!(
-        pushed.said[0].contains("the folder holds a newer key"),
+        pushed.said[0].contains("key record(s) this copy has not"),
         "{pushed:?}"
     );
     v.pull(&a).unwrap();
@@ -1053,49 +1058,6 @@ fn a_bundle_whose_key_has_not_come_is_read_once_it_has() {
     assert_eq!(v.pull(&c).unwrap().opened, 0);
     v.pull(&b).unwrap();
     assert!(has(&b, "coffee"));
-}
-
-/// vremya: a member's key record in `keys/` dated past the clock bound, which
-/// no copy would apply yet, pauses no push. Dated now, the same record does.
-#[test]
-fn a_key_in_the_folder_dated_past_the_clock_pauses_nothing() {
-    use ed25519_dalek::{Signer, SigningKey};
-    use sha2::{Digest, Sha256};
-    for (hlc, pauses) in [("2099-01-01T00:00:00.000Z/0000", false), ("", true)] {
-        let (_dir, store) = store();
-        let v = vault(&store);
-        let [a] = members();
-        // A member whose secret the test holds.
-        let secret = SigningKey::from_bytes(&[9; 32]);
-        let m = data_encoding::HEXLOWER.encode(secret.verifying_key().as_bytes());
-        let invite = json!({
-            "type": "invite", "chain": "c1", "invite_id": "m", "caps": {},
-            "secret_hash": chain::secret_hash("m"), "expires": "2099-01-01T00:00:00Z",
-        });
-        a.sync_chain_write(invite, true).unwrap();
-        a.sync_admit(&m, "m", "m", 0).unwrap();
-        v.push(&a).unwrap();
-        // One of `a`'s records, as `m`'s, later than any `a` holds.
-        let (_, line) = a.vault_key_lines().unwrap().remove(0);
-        let mut op: Value = serde_json::from_str(&line).unwrap();
-        let now = system_timestamp() + SignedDuration::from_secs(1);
-        let at = now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ/0000").to_string();
-        let hlc = if hlc.is_empty() { at } else { hlc.to_string() };
-        (op["endpoint"], op["seq"], op["hlc"]) = (m.clone().into(), 1.into(), hlc.into());
-        op.as_object_mut().unwrap().remove("sig");
-        let digest = Sha256::digest(datum_core::db::canonical_json(&op).as_bytes());
-        op["sig"] = data_encoding::HEXLOWER
-            .encode(&secret.sign(&digest).to_bytes())
-            .into();
-        let name = format!("{}{}.json", v.keys(), "d".repeat(64));
-        store.put_new(&name, op.to_string().as_bytes()).unwrap();
-        log(&a, "tea");
-        let pushed = v.push(&a).unwrap();
-        assert_eq!(pushed.put.is_empty(), pauses, "{pushed:?}");
-        let said = |s: &str| pushed.said.iter().any(|x| x.contains(s));
-        assert_eq!(said("the folder holds a newer key"), pauses, "{pushed:?}");
-        assert_eq!(said("dated past this copy's clock"), !pauses, "{pushed:?}");
-    }
 }
 
 // ─── The channel's fixes (da-zi3ix) ───────────────────────────────────────
@@ -1199,41 +1161,35 @@ fn a_filtered_writers_op_outside_its_filter_is_refused_from_the_vault() {
     assert!(refused.iter().any(outside), "{pulled:?}");
 }
 
-/// A newer key in `keys/` whose chain record never comes (never written,
-/// or a crash between the file and the record) pauses a push for LAPSE
-/// pushes, and then no longer, saying so.
+/// A newer key in `keys/` whose chain record does not come stops every push,
+/// however many: its bundle may have been deleted to hide an expel, over and
+/// over. The record itself is what ends it.
 #[test]
-fn a_key_records_pause_lapses_when_its_chain_record_never_comes() {
+fn a_key_records_pause_never_lapses() {
     let (_dir, store) = store();
     let v = vault(&store);
     let (a, b) = chained();
     v.push(&a).unwrap();
     v.pull(&b).unwrap();
     b.vault_new_epoch(ALL).unwrap();
-    // The record's file alone: no bundle of `b`'s ever carries it.
+    // The record's file alone: no bundle of `b`'s carries it.
     for (digest, line) in b.vault_key_lines().unwrap() {
         store
             .put_new(&format!("{}{digest}.json", v.keys()), line.as_bytes())
             .ok();
     }
     log(&a, "tea");
-    for _ in 0..LAPSE {
+    for _ in 0..12 {
         let pushed = v.push(&a).unwrap();
         assert!(pushed.put.is_empty(), "{pushed:?}");
         assert!(
-            pushed.said[0].contains("the folder holds a newer key"),
+            pushed.said[0].contains("key record(s) this copy has not"),
             "{pushed:?}"
         );
     }
-    let pushed = v.push(&a).unwrap();
-    assert!(!pushed.put.is_empty(), "{pushed:?}");
-    assert!(
-        pushed
-            .said
-            .iter()
-            .any(|s| s.contains(&format!("in {LAPSE} pushes"))),
-        "{pushed:?}"
-    );
+    v.push(&b).unwrap();
+    v.pull(&a).unwrap();
+    assert!(!v.push(&a).unwrap().put.is_empty());
 }
 
 // ─── datum.day's side (da-zi3ix) ──────────────────────────────────────────

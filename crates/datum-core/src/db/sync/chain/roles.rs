@@ -187,6 +187,7 @@ impl Chain {
             revoked: None,
             revoked_seq: None,
             purged: None,
+            purged_seq: None,
             left: None,
             erase: None,
             erased: None,
@@ -280,6 +281,11 @@ impl Chain {
             return None;
         }
         let m = self.member(&op.endpoint)?;
+        // The HLC is its writer's to choose: an unjoined one's grant stands
+        // to the unjoin's seq, and none where a build before said no seq.
+        if kind == "vault_grant" && m.purged.is_some() && op.seq > m.purged_seq.unwrap_or(0) {
+            return self.live(&op.endpoint, &op.hlc, op.seq).err();
+        }
         let own = kind == "describe" && r["endpoint"] == op.endpoint.as_str();
         let why = match m.role_at(&op.hlc, op.seq) {
             _ if m.revoked_at(&op.hlc, op.seq) => self.live(&op.endpoint, &op.hlc, op.seq).err()?,

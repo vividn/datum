@@ -1,11 +1,10 @@
 <!--
 	«Add Sync Vault» (da_v9x8za8k): the Sync widget's third button under its
-	grid, a modal that walks this device through connecting its own grant to
-	the vault the chain names. vividn, 2026-12-07: «have "Add device"
+	grid, a modal that walks the person through connecting the vault the chain names. vividn, 2026-12-07: «have "Add device"
 	"Integrate with AI" "Add Sync Vault" buttons that appear below the sync
 	grid, each of which open a modal and walk the user through doing this»;
-	and, decided: each device connects its own grant and only the names key
-	travels, carried by the chain (da-jwhg0), so nothing is pasted. Store-
+	and, since da_7qwl86wl, one connect does for every device: the chain
+	carries the grant and the names key, so nothing is pasted. Store-
 	neutral: «I don't want to get to attached to dropbox for the sync vault …
 	other user friendly cloud providers and bring your own S3 bucket». So it
 	offers every store the page reaches, Dropbox and an S3-compatible bucket
@@ -60,9 +59,9 @@
 	<details class="how">
 		<summary>How this works</summary>
 		<p>
-			The store holds only encrypted bundles: it reads none of your data. Each device connects its own access to the same store,
-			kept in this browser’s copy of {db} and never synced; the sync chain carries the vault’s key between them, so nothing is
-			copied by hand. A store other than the one your other devices use is refused.
+			The store holds only encrypted bundles: it reads none of your data. You connect Dropbox once: the sync
+			chain carries that access and the vault’s key, sealed, to each of your devices and agents. An S3 key is not shared: each
+			device connects with one of its own. A store other than the one your other devices use is refused.
 		</p>
 	</details>
 	{#if !chained}<p class="quiet unchained selectable">It starts once {db} syncs with another device.</p>{/if}

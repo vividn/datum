@@ -41,13 +41,20 @@ const refused = (what: string, status: number, summary: string): Error =>
 
 /** A store's three calls the exchange makes: names relative to the vault, and a put that never overwrites. */
 interface Store {
+	/** The names its last listing said were deleted, where the store shows them (docs/sync-vault.md §2.3). */
+	deleted?: string[];
 	list(): Promise<string[]>;
 	get(name: string): Promise<Uint8Array | null>;
 	put(name: string, bytes: Uint8Array): Promise<void>;
 }
 
+/** The CLI's words for it (`VaultError::Revoked`), as a page says them. */
+export const ENDED =
+	'the vault’s grant has ended, as it does when the vault is disconnected: connect it once more on one full device of yours, and keep that device, or its datum.day tab, open while this one syncs once';
+
 /** Dropbox's app folder under one grant: list, get and put, as the CLI's `DropboxStore` does. */
-class Dropbox implements Store {
+export class Dropbox implements Store {
+	deleted: string[] = [];
 	private token: string | null = null;
 	private grant: VaultGrant;
 	private io: VaultIo;
@@ -63,6 +70,7 @@ class Dropbox implements Store {
 			body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: this.grant.refresh_token ?? '', client_id: this.grant.client_id ?? '' })
 		});
 		const got = await r.json().catch(() => ({}));
+		if (got.error === 'invalid_grant') throw new Error(ENDED);
 		if (!r.ok || !got.access_token) throw new Error(`Dropbox refused the grant (${got.error ?? r.status}): connect the vault again`);
 		return (this.token = got.access_token as string);
 	}
@@ -81,9 +89,13 @@ class Dropbox implements Store {
 	/** Every file's name, relative to the app folder. */
 	async list(): Promise<string[]> {
 		const names: string[] = [];
-		let page = await this.rpc('files/list_folder', { path: '', recursive: true });
+		this.deleted = [];
+		let page = await this.rpc('files/list_folder', { path: '', recursive: true, include_deleted: true });
 		for (;;) {
-			for (const e of page.entries as { '.tag': string; path_display: string }[]) if (e['.tag'] === 'file') names.push(e.path_display.replace(/^\//, ''));
+			for (const e of page.entries as { '.tag': string; path_display: string }[]) {
+				const to = { file: names, deleted: this.deleted }[e['.tag']];
+				to?.push(e.path_display.replace(/^\//, ''));
+			}
 			if (!page.has_more) return names;
 			page = await this.rpc('files/list_folder/continue', { cursor: page.cursor });
 		}
@@ -169,6 +181,23 @@ function vaultStore(grant: VaultGrant | null, io: VaultIo): Store | null {
 }
 
 /**
+ * End `grant` at Dropbox: a fresh access token, and its revoke, which ends
+ * the refresh token too. One Dropbox already ended (`invalid_grant`, as after
+ * a disconnect in Dropbox's settings) counts as done (§3.5).
+ */
+export async function endDropbox(grant: VaultGrant, ask: typeof fetch): Promise<void> {
+	const fresh = await ask(`${DROPBOX_API}/oauth2/token`, {
+		method: 'POST',
+		body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: grant.refresh_token ?? '', client_id: grant.client_id ?? '' })
+	});
+	const got = await fresh.json().catch(() => ({}));
+	if (got.error === 'invalid_grant') return;
+	if (!fresh.ok || !got.access_token) throw new Error(`Dropbox could not be told (${got.error ?? fresh.status})`);
+	const ended = await ask(`${DROPBOX_API}/2/auth/token/revoke`, { method: 'POST', headers: { Authorization: `Bearer ${got.access_token}` } });
+	if (!ended.ok && ended.status !== 401) throw new Error(`Dropbox could not be told (${ended.status})`);
+}
+
+/**
  * Pull `db`'s vault, then push to it: nothing where it keeps no grant to a
  * store the page reaches. What the push put, by name.
  */
@@ -181,9 +210,10 @@ export async function exchangeVault(db: string, io: VaultIo): Promise<string[]> 
 	const box = vaultStore(await cli<VaultGrant | null>(vaultGrantArgv()), io);
 	if (!box) return [];
 	const listing = await box.list();
+	const { deleted } = box;
 	const got: Record<string, string> = {};
 	for (let ask = 0; ask < ASKS; ask++) {
-		const want = (await cli<VaultApplied>(vaultApplyArgv(), JSON.stringify({ listing, got }))).want.filter((n) => !(n in got));
+		const want = (await cli<VaultApplied>(vaultApplyArgv(), JSON.stringify({ listing, deleted, got }))).want.filter((n) => !(n in got));
 		if (!want.length) break;
 		for (const name of want) {
 			const bytes = await box.get(name);
@@ -193,7 +223,7 @@ export async function exchangeVault(db: string, io: VaultIo): Promise<string[]> 
 		}
 		if (ask === ASKS - 1) console.warn(`sync vault ${db}: still wants ${want.length} bundle(s) after ${ASKS} asks: the next exchange reads on`);
 	}
-	const pushed = await cli<VaultPushed>(vaultPushArgv(), JSON.stringify({ listing, got }));
+	const pushed = await cli<VaultPushed>(vaultPushArgv(), JSON.stringify({ listing, deleted, got }));
 	for (const { name, bytes } of pushed.put) await box.put(name, base64ToBytes(bytes));
 	return pushed.put.map((p) => p.name);
 }

@@ -58,10 +58,21 @@ impl Db {
     /// How many entries this copy holds, which a reader invite refuses a
     /// redeemer for (da-tti3w): every live one that is life data, a flag
     /// marker and a meta note among them, which `count` leaves out
-    /// (da-lkh1j).
+    /// (da-lkh1j). In a chain, only those it signed an op of: the rest are the
+    /// chain's, as in a reader's copy restored through the vault (da_7qwl86wl).
     pub fn sync_holds(&self) -> Result<u64> {
-        let sql = format!("SELECT COUNT(*) FROM entries WHERE {LIVE_SQL} AND {NOT_META_FIELD_SQL}");
-        let n: i64 = self.conn.query_row(&sql, [], |row| row.get(0))?;
+        // Asked only in a chain: a copy with no endpoint yet would write one.
+        let (own, me) = match self.sync_chain()?.exists() {
+            true => (
+                "hid IN (SELECT hid FROM ops WHERE endpoint = ?1)",
+                self.sync_endpoint_id()?,
+            ),
+            false => ("?1 = ''", String::new()),
+        };
+        let sql = format!(
+            "SELECT COUNT(*) FROM entries WHERE {LIVE_SQL} AND {NOT_META_FIELD_SQL} AND {own}"
+        );
+        let n: i64 = (self.conn).query_row(&sql, [me], |row| row.get(0))?;
         Ok(n as u64)
     }
 

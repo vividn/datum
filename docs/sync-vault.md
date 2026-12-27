@@ -292,8 +292,8 @@ a bucket an agent reaches.
 no store, a third button beside «Add device» and «Integrate with AI» opens a modal (`layout/VaultSheet.svelte`) that
 offers each store the page reaches, Dropbox and an S3-compatible bucket, and says at each step what is stored where:
 the store holds only sealed bundles; this device's grant or key is kept in this browser's copy of the database
-(`vault_store`), never synced or sent to another device; each other device connects its own, the chain carrying the
-names key, so nothing is pasted. Dropbox leaves for the Allow screen (§3.2), asking for an app key while none is built
+(`vault_store`), and the chain carries a Dropbox grant and the names key, sealed, to each other device (§3.4), so nothing
+is pasted; an S3 key goes to no other device, and each connects its own. Dropbox leaves for the Allow screen (§3.2), asking for an app key while none is built
 in. A bucket takes its endpoint, region (AWS's from its endpoint, else `auto`, as `connect s3` reads it), bucket,
 folder and key, shows the CORS rules the page needs, and is kept only once the key lists it; `keep` puts it in the one
 form `connect s3` keeps, so both pin the same store, and says, as `connect` does, whether the copy holds the names key
@@ -301,8 +301,7 @@ or what it waits for (a chain, a full member, an admin's approval). A vault kept
 Disconnect, in the button's place.
 
 `sync status` gains one line: the vault, when it was last pulled and pushed, and what it waits on (the account
-holder's Allow, a key, a member's admit); `--json` carries it as `vault`. A line for each grant not yet revoked
-(§3.5) comes with the grants.
+holder's Allow, a key, a member's admit); `--json` carries it as `vault`.
 
 ### 1.7 An agent's door: the names key with no member online
 
@@ -330,7 +329,7 @@ device (§2.2), readable once it has the folder's name.
   content is sealed.
 - **A revoked standing** gets no new door, and keeps the one it had, which opens to the names key it already held:
   that key never rotates (§1.6). What stops it is §2.4: no epoch made after the revoke is sealed to its device, in
-  the chain or in `keys/`, and its grant is revoked (§3.5).
+  the chain or in `keys/`, and the grant it held is ended (§3.5).
 
 Restore itself needs no member online since §4.2: kept before it, the grant reaches the door, which a copy in no chain
 yet believes as signed by an endpoint its code names.
@@ -367,9 +366,9 @@ the account.
 - **At sign-in**, datum.day's and `sync login`, each chain joined fetches its pages from the relays at once and keeps
   their devices and the vault's store on its pending join (hidden `sync account --devices`), still at ONE passkey
   touch. `sync status` and the Sync widget list them until a member admits this copy, with the wait, and where the
-  chain has a vault this device holds no grant to, datum.day shows «OAuth Login» (Dropbox: this device's own grant,
-  §3.3) or «Connect vault» (S3: a key of its own, §3.4), and the CLI names `sync vault connect`. A grant kept, the
-  vault is listed as this device's.
+  chain has a vault this device holds no grant to, datum.day shows «OAuth Login» (Dropbox) or «Connect vault» (S3: a
+  key of its own, §3.4), and the CLI names `sync vault connect`. It is needed only to read the vault before a member is
+  online: once one admits this device, it seals it the person's grant (§3.3).
 - **Built: reading the vault before a member admits it** (da_ir81dq4s; vremya, 2026-12-17: read only, on vividn's «let's
   focus on the vault functionality first»). A full member's push puts an **account door** for each Ed25519 admin key
   of its chain, the account key of a chain made signed in among them, and each `all` epoch it holds:
@@ -486,15 +485,41 @@ sealed to every live holder, written before the bundle that uses it. A reader, w
 pushes nothing to that audience and says it waits on a member.
 
 A copy that only meets the vault learns of a removal only from the bundle that carries it, which a store or a token
-holder can withhold. So it reads `keys/` too, and pushes only under an epoch at least as new as the newest
-`vault_key` record of its audience there, by the record's `(hlc, endpoint)`. When the newest there is newer than
-any its fold has accepted, or seals a newer epoch to a holder set that leaves out one it holds as a holder, it takes
-that as a removal it has not been told of, pushes nothing, and waits for the bundle that carries it or a member. The
-`keys/` file only stops it writing: it still encrypts only to a key its fold accepted (§2.2). A store withholding
-from `keys/` as well is past this rule; what bounds it is that a removed holder loses its grant (§3.5). The pause
-lapses: a record whose chain record has not come in eight pushes (never written, or a crash between the file and
-the record) pauses nothing more, and the copy says so as it pushes to the key it holds (ístina, on #2385). One dated
-past the clock bound pauses nothing at all.
+holder can withhold. So **a copy writes nothing to the vault while `keys/` names a record it never received**, in the
+listing or, where the store shows them, among the names deleted. A `keys/` file is named by its record's digest, so the
+name alone tells: what a file holds now, who signed it and how it is dated count for nothing, since the expelled can
+change each of them. A name whose record this copy has hides nothing, so a folder emptied by hand stops no one who had
+what it held. `keys/` still gives no key to write to (§2.2). The copy says why it waits, and writes again:
+
+1. once the record reaches it: the member that wrote it puts a deleted file and bundle back at its next exchange, and any
+   session with a device that has the record brings it;
+2. or once the vault is disconnected for every device and connected again (§3.5; on S3, by each device for itself). The
+   connect names in the grant it shares what that vault's `keys/` named until its last exchange, so what no record will
+   ever answer for stops no holder of that grant; the chain's other vaults stay as they are. Of more than 50 it clears none, since the names travel in each grant and
+   agent code: every copy then says that a token holder planted them. What clears those is emptying the vault's `keys/`
+   at the provider, its deleted files and versions too, between the disconnect and the connect; the members put the real
+   records back. A connect can't clear by the store's own date instead: Dropbox gives a deleted name none.
+
+It no longer lapses after eight pushes, as before da_7qwl86wl: an expelled holder's token now goes on working, and
+deleting the bundle alone would have waited the pause out. **For ístina**, two rules agreed on #2385 are reversed by it:
+the lapse, and that a key planted, unsigned or dated far ahead stops no push. Told apart by its signature or its date, a
+record hidden by re-signing its content as the expelled's own would have passed, since a copy that has not heard still
+takes the expelled for a member. The price: anyone with the token can stop every write by planting one name, as they
+could by filling the folder (§6.4). 2 answers both.
+
+**What each store shows of a deletion**, to a client with the vault's token:
+
+| store | |
+|---|---|
+| Dropbox | yes: `list_folder` with `include_deleted`, under the scope datum has. `files/permanently_delete` is for Business apps alone |
+| S3 | with the bucket's versioning on and the key allowed `s3:ListBucketVersions` (`ListObjectVersions`' delete markers); else no. datum.day does not ask |
+| R2 | no: it has no versioning |
+| OneDrive | not used: Graph's `delta` shows only what was deleted since a cursor each copy would keep, and its reference does not list the app folder's scope |
+| Google Drive | not built (#2676) |
+
+How long Dropbox goes on listing a deleted name, and whether it lists each file of a folder deleted whole, is not in its
+reference, and is not tried yet against a real one; nor is whether deleting one permanently on its website ends that. Where a store shows none, an expelled holder of
+the token who deletes both the bundle and the key files hides its expel (§6.3).
 
 Two members making a key at once each push to their own, and both records stand: a reader opens a bundle by the
 id its header names and keeps every key it has been sealed. Their next pushes agree on the newer one.
@@ -513,9 +538,8 @@ standing's expiry at each key record's own time and goes on writing under the ep
 no other copy until a member is online, as the expiry itself is soft until then (§4.2; da_gy8x7eg0).
 
 A copy that has not yet heard of the removal (offline since) may push one more bundle under the old epoch. The
-removed holder could read that bundle only with access to the folder, which §3.5 takes away once its grant's revoke
-lands; the key replacement is the second lock, against ciphertext copied out or a revocation that has not reached
-Dropbox yet.
+removed holder can read that bundle while its token works, which an expel alone does not end (§3.5). §2.3's pause is
+what keeps a copy from writing on under a key the folder says was replaced.
 
 ### 2.5 What an old key still reads
 
@@ -651,41 +675,35 @@ Every grant was revoked or disconnected after.
 **Not found**, still to be tested before code: datum.day's own origin (only `localhost` was tested; nothing read says
 Dropbox's CORS treats origins differently), and how long an idle cursor lives.
 
-### 3.3 Grants: one per device, one per agent
+### 3.3 Grants: one a person, for every device and agent
 
-**Proposed.** A second grant stands beside the first, revoking one ends it alone, and a grant is as wide as the
-scopes asked for it (§3.2, tested). So every holder has a grant of its own (vividn, 2026-12-04: «yes grant per
-agent», and of devices, «I guess I lean toward per device as well, I think it might be more intuitive for users»):
+**Built (da_7qwl86wl)**, on vividn's word (2026-12-23: «yes let's work towards the per-person grant»). It replaces a grant
+per device and per agent, whose cost was an Allow at every join, and which OneDrive and Google Drive cannot end one by
+one (§3.8).
 
-- **one grant per device**, made at its join by the Allow of the person whose Dropbox holds the folder, the
-  **account holder** (§5): on the joining device when it is theirs, otherwise on one of their devices, which seals it
-  to the joining one (§3.4). Read and write for a full member or a writer; `files.metadata.read` and
-  `files.content.read` alone for a reader, which writes no entry, its describe and departure travelling by p2p as
-  today. A device with no grant yet (the account holder not there to Allow) syncs through members by p2p, as every
-  copy does today (§1.3), and the account holder's devices say it waits for their Allow;
-- **one grant per agent code**, made when the code is made, on a device where the account holder clicks Allow, read
-  and write for an agent that writes and read-only for one that does not.
-
-**Each grant costs one Allow** on Dropbox's page: tested, no authorization skipped it (§3.2). Then removing a device
-or an agent ends its grant alone and leaves every other device and agent working, and a device can end only its own.
-The cost is the join: a device waits for the account holder's Allow, so another person's new device waits for them.
-
-Two conditions come with it (ístina):
-
-- **The escrow.** Dropbox's Connected apps lists the app once and offers only Disconnect (§3.2), so a grant is ended
-  alone only with its own token. Each device's refresh token is therefore sealed in the chain to the account holder's
-  devices as well (§3.4), so a lost or expelled device's grant is revoked without it. It adds no exposure: the
-  account holder holds the account. It does concentrate: Dropbox knows nothing of the chain, so a holder device that
-  goes keeps write and delete on the folder through every token it held in escrow, and revoking its own grant is not
-  enough. So removing or expelling a holder device revokes every grant it held in escrow, done by another holder
-  device (§3.5), and each of those devices Allows again: the escrow's cost, paid only when a holder device goes
-  (ístina, on #2354). When the last holder device is lost, no device can revoke its escrow: its person disconnects
-  the app in Dropbox's Connected apps, which ends every grant (§3.2), and every device Allows again.
+- **One Allow.** The person clicks Allow on one full device. The chain seals that grant to every holder (§3.4), so each
+  device that joins, and each agent, reaches the vault with no step of its own.
+- **An expel makes no call to the provider and costs no Allow**: the keys rotate, so the expelled reads nothing new
+  (§2.4). Its token goes on opening the folder until the vault is disconnected (§3.5). So does an agent's whose code
+  ran out.
+- **Two grants at most.** `write`, for the full members and writers, and `read`, for readers and agents that do not write,
+  so sharing widens no one's reach. The second is Allowed once a reader exists: `sync vault connect dropbox` and the
+  page's «Allow readers» ask it. The full members hold `read` too, to seal it to a new reader. Only Dropbox narrows a
+  grant to reading; on OneDrive everyone holds the one.
+- **A connect where the shared grant works** takes that one, and ends the one just allowed: nobody ends another device's
+  by connecting. Where it is dead, the new one is shared in its place.
 - **The store pin.** The first connect pins the store in the chain, built (da-jwhg0, §1.6) for every store: Dropbox's
   `account_id`, an S3 store's endpoint, bucket and prefix, a directory's path, committed to in the clear and sealed
   as a value. A later grant on a copy that is no full member, a reconnect included, is refused, on screen, when its store
   is none of the chain's vaults': otherwise the vault moves to another account's app folder and the old bundles stay
   behind. A full member's adds a vault beside it, moving none (§1.6, da_o0iyrnwl). The account changes only by a move made as one (§5).
+
+**How a new grant reaches a holder whose old one is dead.** Its token opens nothing, so it cannot read the folder. The
+sealed grant is a chain record, so any session with any member that has it brings it, by p2p. Until then the copy says
+why its exchange fails and what its person does, and an agent passes that on (vividn, 2026-12-23: «agents can ask for
+you to one time to stay open while they reconnect, as long as they are aware of why it might be failing»). A sensor
+under `datum sync run` keeps dialing, and takes it from the first of the person's devices to come online; one that wakes
+for a moment, when it next meets one.
 
 **Built: who holds a working grant, said by each device itself** (da_oi2rlnh0). A device's own `describe` carries
 `vault`: `{store, works, at}`, or null for no grant here, which `sync status --json` gives each member and datum.day's
@@ -695,77 +713,98 @@ when it changes (`Db::vault_works`, `_meta` `vault_described`): an exchange that
 grant ended (`VaultError::Revoked`) says it stopped, and a forget says none, so a network coming and going writes
 nothing. A build from before the key reads a describe by its named keys alone and ignores it.
 
-The account holder's devices, the **holder devices**, have one root: the device that made the first connect. Another
-endpoint becomes one only by a `vault_holder` record a holder device signs (§3.4), never by its own claim. A
-member's word cannot be checked: every device's grant carries the pinned `account_id`, since each is the account
-holder's Allow whichever device received it, so a member saying «I made my grant myself» would gain the escrow of
-every device's token, and with it the power to revoke anyone's grant, and would count toward §5's «is any holder
-device a member» (ístina, on #2336).
-
 ### 3.4 How the token travels
 
-**Proposed.**
+**Built (da_7qwl86wl)**, but for S3.
 
-- **The names key travels by its own record**, `vault_names` (built, da-jwhg0, §1.6), with the store pin: a grant
-  stays per device, never pasted between devices, and carries no names key of its own.
-- **Not yet built: grants through the chain** (the grants beads, with the escrow of §3.3). **Until then** a Dropbox
-  grant ends alone only by its own token, and Dropbox's Connected apps offers only Disconnect, which ends every
-  device's: an expelled or lost device keeps listing, reading, deleting and overwriting bundles through its grant.
-  The cipher keeps it to the epochs it held (§2.4), but deletion is its own power. The remedy, which `expel`'s and
-  `sync vault`'s help say: disconnect the app at Dropbox and reconnect each remaining device. An S3 store with a key
-  per device has no such gap: delete that key at the provider (ístina, 12-07).
-- **Through the chain**: a chain record `vault_store {grant, to, eph, sealed}`, sealed as a key record is, one per
-  recipient, carrying `{"store": "dropbox", "client_id", "refresh_token", "account_id"}`. `grant` is
-  the device's endpoint key for a device's grant, sealed to that device and, as the escrow (§3.3), to each of the
-  account holder's devices; or the agent's device key for an agent's grant, sealed to the full members only, so any
-  of them can revoke it. Written by a full member, as a key record is. The store is pinned by `vault_names`
-  already (§1.6), and the fold refuses a `vault_store` of another store, but for a move (§5).
-- **An S3 key is never escrowed** (§3.7): its `vault_store` is sealed to its own device alone, or for an agent to its
-  code alone, never to the holder devices or the full members, and carries
-  `{"store": "s3", "endpoint", "region", "bucket", "prefix", "access_key_id", "secret_access_key"}`.
-  The escrow of a Dropbox grant lets another device end it (§3.3); nothing a device holds ends an S3 key, so an
-  escrow would only copy a long-lived secret onto more machines. Its key id is also in the record in the clear, the
-  secret never, so every copy can name the key a removed holder leaves behind (§3.7).
-- **To a holder device**: a chain record `vault_holder {endpoint}`, signed by a holder device (§3.3), makes that
-  endpoint one; the fold refuses one signed by any other. Removing one is a record undoing it, `vault_holder
-  {endpoint, removed: true}`, signed by another holder device. The last holder device has no other to sign it, so
-  an admin's record, or the chain's removal of that endpoint, ends its holder status too, and its loss is §5's «no
-  holder device is a member» (ístina, on #2354). A holder device seals to the new one every device's grant it holds,
-  so it holds the escrow from then on.
-- **In an agent code**: the code gains its grant, `{"store": "dropbox", "client_id", "refresh_token", "names_key"}`,
-  in its ticket's `about`. The code already holds a secret that is the agent's identity (its device key), and is to
-  be kept as one; the token adds the reach of the folder and nothing to what the code could already read once a
-  member was online. **The grant outlives the code's expiry** until a member revokes it (§3.5), so for the build,
-  `docs/agents.md` says that an agent code is a Dropbox credential too.
-- **Never** in the folder, in a log, in `sync status --json` or in a backup: `db backup` leaves `vault_store`'s
-  `sealed` as it is, readable only by the copies it was sealed to.
+- **The names key travels by its own record**, `vault_names` (da-jwhg0, §1.6), with the store pin.
+- **The grant by one record kind**, `vault_grant {v, store, access, grant, to, eph, sealed}`: the grant `grant`, a random
+  id, sealed to the holder `to`, an endpoint or an agent's device key, as a `vault_names` record is, under a label of its
+  own. `store` is the vault's commitment, `access` is `write` or `read`. A full member writes it; the fold refuses one
+  by anyone else, to no live holder, to a store none of the chain's vaults is in, or giving one id two stores or two
+  accesses. The newest grant of an access is the last the fold took.
+  It takes a `write` grant sealed to a reader too: `store` is a commitment, so the fold cannot tell whether that store
+  narrows a grant to reading. The member that seals and the copy that opens each keep to the holder's access, since both
+  hold the store itself (`vault_access`).
+- **Each copy uses the newest sealed to it** in place of the one it kept (`Db::vault_stores`). It takes none for a store
+  its person disconnected here. Any full member seals the newest grant to a holder that has none, at its next exchange,
+  so a device that joins waits for no particular one. An agent's session has its device key's access; a member's own copy
+  on the same install has its own endpoint's.
+- **A copy that is no full member** may connect for itself where the shared grant is dead: its grant stays its own, sealed to no one, until the chain
+  brings a newer.
+- **A build from before** holds the record unread, as any it does not know, and goes on with its own grant. No sync floor.
+- **In an agent code**: the person's grant (`about.vault` in its ticket), with its id.
+  The code already holds a secret that is the agent's identity (its device key), and is to be kept as one; the token adds
+  the reach of the folder and nothing to what the code could already read once a member was online. **The grant outlives
+  the code's expiry** (§3.3), so `docs/agents.md` says that an agent code is a credential to the folder too.
+- **Never** in the folder unsealed, in a log or in `sync status --json`.
+- **A full member can seal a grant to another account's folder only under that vault's own commitment**, which the holder
+  checks against the grant it opens, so a grant never moves a vault.
 
 An access token lives in memory for the length of a command (natively) or a page (datum.day); only the refresh token
-is kept, sealed in the database.
+is kept, in the database.
 
-### 3.5 On removal
+**An S3 key is not shared**: each device connects with one of its own, sealed to no one («an S3 key is never escrowed»,
+ístina, 12-07), and an agent's code carries the key of the device that made it.
 
-**Proposed.** When a holder of a grant goes (§2.4):
+### 3.5 Who leaves
 
-1. The first copy that holds the removal and the grant's token calls `auth/token/revoke` with an access token of
-   it: for a device, the device itself as it leaves, or one of the account holder's devices from the escrow; for an
-   agent, on its removal or its code's expiry, any full member. A revoke ends every access token of the grant too
-   (§3.2, tested), so nothing outlives it.
-   The record that it did is a `vault_store` of the same grant sealed to no one, so no other copy revokes it again.
-2. **Until that record lands, every copy says so**: «<label>'s Dropbox grant: not yet revoked», in `sync status`
-   and datum.day's ⚠. Each copy holding the token tries again at every `datum sync`, `sync run` tick and page sync
-   until Dropbox answers, and an answer that the grant is already ended (`invalid_grant`, as after a disconnect)
-   counts as done (ístina). A removal waits on the account holder's devices when only they hold the token.
-3. The key replacement of §2.4.
+**Agreed with vividn, 2026-12-23. Built (da_7qwl86wl)**, but for the two «another person» rows. An expel replaces the keys (§2.4) and
+touches no provider. Disconnecting ends the token for everyone, and then one device connects once.
 
-No other holder loses anything: removing one device stops no one else.
+| who leaves | expel | token | reconnect |
+|---|---|---|---|
+| your device, retired: wiped, or in your hands | yes | stays | none |
+| your device, lost or stolen | yes, first | disconnect | once, on one device; the rest by p2p |
+| your agent, its code expired or removed | yes | stays | none |
+| your agent, its code may have leaked | yes, first | disconnect | as stolen |
+| a writer or full member lowered to reader | no | the write token it had goes on: it deletes, overwrites and plants (§6.1), and as a reader reads what is new anyway. The role change says so and asks nothing; disconnect if you no longer trust it | none, or once |
+| another person, Dropbox or S3 | yes | their own read-only one, ended alone | none |
+| another person, OneDrive or Google Drive | yes | theirs can delete and fill, hide its expel and read on (§6.3): disconnect | once, on one device |
 
-A person who disconnects the app in Dropbox's settings ends every grant, each device's and each agent's; a request
-then answers `401 invalid_access_token` and a refresh `400 invalid_grant`, as after a revoke, so a copy cannot tell
-the two apart (§3.2). Every copy says «the Dropbox grants have ended: <account holder> reconnects», and a reconnect
-is §3.2's flow again, one Allow per device and a new code per agent, the pin refusing another account. Dropbox's
-Connected apps cannot show whether a grant is alive, so `sync status` does: each grant this copy holds or keeps in
-escrow, live, not yet revoked, or ended.
+**Expel first**: a grant made before the expel is sealed to the expelled too.
+
+**To disconnect** is `sync vault disconnect --everywhere`, on a full member. `expel` and datum.day ask for it:
+disconnect too, unless the device is wiped or in your hands. `expel --yes` keeps the token and says so, and
+`--disconnect-vault` does both. `--keep-vault` keeps it and says nothing of it: datum.day passes it, having asked. On
+Dropbox datum ends the shared grants itself (`auth/token/revoke`, §3.2). Elsewhere it says what the person does:
+OneDrive, remove datum at account.live.com/consent/Manage; S3, delete the lost key at the provider. A device's grant
+from before this build, sealed to no one, is ended only by Disconnect in Dropbox's Connected apps, as every grant is.
+
+A plain `sync vault disconnect` forgets the grant on that copy alone, which takes none from the chain again until it
+connects; where no other holder has the grant it is ended at Dropbox too.
+
+**Another person** (those two rows) is not built: a grant of their own, made by one Allow on your device as you share,
+sealed for them, is an issue of its own. Until then a person you share with as a reader has the readers' grant on
+Dropbox, and the one grant on OneDrive.
+
+**The flows, each held by a test** (`crates/datum-cli/tests/sync_net/vault/flows.rs`, or the file named), on the fake of
+each store it applies to. Google Drive's come with #2676.
+
+| flow | what holds | test | stores |
+|---|---|---|---|
+| a device or an agent joins | connected with no step of its own; one Allow in all (on S3, each device its key) | `joins` | Dropbox, OneDrive, S3 |
+| a device is expelled | no Allow and no call to the provider; its token works on, and it reads nothing written after; the rest sync on | `expelled` | Dropbox, OneDrive, S3 |
+| an agent is expelled, a code runs out, a device leaves, a wipe | the same | `others_go` | Dropbox, OneDrive, S3 |
+| a reader is expelled | the readers left stay read-only | `readers_stay_read_only` | Dropbox |
+| the expelled empties the folder | the holders push it all again, the expeller first, and a fresh copy restores everything | `expelled_deletes` | Dropbox, OneDrive, S3 |
+| it overwrites bundles, or fills the folder | nothing of it is taken, and no copy fails; what was overwritten comes back once the folder is emptied (§6.4) | `expelled_overwrites` | Dropbox, OneDrive, S3 |
+| it hides its expel by deleting it | who has not heard writes nothing and says why, until the expeller syncs again | `expel_hidden` | Dropbox, S3 with versioning; no other shows it (§2.3) |
+| it hides its expel by overwriting it | the same, until a session brings the expel | `expel_overwritten` | Dropbox, OneDrive, S3 |
+| it plants a name and deletes it | every write stops, until the vault is disconnected and connected once | `a_planted_name_is_cleared_by_a_connect` | Dropbox |
+| it plants more names than a connect clears | every write stops, and each copy says to empty `keys/` at the provider; then one connect clears it | `many_planted_names_are_cleared_at_the_provider` | Dropbox |
+| it plants a name in one of the chain's two vaults | a connect of the other clears nothing there | `a_connect_clears_no_other_vault` | S3, beside Dropbox |
+| a writer is lowered to reader | its write token goes on until a disconnect, and the role change says so | `a_lowered_writer_keeps_its_token_until_a_disconnect` | Dropbox |
+| it deletes the bundle alone, over and over | the pause never lapses | `a_key_records_pause_never_lapses` (`vault/bundle/tests.rs`) | the vault, on any store |
+| an expel during the others' exchanges | nothing is lost, and the expelled reads nothing after | `expel_during_an_exchange` | Dropbox, OneDrive, S3 |
+| the expelled made a grant its expeller never saw, and hands it on | who has not heard keeps it until it hears; then every copy refuses it, whatever its date (`an_expelled_members_backdated_grant_is_refused`, `chain/vault_key/tests.rs`) | `late_grant` | Dropbox, OneDrive |
+| two members expel at once | both are out | `two_expel_at_once` | Dropbox, OneDrive, S3 |
+| lost or stolen: expel, disconnect, connect | the expelled's token is dead; each copy says why it waits, and one session with any device that has the new grant brings it back | `stolen` | Dropbox, OneDrive |
+| an agent's code that may have leaked | the same | `leaked` | Dropbox, OneDrive |
+| either, on S3 | datum says to delete the key at the provider | `s3_says_to_delete_the_key` | S3 |
+| the person removes datum at the provider | as stolen, from the disconnect on | `provider_ends` | Dropbox, OneDrive |
+| a connect while the shared grant works | takes it, and ends the one just allowed | `a_connect_takes_the_persons_grant_and_keeps_no_other` (`sync_net/vault.rs`) | Dropbox |
+| one device disconnects itself | the others go on | `a_disconnect_ends_the_grant_for_no_other_copy` (`sync_net/vault.rs`) | Dropbox |
 
 ### 3.6 The pluggable store
 
@@ -788,8 +827,7 @@ operations», «API tokens» and «temporary credentials» pages.
 - **What a device keeps**: the endpoint (R2's `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, or
   `https://s3.<region>.amazonaws.com`), the region (`auto` for R2), the bucket, a prefix under it (empty for the
   whole bucket), an access key id and its secret. They are kept on the device that connected, in its database
-  (`_meta` `vault_store`, local, never synced), as a Dropbox token is; their journey through the chain is the grants
-  bead's (§3.4), and they are never in the bucket, a log or `sync status --json`. `datum sync vault connect s3` takes
+  (`_meta` `vault_store`, local, never synced); whether the chain may carry them is a proposal (§3.4). They are never in the bucket, a log or `sync status --json`. `datum sync vault connect s3` takes
   the secret from `AWS_SECRET_ACCESS_KEY` or stdin, never an argument, which any user of the machine can read, and
   keeps nothing the bucket refuses to list.
   The secret, and a Dropbox token, sit in that file unencrypted: whoever reads the `.db` (a copy, a backup made
@@ -818,13 +856,10 @@ operations», «API tokens» and «temporary credentials» pages.
 - **Revocation is rotation.** A Dropbox grant is a token a person's Allow made, ended alone by its own revoke (§3.2).
   An S3 key is not: nothing a device holds can end it, and it works for whoever holds it until the person deletes it
   at the provider, R2's API token in the Cloudflare dashboard or an IAM user's access key in AWS. So a device's
-  `revoke`, and `datum sync vault disconnect`, forget the key here and say to delete it there. Where §3.5 revokes a
-  removed holder's grant, an S3 key is deleted by the person: its `vault_store` carries the key id in the clear and
-  the secret never (§3.4), so every copy says «<label>'s S3 key AKIA…XYZ: delete it at the provider» until a copy
-  records it said deleted, since no copy can test a key it does not hold. The same ids show two devices sharing one
-  key, where removing either means rotating both (the grants bead).
+  `revoke`, and `datum sync vault disconnect`, forget the key here and say to delete it there. After an expel, the
+  person deletes the expelled device's key at the provider; no copy names it for them.
 - **Scope it.** Make a key that reaches the vault and nothing else, one per device where the provider allows, so
-  rotating one device's key cuts that device alone, as §3.3 does with Dropbox's grants:
+  rotating one device's key cuts that device alone:
   - **R2**: an API token with «Object Read & Write», scoped to the vault's bucket alone. R2's tokens scope to
     buckets, «a set of buckets», not to a prefix (a prefix takes R2's temporary credentials, which expire), so give
     the vault a bucket of its own. R2 makes as many tokens as asked: one per device.
@@ -874,7 +909,8 @@ Graph's «App folder», «Upload small files», «List children», «Download a 
 - **Revocation.** Graph ends no one grant alone (`revokeSignInSessions` ends every app's sessions of the user), so
   `revoke` and `disconnect` forget the grant here, and removing the app from the account's apps
   (account.live.com/consent/Manage, or a work account's My Apps) ends every device's grant at once; a grant unused
-  for 90 days ends by itself. What a leaked one reaches is the app folder, as a Dropbox token's (§6.1).
+  for 90 days ends by itself. So a disconnect for every device asks the person for that, then for one connect (§3.5). A code left unused for
+  90 days carries a dead grant; its first session with a member brings the live one (§3.3). What a leaked one reaches is the app folder, as a Dropbox token's (§6.1).
 
 ---
 
@@ -934,7 +970,7 @@ twice and nothing rests on what the folder lists. What changes is who admits it.
   build that brings sessions raises the sync floor (`SYNC_FLOORS`, da-ryhmi) and bumps `FOLD_RULE`: an older copy is
   told to update, membership crosses the floor as it does today, and no entry op does. Records stay readable both
   ways: a build before reads a `revoke_standing` by its `device` and leaves `sessions` alone, and holds the new
-  `vault_key` and `vault_store` records as any record it cannot read. A `revoke_standing` with no `sessions`,
+  `vault_key` record as any record it cannot read. A `revoke_standing` with no `sessions`,
   written before the floor, keeps today's meaning: a session counts only where a member's `admit` of it precedes the
   revoke in the fold, which is how every agent copy was admitted before, and a session another's `admit` followed is
   retired where that admit was dated, as the old rule retired it (da_z6h7cw1d). Codes made before the floor keep working:
@@ -986,18 +1022,17 @@ meets a restore only as it meets one today, within one sandbox.
 ### 4.3 The path
 
 1. **Connect.** On a member's device the person connects Dropbox once (datum.day: Sync widget, «Add Sync Vault»;
-   CLI: `datum sync vault connect`, the code pasted). The device writes its own grant's `vault_store`, which pins the
-   account, and the first epoch of `all`, and pushes. Each other device gets its grant as §3.3 says.
-2. **The code.** «Integrate with AI» / `datum sync chain agent` on a member's device where the account holder clicks Allow:
-   it makes the agent's grant (one Allow), the standing, a key record for the agent's audience sealed to the
-   agent's device key (and, for a filtered agent, a first epoch of its own audience), pushes them, and prints the
-   code, now holding the grant.
-   **Built on the CLI** (da_qnot77ep; datum.day's form is its own bead): the grant is `about.vault` in the code's ticket,
-   as `sync vault keep` takes one, in the clear, since the code already holds the device key that would open a seal;
-   the join link a restore dials with drops it, so no member sees it. Dropbox: one Allow, `files.metadata.read
-   files.content.read` alone for a reader; the device that made the code keeps it (`_meta` `vault_agents`) and its
-   `expel` ends it at Dropbox, until grants travel through the chain. S3: the device's own key; a directory: its path.
-   No names key: the agent's door gives it. A code grows from about 490 characters to about 920 with a Dropbox grant.
+   CLI: `datum sync vault connect`, the code pasted). The device pins the account, writes the first epoch of `all`, seals
+   the grant to every holder (§3.4), and pushes.
+2. **The code.** «Integrate with AI» / `datum sync chain agent` on a full member's device makes the standing, a key record
+   for the agent's audience sealed to the agent's device key (and, for a filtered agent, a first epoch of its own
+   audience), pushes them, and prints the code, which holds the person's grant, with no Allow.
+   **Built** (da_qnot77ep, da_7qwl86wl): the grant is `about.vault` in the code's ticket, as `sync vault keep` takes one,
+   in the clear, since the code already holds the device key that would open a seal; the join link a restore dials with
+   drops it, so no member sees it. Dropbox: `write`, or `read` for an agent that does not write, which the first such
+   code asks one Allow for (with `--json`, and on datum.day, none is asked: the code carries none until «Allow readers»
+   has been clicked). S3: the device's own key; a directory: its path. No names key: the agent's door gives it. A code
+   grows from about 490 characters to about 920 with a Dropbox grant.
 3. **Restore**, in a sandbox, no device online: `datum sync restore <code>`. It keeps the code's grant, refreshes an access token, reads
    `keys/` and opens its key with the code's device key, pulls the newest snapshot of its audience and every bundle
    after it, applies them, and holds the chain, the person's data as its level allows, and every other agent's
@@ -1020,14 +1055,14 @@ A chain may hold another person's devices. Its vault is in the Dropbox of the me
 - **What changes.** Their data, encrypted, sits in that member's Dropbox and counts against their quota. That member's
   Dropbox, and Dropbox, see ciphertext and its metadata (§6.6), never content. Every member is told where the vault
   is: `sync status` says «vault: Dropbox of <label>».
-- **When the connector goes.** The connector is the account holder (§3.3). The other devices' grants are grants in
+- **When the connector goes.** The connector is the **account holder**. The grant every device holds is one to
   their Dropbox, so once no device of theirs is a member, no copy pushes to that folder again, and its grants are
   theirs to end (a disconnect in Dropbox's settings ends them all). The folder stays in their Dropbox, with
   ciphertext under keys they held: data they could read as a member, nothing after. A member moves the vault (who
   may: below) to their own Dropbox, which pins their account, and the chain carries on there, each device and agent
-  with a new grant (one Allow each); the old folder is the old member's to delete.
+  sealed the new grant (one Allow); the old folder is the old member's to delete.
 - **Who may move it.** A move is the one act that re-pins the account, so whoever may move can send the vault's
-  future writes to an account they hold: the attack the pin exists to stop. While any holder device (§3.3) is a
+  future writes to an account they hold: the attack the pin exists to stop. While any **holder device**, one of the account holder's, is a
   member, only a holder device may move. When none is, a move needs an admin of the chain, the authority that could
   have removed them, and not any full member, since «no holder device is a member» can be brought about by removing
   them. In an open chain, where any member may expel, any member may move (§6.7). Either way the move is its own
@@ -1039,7 +1074,7 @@ A chain may hold another person's devices. Its vault is in the Dropbox of the me
   - A connection by a reader, a writer or an agent: only a full member connects, and only a full member makes keys.
   - Anything in the folder unencrypted but `keys/` (sealed) and a bundle's header (opaque names, a key id, an ephemeral public key).
   - A scope wider than the app folder.
-  - A token pasted in from elsewhere: a grant enters the chain only from a member's own OAuth flow.
+  - A grant from anyone but a full member: only its Allow enters the chain (§3.4).
   - Moving a chain's vault by anyone but a holder device while one is a member, or, with none, by anyone but an
     admin (in an open chain, any member: §6.7), and moving it silently: a move is its own record, shown on every copy
     that was a member then. A connect or reconnect from another account adds a vault, never moves one (§1.6, §3.3).
@@ -1062,10 +1097,9 @@ listing, so its covers drop out of the vault vector every copy computes (§1.3),
 holding the ops sends them again. A copy that only meets the vault (an agent) waits for that push. It is a **loss**
 for an agent's ops whose sandbox ended before any member pulled them: nothing else held them. An agent that must not
 lose a write keeps its sandbox until `datum sync` has reached a member, or writes again next session what it cannot
-find. It can also fill the folder (§6.4) and withhold (§6.5). **Response**: `datum sync vault reconnect` revokes
-the one grant it is and makes a new one (one Allow by the account holder); nothing in the chain changes. Dropbox gives
-no way to tell a leaked token's use, nor whose grant was used: a leak whose grant is unknown is met by a disconnect in
-Dropbox's settings and a reconnect of every device and agent (§3.5).
+find; what an agent pushed and a token holder deleted before any device pulled it is lost for good. It can also fill
+the folder (§6.4) and withhold (§6.5). **Response**: disconnect, then connect once (§3.5). Dropbox gives no way to tell a
+leaked token's use, nor which holder leaked it.
 
 A leaked S3 key (§3.7) reaches what its scope reaches, the vault's bucket or prefix when scoped as §3.7 says, with
 the same powers. No device can end it: the person deletes it at the provider and connects each device that held it
@@ -1073,21 +1107,23 @@ with a new one. A key per device makes one leak one device's rotation.
 
 ### 6.2 A stolen device
 
-It holds its endpoint secret, every key sealed to it, and its own grant. Today's response, `expel` (`--wipe`), now
-also revokes its grant, by the escrow, and replaces every key it held (§2.4, §3.5): the thief keeps what the device
-already held and reads nothing after. A stolen device of the account holder also holds every device's grant in
-escrow: each is revoked from another of their devices and made again (one Allow each), or the account holder
-disconnects the app and reconnects (§3.5), the only way when it was the last holder device. A stolen device that is
-never expelled reads on, as it would sync on today.
+It holds its endpoint secret, every key sealed to it, and the person's grant. An expel replaces every key it held (§2.4):
+the thief keeps what the device already held. Its token goes on opening the folder, to delete and overwrite there and,
+where it hides the expel (§6.3), to read on. So a stolen device is expelled, and then the vault disconnected (§3.5).
+One never expelled reads on, as it would sync on today.
 
 ### 6.3 A removed member, or a revoked agent
 
-It keeps what it pulled. With its grant revoked it cannot list the folder; with the key replaced it could not read new
-bundles if it could. A bundle a not-yet-told member pushed under the old key (§2.4) is behind the revoked grant.
-What remains: a removal no member has acted on yet (the remover offline straight after `expel`, or an expiry no
-member has seen), and a revoke no holder of the token has reached Dropbox with yet, which every copy shows as «not
-yet revoked» until it lands (§3.5). An expired agent code keeps its grant and goes on writing until a member is
-online, and what it wrote meanwhile stands (§4.2).
+It keeps what it pulled, and its token goes on opening the folder until the vault is disconnected (§3.5). What is written
+after its expel is under keys it was never sealed.
+
+**It can hide its expel.** Someone set on it, with the token in hand, deletes the bundle that carries the expel and the
+new `keys/` files before another member has read them. That member would write on under the old key, and be read, until
+the token ends or it meets a member that knows by p2p: no window bounds it (ístina, 2026-12-23). §2.3 closes it where the
+store shows deletions, and everywhere against an overwrite: that member writes nothing instead. On OneDrive, R2 and an
+S3 bucket with no versioning, and for a copy in datum.day on any S3, it stays open, and disconnecting is what closes it.
+
+An expired agent code goes on writing until a member is online, and what it wrote meanwhile stands (§4.2).
 
 ### 6.4 A malicious member filling the folder
 
@@ -1097,8 +1133,11 @@ bundle over 16 MiB and no more than 64 MiB in one pull in all, whatever path it 
 live member, that do not open, none of whose ops verify, or that carry another endpoint's ops under the name of one
 that relays nothing (§1.5); a full member's push deletes bundles under an endpoint the chain removed. A forged bundle
 of real ops, replayed, covers only what it truly holds (§1.3) and is a duplicate compaction removes.
-A member flooding with valid ops is a member doing harm, met as one: expel it, and its grant and keys go with it.
-Every device and agent holds a grant of its own (§3.3), so each is cut alone.
+A member flooding with valid ops is a member doing harm, met as one: expel it, then disconnect the vault (§3.5).
+
+**An overwritten bundle does not heal by itself.** A holder reads a name once, so it does not see that the bytes changed,
+and a fresh copy finds a gap. Emptying the folder brings it back: every holder pushes what it holds again. Do it once
+the token is ended.
 
 ### 6.5 Dropbox, or a store that lies
 
@@ -1210,15 +1249,12 @@ is the only way back); datum.day's «Back up to my Dropbox» switch.
    datum.day has no lasting grant, and the vault is for people with a CLI too.
 4. **Padding**: pad bundle sizes to buckets, so a push's size says less of what it holds?
 5. **Settled: second authorizations** (tested, §3.2). A second grant stands beside the first, a revoke ends one
-   alone, and a read-only grant is read-only. So a grant per device and per agent (§3.3; vividn, 2026-12-04), each
-   at one Allow.
-6. **Who the chain counts as the account holder's devices** (§3.3, §3.4): the escrow is sealed to them and the
-   pin is theirs, but the chain knows endpoints, not people. Proposed (ístina, on #2336): one root, the device that
-   made the first connect; another endpoint becomes one only by a `vault_holder` record a holder device signs, never
-   by its own claim, and stops being one by a record undoing it, signed by another holder device, or, the last, by an
-   admin's record or its removal from the chain (§3.4). A member's own word that it made its grant in a browser
-   signed in to the pinned account cannot be checked (§3.3). Removing a holder device revokes every grant it held in
-   escrow (§3.3).
+   alone, and a read-only grant is read-only. A grant per device and per agent (vividn, 2026-12-04) followed from it,
+   and gave way to one a person (vividn, 2026-12-23, §3.3).
+6. **Who the chain counts as the account holder's devices**: no longer asked for grants (§3.5). §5's move still needs
+   it, and is not built.
+7. **For ístina: a pause that never lapses, on a name alone** (§2.3), and the way back from it by a connect.
+8. **A grant of another person's own**, made as you share (§3.5): agreed, an issue of its own.
 
 ## Not in this design
 

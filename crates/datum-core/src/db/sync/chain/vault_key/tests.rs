@@ -472,3 +472,80 @@ fn an_account_keys_removal_as_an_admin_replaces_the_all_epoch() {
     );
     assert!(log.chain().vault_epoch(ALL, true).is_none());
 }
+
+// ─── The person's grant (da_7qwl86wl) ──────────────────────────────────────
+
+/// A `vault_grant` record of the grant `id` to `to`, in the store `st`.
+fn vg(to: &str, id: &str, st: &str) -> Value {
+    json!({"type": "vault_grant", "store": st.repeat(64), "access": "write",
+        "grant": id.repeat(32), "to": to, "eph": key(99), "sealed": "x",
+        "created": rand::random::<u64>().to_string()})
+}
+
+/// A full member alone writes one, to a live holder and to a vault's store.
+#[test]
+fn a_grant_is_sealed_by_a_full_member_to_a_live_holder_alone() {
+    let (mut log, [a, b, r, w, x, y]) = base();
+    let early = log.add(&a, vg(&a, "1", "2"));
+    assert!(log.refused(&early).unwrap().contains("none of the chain's"));
+    log.add(&a, vn(&a, "1", "2"));
+    for by in [&r, &w, &x, &y] {
+        let at = log.add(by, vg(&a, "1", "2"));
+        assert!(log.refused(&at).is_some(), "{by} sealed one");
+    }
+    for to in [&a, &b, &r, &w, &key(21)] {
+        let at = log.add(&b, vg(to, "1", "2"));
+        assert_eq!(log.refused(&at), None, "{to}");
+    }
+    let at = log.add(&a, vg(&key(50), "1", "2"));
+    assert!(log.refused(&at).unwrap().contains("no live holder"));
+    let mut other = vg(&key(22), "1", "2");
+    other["access"] = "read".into();
+    let at = log.add(&a, other);
+    assert!(log.refused(&at).unwrap().contains("two ways"));
+}
+
+/// ístina: an expelled member picks its own HLC. A grant it signs past its
+/// cut, dated before its removal, is refused, however it was removed and in
+/// whatever order the records come; one it signed up to the cut stands.
+#[test]
+fn an_expelled_members_backdated_grant_is_refused() {
+    for kind in ["revoke", "erase", "purge"] {
+        for late in [false, true] {
+            let (mut log, [a, b, ..]) = base();
+            log.add(&a, vn(&a, "1", "2"));
+            let t = log.ops.len() as u32 + 1;
+            // `b`'s one op is its first: the cut is before it, or at it.
+            let cut = i64::from(!late);
+            let removal = json!({"type": kind, "endpoint": b, "seq": cut});
+            log.at(t + 10, &a, removal, json!({}));
+            let at = log.at(t, &b, vg(&a, "1", "2"), json!({}));
+            assert_eq!(log.refused(&at).is_some(), late, "{kind}, late: {late}");
+            log.ops.reverse();
+            assert_eq!(log.refused(&at).is_some(), late, "{kind}, reversed");
+        }
+    }
+}
+
+/// In a locked chain any full member replaces a dead grant, with no admin's
+/// signature: the provider's own sign-in is the gate (docs/sync-vault.md §3.3).
+#[test]
+fn a_grant_is_replaced_in_a_locked_chain_by_any_full_member() {
+    let signed = |mut r: Value| {
+        r["chain"] = "c1".into();
+        r["sig"] = super::super::sign_ed25519(&r, &[9; 32]).into();
+        r
+    };
+    let a = key(1);
+    let mut log = Log::default();
+    let admins = json!([{"key": super::super::ed25519_admin_key(&[9; 32]), "label": "k"}]);
+    log.add(
+        &a,
+        signed(json!({"type": "genesis", "admins": admins, "label": "a"})),
+    );
+    log.add(&a, signed(vn(&a, "1", "2")));
+    for r in [vg(&a, "1", "2"), vg(&a, "3", "2")] {
+        let at = log.add(&a, r);
+        assert_eq!(log.refused(&at), None);
+    }
+}

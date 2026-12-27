@@ -178,3 +178,14 @@ fn a_read_only_open_beside_its_own_processs_writer_leaves_the_writers_locks() {
     );
     assert_eq!(sum(&w), 5000);
 }
+
+/// A copy in no chain has no sync endpoint yet: counting what it holds, as a
+/// sign-in does before it joins one, makes none (da_7qwl86wl).
+#[test]
+fn what_a_copy_holds_is_counted_on_a_file_it_cannot_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("town.db");
+    drop(writer(&path));
+    let r = Db::open_read_only(path.to_str().unwrap()).unwrap();
+    assert_eq!(r.sync_holds().unwrap(), 0);
+}

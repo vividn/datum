@@ -119,8 +119,9 @@ person's to act on: leave them.
 they have Dropbox or an S3 bucket, a **sync vault** there is an offline relay for their data, and it stays encrypted:
 what you log waits in it until a device of theirs comes online and takes it, so nothing has to stay open. Ask whether
 they have one (datum.day, **Sync**, **Add Sync Vault**), and if not, offer to walk them through it. A code they make
-afterwards with `datum sync chain agent` on a computer carries your own grant to the vault: `datum sync restore` keeps
-it, and reads the vault with none of their devices online. With a code that carries none (datum.day's form, as yet),
+afterwards carries their grant to the vault: `datum sync restore` keeps it, and reads the vault with none of their
+devices online. If a sync says «the vault's grant has ended», they disconnected the vault: ask them to connect the vault once
+more on datum.day (**Sync**), and to keep that tab open while you run `datum sync` once. With a code that carries none,
 connect your copy to the same vault with a grant of its own:
 
 ```bash,no_run

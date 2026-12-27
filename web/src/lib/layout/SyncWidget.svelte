@@ -54,7 +54,7 @@
 	link or the CLI command carrying one, and opens the join card; and
 	[Integrate with AI], the welcome's own sheet (AiSheet.svelte); and, while
 	no vault is kept, [Add Sync Vault] (VaultSheet.svelte, da_v9x8za8k), which
-	connects this device's own grant to Dropbox or an S3-compatible bucket.
+	connects the person's grant to Dropbox or an S3-compatible bucket.
 	vividn, 2026-12-07: «have "Add device" "Integrate with AI" "Add Sync Vault"
 	buttons that appear below the sync grid, each of which open a modal». A share's panel, in the Add device modal: the QR, Copy code
 	(the ticket), Copy URL (the join link), the CLI command in its box with
@@ -156,8 +156,9 @@
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
 	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey } from '#lib/account.ts';
-	import { APP_KEY, SIGNING, UNSIGNED, approvePin, connectDropbox, disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
-	import { ask, askDeviceName, confirm } from '#lib/confirm.ts';
+	import { APP_KEY, SIGNING, UNSIGNED, alsoDisconnect, approvePin, connectDropbox, disconnectAll, disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
+	import { ask, askDeviceName, choose, confirm } from '#lib/confirm.ts';
+	import { ENDED } from '#lib/vaultSync.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
 	import {
 		adminAddArgv,
@@ -751,10 +752,20 @@
 			edit = null;
 		});
 
+	/** `act`, an expel of `label` from `dbs`, and their vaults disconnected after it where the person says so (da_7qwl86wl). */
+	async function expelling(label: string, dbs: string[], act: () => Promise<void>): Promise<void> {
+		const cut = await alsoDisconnect(label, dbs);
+		if (!cut) return;
+		await act();
+		if (!cut.length) return;
+		vaultSaid = await disconnectAll(cut);
+		readVaultHere();
+	}
+
 	const expel = (label: string, endpoint: string, d = db) =>
 		doing(async () => {
 			if (!(await confirm(expelWords(label, [d]), 'expel'))) return;
-			ok(await syncAct(d, expelArgv(endpoint)));
+			await expelling(label, [d], async () => void ok(await syncAct(d, expelArgv(endpoint))));
 		});
 
 	/** The device menu's acts (da-jlyyr): each the chain's own record, so it syncs as any membership change. */
@@ -768,8 +779,11 @@
 
 	const removeDevice = (label: string, ins: { db: string; endpoint: string }[]) =>
 		doing(async () => {
-			if (!(await confirm(expelWords(label, ins.map((x) => x.db)), 'remove'))) return;
-			for (const x of ins) ok(await syncAct(x.db, expelArgv(x.endpoint)));
+			const dbs = ins.map((x) => x.db);
+			if (!(await confirm(expelWords(label, dbs), 'remove'))) return;
+			await expelling(label, dbs, async () => {
+				for (const x of ins) ok(await syncAct(x.db, expelArgv(x.endpoint)));
+			});
 			open = null;
 		});
 
@@ -792,14 +806,14 @@
 		doing(async () => {
 			const preview = JSON.parse(ok(await syncAct(d, unjoinArgv(endpoint))).stdout) as PurgePreview;
 			if (!(await confirm(unjoinWords(label, d, preview), 'unjoin', label))) return;
-			ok(await syncAct(d, unjoinArgv(endpoint, true)));
+			await expelling(label, [d], async () => void ok(await syncAct(d, unjoinArgv(endpoint, true))));
 		});
 
 	/** A wipe takes typing the device's name, as an unjoin does. */
 	const wipe = (label: string, endpoint: string, d: string) =>
 		doing(async () => {
 			if (!(await confirm(wipeWords(label, d), 'wipe', label))) return;
-			said = ok(await syncAct(d, wipeArgv(endpoint))).stdout.trim();
+			await expelling(label, [d], async () => void (said = ok(await syncAct(d, wipeArgv(endpoint))).stdout.trim()));
 		});
 
 	/**
@@ -1042,15 +1056,29 @@
 			);
 			readVaultHere();
 		});
+	/** To Dropbox's Allow screen, for this database or, `read`, its readers. */
+	const connectVault = (read = false) => {
+		const app = vault?.client_id || APP_KEY;
+		if (app) void connectDropbox(db, app, read);
+		else vaultOpen = true;
+	};
 	const disconnectVault = () =>
 		doing(async () => {
 			const dropbox = vault?.store === 'dropbox';
 			const words = dropbox
-				? `Disconnect ${db}’s vault from Dropbox? Its grant is ended at Dropbox and forgotten in this browser. The vault’s files stay in the app folder.`
+				? `Disconnect ${db}’s vault from Dropbox? This browser forgets its grant. Your other devices go on with it; where none has it, it is ended at Dropbox. The vault’s files stay in the app folder.`
 				: `Disconnect ${db}’s vault from ${vault ? vaultIs(vault) : 'its store'}? Its key is forgotten in this browser, not ended: delete it at the provider. The vault’s files stay.`;
-			if (!(await confirm(words, 'disconnect'))) return;
+			if (dropbox && vault?.full) {
+				const every = 'every device';
+				const picked = await choose(`${words} Or disconnect every device and agent: its access is ended at Dropbox, and you connect it once more.`, ['this browser', every], 'cancel', 'run');
+				if (!picked) return;
+				if (picked === every) {
+					vaultSaid = await disconnectAll([db]);
+					return readVaultHere();
+				}
+			} else if (!(await confirm(words, 'disconnect'))) return;
 			await disconnectStore(db);
-			vaultSaid = dropbox ? 'Disconnected: the grant is ended at Dropbox.' : 'Disconnected: the key is forgotten here; delete it at the provider.';
+			vaultSaid = dropbox ? 'Disconnected from Dropbox.' : 'Disconnected: the key is forgotten here; delete it at the provider.';
 			readVaultHere();
 		});
 
@@ -1363,12 +1391,12 @@
 			</section>
 		{/if}
 		{#if !cur.chain && cur.pending?.vault && vault && !vault.store}
-			<!-- Its vault, which this device reaches with a grant of its own (docs/sync-vault.md §3.3): vividn, 2026-12-16, a
-			     very visible «OAuth Login». -->
+			<!-- Its vault, which a device let in by its account alone reaches once a member seals it the person's grant, or by
+			     a login of its own (docs/sync-vault.md §3.3): vividn, 2026-12-16, a very visible «OAuth Login». -->
 			<div class="listed-vault" data-vault={cur.pending.vault}>
 				{#if cur.pending.vault === 'dropbox'}
-					<p>This chain has a sync vault in Dropbox. Log in to give this device its own access to it:</p>
-					<button type="button" class="command oauth" use:act={'run'} disabled={busy} onclick={() => (APP_KEY ? void connectDropbox(db, APP_KEY) : (vaultOpen = true))}>OAuth Login</button>
+					<p>This chain has a sync vault in Dropbox. It connects by itself once a device of yours is online. To read it now, log in:</p>
+					<button type="button" class="command oauth" use:act={'run'} disabled={busy} onclick={() => connectVault()}>OAuth Login</button>
 				{:else}
 					<p>This chain has a sync vault{cur.pending.vault === 's3' ? ' in an S3 bucket' : ''}. Connect this device to it with a key of its own:</p>
 					<button type="button" class="command oauth" use:act={'open'} disabled={busy} onclick={() => (vaultOpen = true)}>Connect vault</button>
@@ -1684,6 +1712,12 @@
 					<button type="button" class="command read-vault" use:act={'open'} disabled={busy} onclick={readVaultByPasskey}>Read with passkey</button>
 				{/if}
 				{#if vault.error}<span class="failure-text vault-error selectable">Its last sync failed: {vault.error}</span>{/if}
+				{#if vault.error?.includes(ENDED) && vault.store === 'dropbox'}
+					<button type="button" class="command oauth" use:act={'run'} disabled={busy} onclick={() => connectVault()}>OAuth Login</button>
+				{:else if vault.read_wanted && !vault.error}
+					<span class="vault-readers selectable">Readers of this chain need a read-only access of their own:</span>
+					<button type="button" class="command allow-readers" use:act={'run'} disabled={busy} onclick={() => connectVault(true)}>Allow readers</button>
+				{/if}
 				{#if vault.approve}<button type="button" class="command approve-pin" use:act={'open'} disabled={busy} onclick={approveVaultPin}>Approve with passkey</button>{/if}
 				<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect {vault.store === 'dropbox' ? 'Dropbox' : 'vault'}</button>
 			</div>

@@ -2,7 +2,7 @@
 //! connection, the five calls' S3 operations as S3 answers them, and every
 //! request's SigV4 signature checked against the bytes it arrived as.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -18,10 +18,12 @@ const SECRET: &str = "fake/secret+key";
 #[derive(Default)]
 struct State {
     objects: BTreeMap<String, Vec<u8>>,
+    /// The bucket's versioning on: every key ever deleted.
+    versions: Option<BTreeSet<String>>,
     rotated: bool,
 }
 
-pub(crate) struct Server {
+pub struct Server {
     endpoint: String,
     state: Arc<Mutex<State>>,
 }
@@ -38,6 +40,11 @@ impl Server {
             }
         });
         Server { endpoint, state }
+    }
+
+    /// The bucket's versioning, on from now.
+    pub fn versioned(&self) {
+        self.state.lock().unwrap().versions = Some(BTreeSet::new());
     }
 
     /// A grant on the bucket under `prefix`.
@@ -234,6 +241,9 @@ fn answer(req: &Request, state: &mut State) -> (u16, Vec<u8>) {
         }
         "DELETE" => {
             state.objects.remove(key);
+            if let Some(v) = &mut state.versions {
+                v.insert(key.to_owned());
+            }
             (204, Vec::new())
         }
         _ => error(405, "MethodNotAllowed"),
@@ -248,6 +258,24 @@ fn list(req: &Request, state: &State) -> (u16, Vec<u8>) {
         .filter_map(|p| p.split_once('='))
         .map(|(k, v)| (decode(k), decode(v)))
         .collect();
+    // ListObjectVersions, one page; a bucket without it as R2 answers.
+    if params.contains_key("versions") {
+        let Some(deleted) = &state.versions else {
+            return error(501, "NotImplemented");
+        };
+        let of = |k: &&String| k.starts_with(&params["prefix"]) && !state.objects.contains_key(*k);
+        let markers = deleted.iter().filter(of).map(|k| {
+            format!(
+                "<DeleteMarker><Key>{}</Key><IsLatest>true</IsLatest></DeleteMarker>",
+                escape(k)
+            )
+        });
+        let xml = markers.collect::<String>();
+        return (
+            200,
+            format!("<ListVersionsResult>{xml}</ListVersionsResult>").into_bytes(),
+        );
+    }
     if params.get("list-type").map(String::as_str) != Some("2") {
         return error(400, "InvalidArgument");
     }

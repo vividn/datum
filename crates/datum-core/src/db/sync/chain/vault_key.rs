@@ -42,8 +42,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::{
-    check_signature, device_secret, endpoint, expired, hex, open_under, record_digest, seal_under,
-    unhex, unread_seal, Chain, Filter, Op, Role, CHAIN_HID, SEAL_V,
+    device_secret, endpoint, expired, hex, open_under, record_digest, seal_under, unhex,
+    unread_seal, Chain, Filter, Op, Role, CHAIN_HID, SEAL_V,
 };
 use crate::db::sync::{format_hlc, now_ms};
 use crate::db::Db;
@@ -339,7 +339,10 @@ impl Chain {
         let names = (self.vault_names.iter())
             .filter(|n| n.saw(&op.endpoint, op.seq) && !self.vault_member(&n.by))
             .map(|n| (n.by.clone(), n.seq));
-        let late: Vec<(String, i64)> = late.into_iter().chain(names.collect::<Vec<_>>()).collect();
+        let grants = (self.vault_grants.iter())
+            .filter(|g| g.saw(&op.endpoint, op.seq) && !self.vault_member(&g.by))
+            .map(|g| (g.by.clone(), g.seq));
+        let late: Vec<(String, i64)> = late.into_iter().chain(names).chain(grants).collect();
         for k in late {
             self.deps_late.entry(k).or_insert_with(|| {
                 "its writer says it saw a record after which it was no full member".into()
@@ -356,43 +359,6 @@ pub struct VaultSecret {
     /// The fold took a record of it, so a copy may write to it; one opened
     /// from the folder alone decrypts and nothing more (§2.2).
     pub accepted: bool,
-}
-
-/// A `keys/` file's record (§2.3), once its signature is its endpoint's.
-#[derive(Debug, Clone)]
-pub struct SignedKey {
-    pub endpoint: String,
-    pub seq: i64,
-    pub hlc: String,
-    pub audience: String,
-    pub epoch: String,
-}
-
-impl SignedKey {
-    pub fn place(&self) -> (&str, &str) {
-        (&self.hlc, &self.endpoint)
-    }
-
-    /// Dated past the clock bound a received op is held for: a newer key
-    /// no copy has heard of yet, so no reason to pause a push (vremya).
-    pub fn ahead(&self) -> bool {
-        crate::db::sync::clock_ahead(&self.hlc, crate::db::sync::now_ms()).is_some()
-    }
-}
-
-/// `line`, a `keys/` file, as the `vault_key` record of `chain` it is, when
-/// its endpoint signed it: else none, an unverified record.
-pub fn vault_key_signed(line: &str, chain: &str) -> Option<SignedKey> {
-    let op = Op::parse(line.trim()).ok()?;
-    let r = &op.effect;
-    let ok = op.is_chain() && r["type"] == "vault_key" && r["chain"] == chain;
-    (ok && check_signature(line.trim(), &op).is_ok()).then(|| SignedKey {
-        audience: r["audience"].as_str().unwrap_or_default().into(),
-        epoch: r["epoch"].as_str().unwrap_or_default().into(),
-        endpoint: op.endpoint,
-        seq: op.seq,
-        hlc: op.hlc,
-    })
 }
 
 /// The secret a `vault_key` record `r` seals to `secret`'s key, when it opens
@@ -495,6 +461,21 @@ impl Db {
                     accepted,
                 };
                 out.insert(epoch, s);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The digest, hex, of each `vault_key` record this copy has, whether or
+    /// not its fold took it: none of them is hidden from it (§2.3).
+    pub fn vault_key_heard(&self) -> Result<BTreeSet<String>> {
+        let mut stmt = (self.conn).prepare("SELECT body FROM ops WHERE hid = ?1")?;
+        let bodies = stmt.query_map(params![CHAIN_HID], |r| r.get::<_, String>(0))?;
+        let mut out = BTreeSet::new();
+        for body in bodies {
+            let op = Op::parse(&body?)?;
+            if op.effect["type"] == "vault_key" {
+                out.insert(hex(&record_digest(&op.effect)));
             }
         }
         Ok(out)

@@ -286,6 +286,8 @@ export interface AgentCode {
 	any_entry: boolean;
 	/** RFC 3339, or null for a code that never expires. */
 	expires: string | null;
+	/** The person's grant to the vault, which its code carries (da_7qwl86wl); null where none is kept. */
+	vault?: Record<string, unknown> | null;
 }
 
 /** The sync vault's store this database keeps (da-ogywr): never its secret. */
@@ -303,9 +305,9 @@ export function vaultPinArgv(): string[] {
 	return ['sync', 'vault', 'pin'];
 }
 
-/** The grant kept, forgotten and printed, for the page to revoke (da-ogywr). */
-export function vaultForgetArgv(): string[] {
-	return ['sync', 'vault', 'forget'];
+/** The grant kept, forgotten and printed, for the page to revoke (da-ogywr); `everywhere`, with every grant to its vault in `end` (da_7qwl86wl). */
+export function vaultForgetArgv(everywhere = false): string[] {
+	return ['sync', 'vault', 'forget', ...(everywhere ? ['--everywhere'] : [])];
 }
 
 /** The grant kept, its secret whole, for the leader to reach the vault with (da-zi3ix); it writes nothing (da-hftu5). */
@@ -313,7 +315,7 @@ export function vaultGrantArgv(): string[] {
 	return ['sync', 'vault', 'grant'];
 }
 
-/** The leader's pull (da-zi3ix): stdin `{listing, got}`; the names it still wants, or the pull done. */
+/** The leader's pull (da-zi3ix): stdin `{listing, deleted, got}`; the names it still wants, or the pull done. */
 export function vaultApplyArgv(): string[] {
 	return ['sync', 'vault', 'apply'];
 }
@@ -340,6 +342,8 @@ export interface VaultGrant {
 	prefix?: string;
 	access_key_id?: string;
 	secret_access_key?: string;
+	/** The person's grant's id, where the chain shares it. */
+	grant?: string;
 }
 
 /** What `vaultApplyArgv` answers: the names to get first, or the pull done, `opened` bundles read. */
@@ -375,7 +379,7 @@ export function roleArgv(endpoint: string, role: 'member' | 'reader'): string[] 
 
 /** The device expelled, and asked to delete its copy (da-n0uj1.6). */
 export function wipeArgv(endpoint: string): string[] {
-	return ['sync', 'chain', 'expel', endpoint, '--wipe', '--yes'];
+	return ['sync', 'chain', 'expel', endpoint, '--wipe', '--yes', '--keep-vault'];
 }
 
 /** The signed-in account's key, and with `chain` an invite to it the account signs (da-nf1p4). */
@@ -456,14 +460,14 @@ export function labelCheckArgv(label: string): string[] {
 	return ['sync', 'chain', 'rename', '--check', '--', label];
 }
 
-/** The device stops syncing; it keeps its copy, and what it wrote stays (da-n0uj1.1). */
+/** The device stops syncing; it keeps its copy, and what it wrote stays (da-n0uj1.1). `--keep-vault`, as every expel here: the page asks about the vault itself (`alsoDisconnect`). */
 export function expelArgv(endpoint: string): string[] {
-	return ['sync', 'chain', 'expel', endpoint];
+	return ['sync', 'chain', 'expel', endpoint, '--yes', '--keep-vault'];
 }
 
 /** The preview, or with `yes` the unjoin itself: everything it wrote withdrawn (da-ry11c). */
 export function unjoinArgv(endpoint: string, yes = false): string[] {
-	return ['sync', 'chain', 'expel', endpoint, '--unjoin', yes ? '--yes' : '--json'];
+	return ['sync', 'chain', 'expel', endpoint, '--unjoin', ...(yes ? ['--yes', '--keep-vault'] : ['--json'])];
 }
 
 export function ackArgv(subject: string): string[] {
@@ -746,8 +750,8 @@ export interface Reads {
 	 * no seeded database holds any of them. `sync_chain::labels` holds `label` natively.
 	 */
 	chainListArgv: Omit<ChainList, 'joining' | 'dissolved' | 'label'>;
-	/** `agent`, `fields` and `reads` are an agent's code's alone (da-bdyor, da_jevdt48z), which the page sets. */
-	newInviteArgv: Omit<Invite, 'agent' | 'fields' | 'reads'>;
+	/** `agent`, `fields`, `reads` and `vault` are an agent's code's alone (da-bdyor, da_jevdt48z), which the page sets. */
+	newInviteArgv: Omit<Invite, 'agent' | 'fields' | 'reads' | 'vault'>;
 	agentArgv: AgentCode;
 	gridArgv: Grid;
 	vaultArgv: Vault;

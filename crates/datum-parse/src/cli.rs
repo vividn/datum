@@ -1604,9 +1604,13 @@ pub enum SyncVaultAct {
     Status { show: Show },
     /// `datum sync vault connect <STORE> …`: a grant, kept on this device.
     Connect(VaultConnect),
-    /// `datum sync vault disconnect [<STORE>]`: end the grant at the store,
-    /// then forget it. `STORE` names one of several vaults (da_o0iyrnwl).
-    Disconnect { store: Option<String> },
+    /// `datum sync vault disconnect [<STORE>] [--everywhere]`: end the grant
+    /// at the store, then forget it. `STORE` names one of several vaults
+    /// (da_o0iyrnwl); `--everywhere` ends every device's (da_7qwl86wl).
+    Disconnect {
+        store: Option<String>,
+        everywhere: bool,
+    },
     /// Hidden: `datum sync vault keep [--admin-key <FILE>]` — keep the grant
     /// on stdin, JSON, as datum.day connects: the page runs the Allow and the
     /// exchange. In a locked chain with no vault pin yet, the key file signs
@@ -1620,15 +1624,16 @@ pub enum SyncVaultAct {
     /// datum.day's `syncAct` approves it with the passkey (da_3jzb5m1x).
     /// Nothing where the chain is open, has its pin, or no grant is kept.
     Pin { admin_key: Option<String> },
-    /// Hidden: `datum sync vault forget` — forget the grant and print it,
-    /// for datum.day to revoke, which has the network the CLI lacks there.
-    Forget,
+    /// Hidden: `datum sync vault forget [--everywhere]` — forget the grant and
+    /// print it, for datum.day to revoke, which has the network the CLI lacks
+    /// there; `--everywhere`, with every grant of the vault's in `end`.
+    Forget { everywhere: bool },
     /// Hidden: `datum sync vault grant` — the grant kept, secret and names
     /// key whole, for datum.day's leader to reach the store with (da-zi3ix).
     /// It writes nothing: `apply` and `push` resolve the names key (da-hftu5).
     Grant,
     /// Hidden: `datum sync vault apply` — datum.day's pull: stdin
-    /// `{"listing", "got"}`, the store's names and the blobs got; prints the
+    /// `{"listing", "deleted", "got"}`, the store's names and the blobs got; prints the
     /// names it still wants, or pulls (da-zi3ix).
     Apply,
     /// Hidden: `datum sync vault push --stdout` — datum.day's push: stdin as
@@ -1734,10 +1739,13 @@ pub enum SyncAdminAct {
     /// and `--wipe` an `erase` (da-n0uj1.6), both a `purge` then an `erase`:
     /// the stored types keep their names. Either flag says what it does and
     /// `--yes` does it; `--unjoin --json` is the preview for a program.
+    /// `--disconnect-vault` ends every device's access to the vault after it,
+    /// and `--keep-vault` leaves it, neither asking nor saying that it stays.
     Expel {
         unjoin: bool,
         wipe: bool,
         yes: bool,
+        disconnect_vault: Option<bool>,
         show: Show,
     },
     Role {

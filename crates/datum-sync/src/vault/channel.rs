@@ -19,8 +19,9 @@
 //! answers the bundles to put. So the format is this crate's alone.
 //!
 //! The names key, `N(x)`'s, is the chain's (da-jwhg0): a `vault_names` record
-//! seals it to every holder with the store the vault is pinned to, so a device
-//! joins the vault by connecting a grant of its own ([`names_key`]). A full
+//! seals it to every holder with the store the vault is pinned to, as a
+//! `vault_grant` seals it the person's grant to that store (da_7qwl86wl), so a
+//! device joins the vault by joining the chain ([`names_key`]). A full
 //! member's first connect, or first exchange, makes it; any other copy waits
 //! for one, and an agent the chain has sealed none yet reads its door
 //! ([`door`], docs/sync-vault.md §1.7). The kept grant keeps a copy as `names_key`, which datum.day's
@@ -257,6 +258,7 @@ pub fn names_key(db: &Db, kept: &mut Value) -> Result<Names> {
     let key = match db.vault_names_key(&ours)? {
         NamesHeld::Opened(n) => {
             db.vault_names_seal_new_holders()?;
+            db.vault_grant_share(kept)?;
             n.key
         }
         // A vault of the chain not sealed to this copy yet may be this
@@ -373,12 +375,17 @@ fn vault<'a, S: VaultStore + ?Sized>(
     store: &'a S,
     names: [u8; 32],
 ) -> Result<Option<Vault<'a, S>>> {
+    let cleared = (db.vault_stores()?.iter())
+        .flat_map(|k| k["cleared"].as_array().cloned().unwrap_or_default())
+        .filter_map(|n| n.as_str().map(String::from))
+        .collect();
     Ok(chain_of(db)?.map(|chain| Vault {
         store,
         names,
         chain,
         limits: LIMITS,
         doors: BTreeMap::new(),
+        cleared,
     }))
 }
 
@@ -437,7 +444,7 @@ fn exchange_through<S: VaultStore + ?Sized>(
             waits: waits(db, &pulled, &pushed)?,
             pulled,
             pushed,
-            failed: Vec::new(),
+            ..Default::default()
         })
     })();
     note(
@@ -449,6 +456,16 @@ fn exchange_through<S: VaultStore + ?Sized>(
     )?;
     done.map(Some)
 }
+
+/// Said while the folder names a key record this copy has not (§2.3).
+const HIDDEN: &str = "a key record its folder names and this copy has not, as when a device was expelled, or someone hides \
+    that it was. Until it has it, this copy writes nothing to the vault: sync once with your other devices online. If \
+    that does not end it, disconnect the vault for every device and connect it again";
+
+/// Said in its place where a connect would clear none of them.
+const PLANTED: &str = "more key records its folder names and this copy has not than any expel leaves: someone with the \
+    vault's token planted them. This copy writes nothing to the vault, and connecting it again does not clear them. \
+    Disconnect it for every device, empty its keys folder at the provider, the deleted files there too, then connect it";
 
 /// What an exchange waits on: a key not here yet, a member's admit.
 fn waits(db: &Db, pulled: &Pulled, pushed: &Pushed) -> Result<Vec<String>> {
@@ -464,7 +481,8 @@ fn waits(db: &Db, pulled: &Pulled, pushed: &Pushed) -> Result<Vec<String>> {
     for w in pulled.waits.union(&pushed.waits) {
         waits.push(match w {
             Wait::Key => "a member to seal it a key".into(),
-            Wait::NewerKey => "a newer key's record to reach its chain".into(),
+            Wait::Hidden => HIDDEN.into(),
+            Wait::Planted => PLANTED.into(),
             Wait::Build => "an upgrade of datum, to read a newer bundle".into(),
             Wait::Behind(writer) => format!(
                 "{}'s upgrade of datum, below this copy's sync floor",
@@ -473,6 +491,11 @@ fn waits(db: &Db, pulled: &Pulled, pushed: &Pushed) -> Result<Vec<String>> {
         });
     }
     Ok(waits)
+}
+
+/// Whether `e` is a grant's end.
+fn grant_ended(e: &anyhow::Error) -> bool {
+    (e.chain()).any(|c| matches!(c.downcast_ref::<VaultError>(), Some(VaultError::Revoked)))
 }
 
 /// A member by its label, with its id where another member shares it; an
@@ -518,9 +541,6 @@ fn note(
     // means the grant works, and only a grant ended means it does not, so a
     // network that comes and goes writes nothing. One that only waits (a
     // passkey, a pin) pulled and pushed nothing, so says nothing either.
-    let ended = |e: &anyhow::Error| {
-        (e.chain()).any(|c| matches!(c.downcast_ref::<VaultError>(), Some(VaultError::Revoked)))
-    };
     // The first vault's alone (da_o0iyrnwl): the device list says one grant,
     // and two vaults that disagree would rewrite it each exchange.
     if !FIRST.get() {
@@ -528,7 +548,7 @@ fn note(
     }
     match (done, failed) {
         (Some(_), _) if pulled.is_some() || pushed => db.vault_works(Some(true)),
-        (None, Some(e)) if ended(e) => db.vault_works(Some(false)),
+        (None, Some(e)) if grant_ended(e) => db.vault_works(Some(false)),
         _ => {}
     }
     Ok(())
@@ -866,13 +886,16 @@ pub fn door<S: VaultStore + ?Sized>(
 /// got, and, as the CLI asks, the names it wants and the blobs to put.
 pub struct Given {
     listing: Vec<String>,
+    /// The names the store says were deleted, where it shows them.
+    deleted: Option<Vec<String>>,
     got: BTreeMap<String, Vec<u8>>,
     wanted: RefCell<BTreeSet<String>>,
     put: RefCell<Vec<(String, Vec<u8>)>>,
 }
 
 impl Given {
-    /// From `{"listing": [names], "got": {name: base64}}`.
+    /// From `{"listing": [names], "deleted": [names], "got": {name: base64}}`,
+    /// no `deleted` where the store shows none.
     pub fn read(v: &Value) -> Result<Given> {
         let listing = (v["listing"].as_array().into_iter().flatten())
             .map(|n| {
@@ -893,6 +916,8 @@ impl Given {
         }
         Ok(Given {
             listing,
+            deleted: serde_json::from_value(v["deleted"].clone())
+                .map_err(|e| anyhow!("the names deleted: {e}"))?,
             got,
             wanted: RefCell::default(),
             put: RefCell::default(),
@@ -906,6 +931,10 @@ impl Given {
 }
 
 impl VaultStore for Given {
+    fn deleted(&self, _: &str) -> Result<Option<Vec<String>>, VaultError> {
+        Ok(self.deleted.clone())
+    }
+
     fn list(&self, _: Option<&str>) -> Result<(Vec<String>, Option<String>), VaultError> {
         Ok((self.listing.clone(), None))
     }
@@ -991,8 +1020,7 @@ pub fn push_given(db: &Db, given: &Given, (names, doors): ([u8; 32], Doors)) -> 
             waits: waits(db, &none, &pushed)?,
             pulled: none,
             pushed,
-            admitted: false,
-            failed: Vec::new(),
+            ..Default::default()
         })
     });
     note(db, x.as_ref().ok(), x.as_ref().err(), None, true)?;

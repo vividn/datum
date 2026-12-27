@@ -1,17 +1,18 @@
 //! The sync vault's store as this copy connected it (da-ogywr): its grant,
-//! `{"store": "dropbox", …}`, kept in `_meta` `vault_store`, local and
-//! never synced, so the device that connected keeps it alone. A grant to each
+//! `{"store": "dropbox", …}`, kept in `_meta` `vault_store`, itself local and
+//! never synced: the chain seals the person's grant to each holder, and the
+//! newest there takes this one's place (`chain/vault_grant.rs`, da_7qwl86wl).
+//! A grant to each
 //! further vault of its chain (da_o0iyrnwl) is kept beside it, in `vault_more`,
-//! named by the vault's store, never by the device: one grant a vault. Its journey
-//! through the chain, sealed, is a later bead's (docs/sync-vault.md §3.4).
+//! named by the vault's store, never by the device: one grant a vault.
 //! Beside it, `vault_last`, what the last pull and push did, which `sync
-//! status` says (da-zi3ix), and `vault_lapse`, how many pushes a folder's key
-//! record has paused while its chain record never came. `vault_described`,
+//! status` says (da-zi3ix), and `vault_hidden`, the `keys/` names a push found
+//! deleted or changed (docs/sync-vault.md §2.3). `vault_described`,
 //! whether this copy holds a working grant as its own `describe` last said
 //! it (da_oi2rlnh0), so every member's device list shows it: written again
-//! only when that changes. And `vault_agents`, each agent code's own grant
-//! by its device key, kept by the copy that made the code so its expel ends
-//! it (docs/sync-vault.md §4.3 step 2), until grants travel through the chain.
+//! only when that changes.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -22,9 +23,14 @@ use crate::time::{system_timestamp, TimestampExt};
 
 const KEY: &str = "vault_store";
 const MORE: &str = "vault_more";
+/// The stores this copy disconnected: it takes no grant to them from the chain.
+const LEFT: &str = "vault_left";
 const LAST: &str = "vault_last";
-const LAPSE: &str = "vault_lapse";
-const AGENTS: &str = "vault_agents";
+const HIDDEN: &str = "vault_hidden";
+
+/// The most `keys/` names a connect clears in one vault: they travel in each
+/// sealed grant and agent code. Of more it clears none (§2.3).
+pub const CLEARS: usize = 50;
 const DESCRIBED: &str = "vault_described";
 /// Per folder, the schema this copy's last bundle there said it runs.
 const SAID: &str = "vault_said";
@@ -59,6 +65,10 @@ pub fn vault_identity(kept: &Value) -> Value {
 impl Db {
     /// The first store this copy keeps, with its secret: never to be printed.
     pub fn vault_store(&self) -> Result<Option<Value>> {
+        Ok(self.vault_stores()?.into_iter().next())
+    }
+
+    fn vault_first_kept(&self) -> Result<Option<Value>> {
         let held: Option<String> = self
             .conn
             .query_row("SELECT value FROM _meta WHERE key = ?1", [KEY], |r| {
@@ -69,11 +79,31 @@ impl Db {
     }
 
     /// Every grant this copy keeps, one a vault: the first kept, then the
-    /// others in the order they were connected.
+    /// others in the order they were connected. Each as the chain has it now:
+    /// the person's grant, sealed to this copy (`chain/vault_grant.rs`).
     pub fn vault_stores(&self) -> Result<Vec<Value>> {
         let more = self.meta_value(MORE)?;
         let more = more.and_then(|m| m.as_array().cloned()).unwrap_or_default();
-        Ok(self.vault_store()?.into_iter().chain(more).collect())
+        let kept = self.vault_first_kept()?.into_iter().chain(more).collect();
+        self.vault_grants_over(kept, &self.vault_left()?)
+    }
+
+    fn vault_left(&self) -> Result<Vec<Value>> {
+        let left = self.meta_value(LEFT)?;
+        Ok(left.and_then(|l| l.as_array().cloned()).unwrap_or_default())
+    }
+
+    /// Whether this copy takes a grant to `store` from its chain: not once it
+    /// `leaves` it, until it keeps one again.
+    pub fn vault_leave(&self, store: &Value, leaves: bool) -> Result<()> {
+        let was = self.vault_left()?;
+        let mut left = was.clone();
+        left.retain(|s| s != store);
+        left.extend(leaves.then(|| store.clone()));
+        match left == was {
+            true => Ok(()),
+            false => self.meta_put(LEFT, &left.into()),
+        }
     }
 
     fn vault_stores_put(&self, all: &[Value]) -> Result<()> {
@@ -100,6 +130,7 @@ impl Db {
     /// the same store, else beside the others: a store is one vault.
     pub fn vault_store_keep(&self, v: &Value) -> Result<()> {
         let mut all = self.vault_stores()?;
+        self.vault_leave(&vault_identity(v), false)?;
         match all
             .iter()
             .position(|k| vault_identity(k) == vault_identity(v))
@@ -113,7 +144,11 @@ impl Db {
     /// Forget this copy's grants, and the vault pin it remembers (da-jwhg0):
     /// the first, if any.
     pub fn vault_store_forget(&self) -> Result<Option<Value>> {
-        let held = self.vault_store()?;
+        let all = self.vault_stores()?;
+        for k in &all {
+            self.vault_leave(&vault_identity(k), true)?;
+        }
+        let held = all.into_iter().next();
         self.vault_forget_all()?;
         Ok(held)
     }
@@ -131,6 +166,7 @@ impl Db {
     /// first's place; the last forgets as [`Db::vault_store_forget`] does.
     pub fn vault_store_forget_one(&self, v: &Value) -> Result<()> {
         let mut all = self.vault_stores()?;
+        self.vault_leave(&vault_identity(v), true)?;
         all.retain(|k| vault_identity(k) != vault_identity(v));
         match all.is_empty() {
             true => self.vault_forget_all(),
@@ -196,25 +232,6 @@ impl Db {
         self.meta_set(key, &v.to_string())
     }
 
-    /// Keep `grant`, the agent `device`'s own grant to the vault, for its expel.
-    pub fn vault_agent_keep(&self, device: &str, grant: &Value) -> Result<()> {
-        let mut all = self
-            .meta_value(AGENTS)?
-            .unwrap_or_else(|| Value::Object(Default::default()));
-        all[device] = grant.clone();
-        self.meta_put(AGENTS, &all)
-    }
-
-    /// The agent `device`'s grant kept here, forgotten as it is taken.
-    pub fn vault_agent_take(&self, device: &str) -> Result<Option<Value>> {
-        let Some(mut all) = self.meta_value(AGENTS)? else {
-            return Ok(None);
-        };
-        let taken = all.as_object_mut().and_then(|m| m.remove(device));
-        self.meta_put(AGENTS, &all)?;
-        Ok(taken)
-    }
-
     /// Keep `v` as what the vault's last exchange did (`sync status`).
     pub fn vault_note(&self, v: &Value) -> Result<()> {
         self.meta_set(LAST, &v.to_string())
@@ -242,20 +259,29 @@ impl Db {
         self.meta_put(SAID, &said)
     }
 
-    /// One more push paused by each of `pausing`, a key record's names, and
-    /// how many each has paused: any not pausing now is forgotten.
-    pub fn vault_lapse(&self, pausing: &[String]) -> Result<Vec<u32>> {
-        let kept: Value = (self.meta_get(LAPSE)?)
+    /// The `keys/` names a push found hidden in the vault whose names key
+    /// `commit` is, which a connect names in its grant: none of more than
+    /// [`CLEARS`].
+    pub fn vault_hidden(&self, commit: &str) -> Result<Vec<String>> {
+        let mut kept: BTreeMap<String, Vec<String>> = (self.meta_get(HIDDEN)?)
             .and_then(|v| serde_json::from_str(&v).ok())
             .unwrap_or_default();
-        let counts: Vec<u32> = (pausing.iter())
-            .map(|p| kept[p].as_u64().unwrap_or(0) as u32 + 1)
-            .collect();
-        let now: serde_json::Map<String, Value> = (pausing.iter().cloned())
-            .zip(counts.iter().map(|&n| n.into()))
-            .collect();
-        self.meta_set(LAPSE, &Value::Object(now).to_string())?;
-        Ok(counts)
+        let few = kept.remove(commit).filter(|names| names.len() <= CLEARS);
+        Ok(few.unwrap_or_default())
+    }
+
+    /// Notes what a push found hidden in the `keys/` of the vault whose names
+    /// key `commit` is.
+    pub fn vault_hide(&self, commit: &str, names: &BTreeSet<String>) -> Result<()> {
+        let mut kept: Value = (self.meta_get(HIDDEN)?)
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_else(|| json!({}));
+        let names: Vec<&String> = names.iter().take(CLEARS + 1).collect();
+        if names.is_empty() && kept[commit].is_null() {
+            return Ok(());
+        }
+        kept[commit] = json!(names);
+        self.meta_set(HIDDEN, &kept.to_string())
     }
 
     fn meta_get(&self, key: &str) -> Result<Option<String>> {

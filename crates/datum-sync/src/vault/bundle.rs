@@ -69,14 +69,9 @@
 //! chooses, which a full member makes where there is none, sealed to every
 //! holder, and any other copy waits for. Never one opened from `keys/`
 //! alone, which decrypts and nothing more: the folder is writable by any
-//! holder of its token. But a `keys/` record its fold has not taken, signed
-//! by an endpoint it holds as a live full member and newer than any record
-//! of the audience it holds, is a removal it has not heard of: it pushes
-//! nothing there, and says so, for [`LAPSE`] pushes; past them, the record
-//! that should have followed it into the chain never came (never written,
-//! or a crash between the file and the record), and it pushes again to the
-//! key it holds, saying that too. Any other record there stops nothing, and is
-//! named, unverified. A full member seals each epoch it holds to a new
+//! holder of its token. And while `keys/` names a record this copy never
+//! received, or named one since deleted, it writes nothing there: a removal
+//! it has not heard of, or one being hidden (docs/sync-vault.md §2.3). A full member seals each epoch it holds to a new
 //! holder, puts every record the fold took in `keys/`, and each live
 //! standing's door (core's `vault_names`), outside the chain's folder.
 //!
@@ -92,9 +87,9 @@ use std::io::{Read, Write};
 
 use anyhow::{anyhow, bail, Result};
 use datum_core::db::account::hmac_sha256;
-use datum_core::db::chain::{names_commit, vault_key_signed, VaultSecret};
+use datum_core::db::chain::{names_commit, VaultSecret};
 use datum_core::db::vault_round::{Covers, Opened, VaultApplied};
-use datum_core::db::Db;
+use datum_core::db::{Db, CLEARS};
 use datum_parse::time::{system_timestamp, TimestampExt};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use serde_json::{json, Value};
@@ -131,6 +126,8 @@ pub(crate) struct Vault<'a, S: ?Sized> {
     /// The epochs' secrets an account door opened (docs/sync-vault.md §1.8):
     /// they read, and nothing more.
     pub doors: BTreeMap<String, VaultSecret>,
+    /// The `keys/` names a connect cleared, which hide nothing (§2.3).
+    pub cleared: BTreeSet<String>,
 }
 
 /// What a pull or a push waits on, beside the words that say it: so a
@@ -140,8 +137,10 @@ pub(crate) enum Wait {
     /// A key this copy is not sealed yet: a bundle it cannot open, an
     /// audience it has none to write to.
     Key,
-    /// A newer key in `keys/` whose record its chain does not hold yet.
-    NewerKey,
+    /// A key record `keys/` names, or named, that it has never received.
+    Hidden,
+    /// More of them than a connect clears: someone planted them.
+    Planted,
     /// A bundle of a newer datum's format, or of a writer past this copy's
     /// sync floor: this copy's upgrade (da-zxh1c, da_t3jtoxki).
     Build,
@@ -225,10 +224,6 @@ const MAX_KEY_FILE: usize = 64 << 10;
 /// The most pages one pull lists: millions of names, far past what
 /// compaction (§1.5) leaves a folder.
 const MAX_PAGES: usize = 10_000;
-
-/// How many pushes a newer key record in `keys/` pauses while its chain
-/// record never comes: then it pauses nothing.
-pub(crate) const LAPSE: u32 = 8;
 
 /// Every name `store` lists, from the first page to the last.
 pub(crate) fn listed<S: VaultStore + ?Sized>(store: &S) -> Result<BTreeSet<String>> {
@@ -660,64 +655,34 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
             db.sync_end_expired_standings()?;
         }
         let listed = self.list()?;
-        let files = self.key_files(db, &listed)?;
         let chain = db.sync_chain()?;
-        // The records in `keys/` the fold holds none of, signed by a live
-        // full member: a removal not heard of, where newer than its own.
-        let mut newer = Vec::new();
-        for (name, line) in &files {
-            match vault_key_signed(line, &chain.id) {
-                // Dated past the clock bound, it pauses nothing (vremya).
-                Some(k) if chain.vault_member(&k.endpoint) && k.ahead() => out.said.push(format!(
-                    "a key record in the folder dated past this copy's clock: {name}"
-                )),
-                Some(k) if chain.vault_member(&k.endpoint) => {
-                    if !chain.rejected.contains_key(&(k.endpoint.clone(), k.seq)) {
-                        newer.push(k);
-                    }
-                }
-                _ => out
-                    .said
-                    .push(format!("an unverified key record in the folder: {name}")),
-            }
+        // The records `keys/` names, or named before they were deleted, that
+        // this copy never received: a removal it has not heard of, or one
+        // being hidden (docs/sync-vault.md §2.3).
+        let folder = self.keys();
+        let mut hidden = listed.clone();
+        hidden.extend(self.store.deleted(&folder)?.unwrap_or_default());
+        hidden.retain(|n| n.starts_with(&folder));
+        for digest in db.vault_key_heard()? {
+            hidden.remove(&format!("{folder}{digest}.json"));
         }
-        // Per audience, the newest such record past every one it holds; and
-        // how many pushes each has paused.
-        let unheard: BTreeMap<String, _> = (chain.vault_audiences().into_iter())
-            .filter_map(|audience| {
-                let held = (chain.vault_keys.iter())
-                    .filter(|k| k.audience == audience)
-                    .map(|k| k.place())
-                    .max();
-                let k = (newer.iter())
-                    .filter(|k| k.audience == audience && held.is_none_or(|h| k.place() > h))
-                    .max_by(|a, b| a.place().cmp(&b.place()))?;
-                Some((audience, k))
-            })
-            .collect();
-        let named: Vec<String> = (unheard.values())
-            .map(|k| format!("{}:{}", k.endpoint, k.seq))
-            .collect();
-        let paused: BTreeMap<&String, u32> = unheard.keys().zip(db.vault_lapse(&named)?).collect();
+        db.vault_hide(&names_commit(&self.names), &hidden)?;
+        let planted = hidden.len() > CLEARS;
+        hidden.retain(|n| !self.cleared.contains(n));
+        if !hidden.is_empty() {
+            out.said.push(format!(
+                "the folder names {} key record(s) this copy has not: it writes nothing there until it has them",
+                hidden.len()
+            ));
+            out.waits.insert(match planted {
+                true => Wait::Planted,
+                false => Wait::Hidden,
+            });
+        }
         let mut to = Vec::new();
-        for audience in chain.vault_audiences() {
+        let paused = !hidden.is_empty();
+        for audience in chain.vault_audiences().into_iter().filter(|_| !paused) {
             let chain = db.sync_chain()?;
-            if let Some(k) = unheard.get(&audience) {
-                if paused[&audience] <= LAPSE {
-                    out.said.push(format!(
-                        "{audience}: the folder holds a newer key, {}'s, than this copy: it pushes \
-                         nothing there until it holds that key's record",
-                        &k.endpoint[..10]
-                    ));
-                    out.waits.insert(Wait::NewerKey);
-                    continue;
-                }
-                out.said.push(format!(
-                    "{audience}: the folder's newer key, {}'s, has not reached this copy's chain \
-                     in {LAPSE} pushes: it pushes to the key it holds",
-                    &k.endpoint[..10]
-                ));
-            }
             let epoch = match chain.vault_epoch(&audience, member) {
                 Some(k) => k.clone(),
                 None if member => {

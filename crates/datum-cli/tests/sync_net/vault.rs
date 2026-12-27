@@ -2,7 +2,7 @@
 //! copies that are never online together sync through a directory both
 //! keep as their vault, by `sync run` and bare `datum sync` alone.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 
 use datum_sync::vault::dropbox::fake::Fake;
@@ -266,7 +266,7 @@ fn keeps_own(copy: &Copy, dir: &Path) -> String {
 /// `copy`'s whole vault exchange, every audience, by a bare `datum sync`:
 /// a `sync run` stopped at its first bundle may not have put the rest.
 fn exchanges(copy: &Copy) {
-    let said = String::from_utf8_lossy(&copy.run(&["sync"]).stdout).into_owned();
+    let said = vault_sync(copy);
     assert!(
         said.contains("the vault: ") && !said.contains("0 bundle(s) put"),
         "{said}"
@@ -384,10 +384,24 @@ fn a_revoked_standing_finds_no_seal_of_a_later_epoch() {
     assert_eq!(to_device, 1);
 }
 
-/// What `copy`'s bare `datum sync` printed, both streams: its peer is down,
-/// so the vault is all it syncs by.
+/// What `copy`'s bare `datum sync` printed, both streams: its peers are down,
+/// so the vault is all it syncs by. Their addresses are hidden from it, or it
+/// waits a second on each.
 fn vault_sync(copy: &Copy) -> String {
+    let db = rusqlite::Connection::open(copy.db()).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(30)).unwrap();
+    db.execute_batch(
+        "CREATE TEMP TABLE away AS SELECT endpoint_id, addrs FROM sync_peers;
+         UPDATE sync_peers SET addrs = '[]';",
+    )
+    .unwrap();
     let out = copy.run(&["sync"]);
+    db.execute_batch(
+        "UPDATE sync_peers SET addrs = (SELECT a.addrs FROM away a
+           WHERE a.endpoint_id = sync_peers.endpoint_id)
+         WHERE addrs = '[]' AND endpoint_id IN (SELECT endpoint_id FROM away);",
+    )
+    .unwrap();
     let (o, e) = (out.stdout, out.stderr);
     format!(
         "{}{}",
@@ -607,25 +621,35 @@ fn on_dropbox(fake: &Fake) -> Copy {
 /// `a`'s agent code for `args`, its person clicking Allow on the link it
 /// shows: the code, and the scopes the link asked for.
 fn allowed(a: &Copy, fake: &Fake, args: &[&str]) -> (String, String) {
+    let (said, scope) = clicks(a, fake, args);
+    let code = said.lines().find(|l| l.starts_with("datum-agent:"));
+    (code.expect(&said).to_string(), scope)
+}
+
+/// `args` run on `a`, its person clicking Allow on each link it shows: what
+/// it said, and the scopes each link asked for, one a line.
+fn clicks(a: &Copy, fake: &Fake, args: &[&str]) -> (String, String) {
     let mut child = a.cmd(args).spawn().unwrap();
-    let mut out = BufReader::new(child.stdout.take().unwrap());
-    let mut line = String::new();
-    while !line.contains("/oauth2/authorize?") {
-        line.clear();
-        assert_ne!(out.read_line(&mut line).unwrap(), 0, "no Allow link");
+    let mut typed = child.stdin.take().unwrap();
+    let (mut said, mut scopes) = (String::new(), Vec::new());
+    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+        let line = line.unwrap();
+        if line.contains("/oauth2/authorize?") {
+            let q = |k: &str| {
+                let v = line.split(&format!("{k}=")).nth(1).unwrap();
+                let v = v.split('&').next().unwrap();
+                v.replace("%20", " ").replace('+', " ")
+            };
+            let code = fake.allow_for(&q("code_challenge"), &q("scope"));
+            writeln!(typed, "{code}").unwrap();
+            scopes.push(q("scope"));
+        }
+        said.push_str(&line);
+        said.push('\n');
     }
-    let q = |k: &str| {
-        let v = line.split(&format!("{k}=")).nth(1).unwrap();
-        let v = v.split(['&', '\n']).next().unwrap();
-        v.replace("%20", " ").replace('+', " ")
-    };
-    let code = fake.allow_for(&q("code_challenge"), &q("scope"));
-    writeln!(child.stdin.take().unwrap(), "{code}").unwrap();
-    let mut rest = String::new();
-    out.read_to_string(&mut rest).unwrap();
-    assert!(child.wait().unwrap().success(), "{rest}");
-    let code = rest.lines().find(|l| l.starts_with("datum-agent:"));
-    (code.expect(&rest).to_string(), q("scope"))
+    assert!(child.wait().unwrap().success(), "{said}");
+    assert!(!scopes.is_empty(), "no Allow link: {said}");
+    (said, scopes.join("\n"))
 }
 
 /// A fresh sandbox restored from `code` alone, no grant kept first.
@@ -636,49 +660,115 @@ fn restored_alone(fake: &Fake, code: &str) -> Copy {
     w
 }
 
-/// The code carries the agent's own Dropbox grant (docs/sync-vault.md §4.3
-/// step 2): made by one Allow on the member, which then goes offline, it
-/// restores a fresh sandbox that reads the member's entries and pushes its
-/// own, prompting for nothing; expelling the agent ends that grant at
-/// Dropbox, and the member's own goes on.
+/// `copy` keeps a fresh grant to `fake`'s Dropbox, as a person's Allow makes
+/// one, and shares it: what `connect` does.
+fn allows(copy: &Copy, fake: &Fake) {
+    let grant = fake.grant().to_json().to_string();
+    let out = copy.run_in(&["sync", "vault", "keep"], &grant);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+}
+
+/// An agent's code that `a` makes with no Allow asked.
+fn code_of(a: &Copy, args: &[&str]) -> String {
+    let base = ["sync", "chain", "agent", "--level", "full"];
+    let out = a.ok(&[&base[..], args].concat());
+    assert!(!out.contains("/oauth2/authorize?"), "{out}");
+    let code = out.lines().find(|l| l.starts_with("datum-agent:"));
+    code.expect(&out).to_string()
+}
+
+/// The code carries the person's Dropbox grant (docs/sync-vault.md §4.3
+/// step 2), with no Allow of its own: it restores a fresh sandbox, no member
+/// online, that reads the member's entries and pushes its own.
 #[test]
 fn a_fresh_agent_restores_from_its_code_alone_through_dropbox() {
     let fake = Fake::start();
     let a = on_dropbox(&fake);
     a.ok(&["occur", "coffee", "-y"]);
     drop(a.invite(&[]).0);
-    let kept = a.run_in(
-        &["sync", "vault", "keep"],
-        &fake.grant().to_json().to_string(),
-    );
-    assert!(
-        kept.status.success(),
-        "{}",
-        String::from_utf8_lossy(&kept.stderr)
-    );
-    let agent = [
-        "sync", "chain", "agent", "--level", "full", "--write", "--label", "bot",
-    ];
-    let (code, scope) = allowed(&a, &fake, &agent);
-    assert!(scope.contains("files.content.write"), "{scope}");
-    assert_eq!(fake.alive(), 2, "the member's grant and the agent's");
+    allows(&a, &fake);
+    let code = code_of(&a, &["--write", "--label", "bot"]);
+    assert_eq!(fake.alive(), 1, "one grant, the person's");
     exchanges(&a);
     // `a` is down from here on.
     let w = restored_alone(&fake, &code);
     assert!(w.has("coffee"), "it reads the member's entries");
     w.ok(&["occur", "tea", "-y"]);
-    let said = String::from_utf8_lossy(&w.run(&["sync"]).stdout).into_owned();
-    assert!(!said.contains("0 bundle(s) put"), "{said}");
+    exchanges(&w);
     a.run(&["sync"]);
     assert!(a.has("tea"), "the member holds the agent's write");
-
-    let said = a.ok(&["sync", "chain", "expel", "bot", "--yes"]);
-    assert!(said.contains("its Dropbox grant is ended"), "{said}");
-    assert_eq!(fake.alive(), 1, "the agent's grant alone is ended");
-    exchanges(&a);
 }
 
-/// A reading agent's grant asks Dropbox for read scopes alone: it restores
+/// `a` and `b` paired over `fake`, `a` alone having allowed the vault, and
+/// `b` holding the grant by one session with it.
+fn one_allow(fake: &Fake) -> (Copy, Copy) {
+    let (mut a, mut b) = paired();
+    let env = on_dropbox(fake).env;
+    a.env.extend(env.iter().copied());
+    b.env.extend(env);
+    allows(&a, fake);
+    meet(&a, &b);
+    (a, b)
+}
+
+/// One session of `b` with `a`, `a` serving it and nothing after.
+fn meet(a: &Copy, b: &Copy) {
+    let _a_runs = a.serve(&["sync", "run"]);
+    let met = || String::from_utf8_lossy(&b.run(&["sync"]).stdout).contains("verify ok");
+    eventually("a session with a", met);
+}
+
+/// What `copy` logged after it reaches `to`, by the vault alone.
+fn reaches(copy: &Copy, to: &Copy, field: &str) {
+    copy.ok(&["occur", field, "-y"]);
+    let said = vault_sync(copy);
+    assert!(!said.contains("0 bundle(s) put"), "{field}: {said}");
+    let said = vault_sync(to);
+    assert!(to.has(field), "{field}: {said}");
+}
+
+/// A connect where the chain's grant works takes it, and ends the one just
+/// allowed: no device ends another's by connecting.
+#[test]
+fn a_connect_takes_the_persons_grant_and_keeps_no_other() {
+    let fake = Fake::start();
+    let (a, b) = one_allow(&fake);
+    a.ok(&["sync", "chain", "role", &b.id(), "writer"]);
+    meet(&a, &b);
+    let connect = [
+        "sync",
+        "vault",
+        "connect",
+        "dropbox",
+        "--app-key",
+        "fake-app",
+    ];
+    for copy in [&a, &b] {
+        let said = clicks(copy, &fake, &connect).0;
+        assert!(said.contains("the grant its sync chain shares"), "{said}");
+        assert_eq!(fake.alive(), 1, "the person's alone");
+    }
+    reaches(&b, &a, "walk");
+}
+
+/// A disconnect forgets the grant on one copy, which takes it from the chain
+/// no more, and ends it for no other; a connect there brings it back.
+#[test]
+fn a_disconnect_ends_the_grant_for_no_other_copy() {
+    let fake = Fake::start();
+    let (a, b) = one_allow(&fake);
+    let said = b.ok(&["sync", "vault", "disconnect"]);
+    assert!(said.contains("other devices go on"), "{said}");
+    assert!(b.ok(&["sync", "vault"]).contains("no vault connected"));
+    assert_eq!(fake.alive(), 1);
+    a.ok(&["occur", "tea", "-y"]);
+    exchanges(&a);
+    allows(&b, &fake);
+    assert!(b.ok(&["sync", "vault"]).contains("Dropbox"));
+}
+
+/// The readers' grant asks Dropbox for read scopes alone: a reading agent restores
 /// and reads, and the folder refuses it a put.
 #[test]
 fn a_reading_agents_grant_reads_and_cannot_put() {
@@ -800,3 +890,5 @@ fn a_onedrive_copy_waiting_for_its_door_keeps_the_token_it_renewed() {
     assert!(fake.refreshes() > refreshes, "the wait refreshed nothing");
     assert_ne!(token(), before, "the renewed token was dropped");
 }
+
+mod flows;

@@ -3,6 +3,45 @@
 
 use super::*;
 
+/// An admin's public key: a key file's, or a passkey's.
+pub(super) enum AdminKey {
+    Ed25519(ed25519_dalek::VerifyingKey),
+    Es256(p256::ecdsa::VerifyingKey),
+    PasskeyEd25519(ed25519_dalek::VerifyingKey),
+}
+
+impl AdminKey {
+    pub(super) fn parse(s: &str) -> std::result::Result<Self, String> {
+        let bad = || format!("not an admin key: {s}");
+        let b64 = |k: &str| BASE64URL_NOPAD.decode(k.as_bytes()).map_err(|_| bad());
+        let ed = |b: &[u8]| {
+            <[u8; 32]>::try_from(b)
+                .ok()
+                .and_then(|b| ed25519_dalek::VerifyingKey::from_bytes(&b).ok())
+                .ok_or_else(bad)
+        };
+        match s.split_once(':') {
+            Some(("ed25519", k)) => Ok(Self::Ed25519(ed(&unhex::<32>(k).ok_or_else(bad)?)?)),
+            Some(("eddsa", k)) => Ok(Self::PasskeyEd25519(ed(&b64(k)?)?)),
+            Some(("es256", k)) => p256::ecdsa::VerifyingKey::from_sec1_bytes(&b64(k)?)
+                .map(Self::Es256)
+                .map_err(|_| bad()),
+            _ => Err(bad()),
+        }
+    }
+
+    pub(super) fn verify(&self, digest: &[u8; 32], sig: &str) -> std::result::Result<(), String> {
+        match self {
+            Self::Ed25519(k) => {
+                let sig = unhex::<64>(sig).ok_or("sig is not an Ed25519 signature")?;
+                k.verify_strict(digest, &ed25519_dalek::Signature::from_bytes(&sig))
+                    .map_err(|_| "bad signature".into())
+            }
+            _ => verify_assertion(self, digest, sig),
+        }
+    }
+}
+
 /// Check a passkey's approval code for a record whose digest is
 /// `challenge`. The code is base64url of `u16 len ‖ authenticatorData ‖
 /// u16 len ‖ clientDataJSON ‖ signature` (lengths big-endian): what

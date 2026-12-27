@@ -279,9 +279,13 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
             show: Show::Default,
         },
         Some("connect") => SyncVaultAct::Connect(parse_connect(rest, "sync vault connect")?),
-        Some("disconnect") => SyncVaultAct::Disconnect {
-            store: opts(rest, &[], &[], 0..=1)?.positional.pop(),
-        },
+        Some("disconnect") => {
+            let mut o = opts(rest, &[], &["everywhere"], 0..=1)?;
+            SyncVaultAct::Disconnect {
+                everywhere: o.on("everywhere"),
+                store: o.positional.pop(),
+            }
+        }
         // Hidden: datum.day's, which runs the network itself.
         Some("keep") => SyncVaultAct::Keep {
             admin_key: opts(rest, &["admin-key"], &[], 0..=0)?.get("admin-key"),
@@ -289,7 +293,9 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
         Some("pin") => SyncVaultAct::Pin {
             admin_key: opts(rest, &["admin-key"], &[], 0..=0)?.get("admin-key"),
         },
-        Some("forget") => SyncVaultAct::Forget,
+        Some("forget") => SyncVaultAct::Forget {
+            everywhere: opts(rest, &[], &["everywhere"], 0..=0)?.on("everywhere"),
+        },
         Some("grant") => SyncVaultAct::Grant,
         Some("apply") => SyncVaultAct::Apply,
         Some("failed") => SyncVaultAct::Failed,
@@ -484,12 +490,27 @@ fn parse_chain(rest: &mut Rest) -> Result<SyncCommand> {
             }
         }
         Some("expel") => {
-            let mut o = opts(rest, &["admin-key"], &["unjoin", "wipe", "yes"], 1..=1)?;
+            let mut o = opts(
+                rest,
+                &["admin-key"],
+                &["unjoin", "wipe", "yes", "disconnect-vault", "keep-vault"],
+                1..=1,
+            )?;
+            let disconnect_vault = match (o.on("disconnect-vault"), o.on("keep-vault")) {
+                (true, true) => {
+                    return Err(ParseError::InvalidArg(
+                        "--disconnect-vault or --keep-vault, not both".into(),
+                    ))
+                }
+                (false, false) => None,
+                (cut, _) => Some(cut),
+            };
             SyncCommand::Admin {
                 act: SyncAdminAct::Expel {
                     unjoin: o.on("unjoin"),
                     wipe: o.on("wipe"),
                     yes: o.on("yes"),
+                    disconnect_vault,
                     show: Show::Default,
                 },
                 who: o.positional.remove(0),
@@ -1201,7 +1222,10 @@ mod tests {
         );
         assert_eq!(
             p(&["vault", "disconnect"]),
-            SyncCommand::Vault(SyncVaultAct::Disconnect { store: None })
+            SyncCommand::Vault(SyncVaultAct::Disconnect {
+                store: None,
+                everywhere: false
+            })
         );
         assert_eq!(
             p(&["vault", "connect", "onedrive", "--client-id", "c"]),
@@ -1212,7 +1236,8 @@ mod tests {
         assert_eq!(
             p(&["vault", "disconnect", "dropbox"]),
             SyncCommand::Vault(SyncVaultAct::Disconnect {
-                store: Some("dropbox".into())
+                store: Some("dropbox".into()),
+                everywhere: false
             })
         );
         assert_eq!(
@@ -1228,6 +1253,17 @@ mod tests {
         for (argv, act) in [
             (&["vault", "pin"][..], SyncVaultAct::Pin { admin_key: None }),
             (&["vault", "grant"], SyncVaultAct::Grant),
+            (
+                &["vault", "disconnect", "--everywhere"],
+                SyncVaultAct::Disconnect {
+                    store: None,
+                    everywhere: true,
+                },
+            ),
+            (
+                &["vault", "forget", "--everywhere"],
+                SyncVaultAct::Forget { everywhere: true },
+            ),
             (&["vault", "apply"], SyncVaultAct::Apply),
             (&["vault", "failed"], SyncVaultAct::Failed),
             (&["vault", "push", "--stdout"], SyncVaultAct::Push),
@@ -1606,6 +1642,7 @@ mod tests {
                     unjoin: false,
                     wipe: false,
                     yes: false,
+                    disconnect_vault: None,
                     show: Show::Default,
                 },
                 who: "b".into(),
@@ -1620,6 +1657,7 @@ mod tests {
                 unjoin,
                 wipe,
                 yes,
+                disconnect_vault: None,
                 show: Show::Default,
             },
             who: "b".into(),
@@ -1649,6 +1687,20 @@ mod tests {
             expel(true, true, false, None)
         );
         assert!(parse_sync_cmd(&["chain", "expel", "--unjoin"]).is_err());
+        let (cut, keep) = ("--disconnect-vault", "--keep-vault");
+        for (flag, said) in [(cut, Some(true)), (keep, Some(false))] {
+            let SyncCommand::Admin { act, .. } = p(&["chain", "expel", "b", flag]) else {
+                panic!("{flag}");
+            };
+            let SyncAdminAct::Expel {
+                disconnect_vault, ..
+            } = act
+            else {
+                panic!("{flag}");
+            };
+            assert_eq!(disconnect_vault, said);
+        }
+        assert!(parse_sync_cmd(&["chain", "expel", "b", cut, keep]).is_err());
         for gone in ["unjoin", "wipe"] {
             let old = parse_sync_cmd(&["chain", gone, "b", "--yes"]).unwrap_err();
             assert!(old.to_string().contains("unknown sync chain"), "{old}");

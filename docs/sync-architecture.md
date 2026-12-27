@@ -589,7 +589,8 @@ its head here, and a code no copy has restored yet is the same record, naming no
 purge <WHO>` is refused naming it) previews, and with `--yes` writes a `purge` record:
 every copy refuses every op that endpoint signed and folds its entries again
 without them — what it made goes, its edits and deletes are undone — and expels
-it. There is no unpurge: a fresh invite brings it back (below), though an old
+it. The record says the seq its records stand to, as a `revoke` does; its
+`vault_grant`s are held to it (da_7qwl86wl). There is no unpurge: a fresh invite brings it back (below), though an old
 chain's `unpurge` record still folds as it did.
 
 `sync chain expel <WHO> --wipe` (da-n0uj1.6) asks the device to delete its own copy,

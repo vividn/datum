@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { AT_DATUM_DAY, DESKTOP, WIDGET, addAdmin, authenticator, cli, dragged, members, openChain, taken } from './support/syncactions.mjs';
+import { AT_DATUM_DAY, DESKTOP, WIDGET, addAdmin, authenticator, cellAct, cli, dragged, members, openChain, taken } from './support/syncactions.mjs';
 import { rested } from './support/layout.mjs';
 import { countOf, nativeCopy, withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
@@ -310,6 +310,75 @@ describe('the sync vault on datum.day', () => {
 				await page.locator(`${WIDGET} .actions.vault .approve-pin`).waitFor();
 			},
 			{ ...AT_DATUM_DAY, prepare }
+		);
+	});
+
+	test('a chain with a reader asks its read-only Allow once, and an expel offers to disconnect the vault for every device (da_7qwl86wl)', async () => {
+		const box = dropbox();
+		const ok = async (app, argv, stdin) => {
+			const r = await app.run(argv, stdin);
+			assert.equal(r.code, 0, r.stderr);
+			return r.stdout;
+		};
+		const grant = JSON.stringify({ store: 'dropbox', client_id: 'k', refresh_token: 'one', account_id: 'dbid:vault-test', scope: 's' });
+		const scopes = () => box.seen.authorize.get('scope');
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				await app.goto('/sync');
+				await page.locator(`${WIDGET} .actions.add`).waitFor();
+				await ok(app, ['sync', 'new-invite']);
+				await ok(app, ['sync', 'vault', 'keep'], grant);
+				await ok(app, ['sync', 'chain', 'agent', '--level', 'full', '--label', 'eye', '--json']);
+				await page.reload();
+				const row = page.locator(`${WIDGET} .actions.vault`);
+				await row.getByRole('button', { name: 'Allow readers' }).click();
+				await page.locator(`${WIDGET} .vault-said`, { hasText: 'readers of this chain reach the vault now' }).waitFor();
+				assert.doesNotMatch(scopes(), /write/);
+				const eye = JSON.parse((await ok(app, ['sync', 'chain', 'agent', '--level', 'full', '--label', 'two', '--json'])).split('\n')[0]);
+				assert.equal(eye.vault.refresh_token, 'THE-REFRESH-TOKEN', 'the next reader’s code carries it, with no Allow');
+				await row.getByRole('button', { name: 'Allow readers' }).waitFor({ state: 'detached' });
+				// The vault is disconnected for every device: both grants end at Dropbox.
+				const before = box.seen.revoked;
+				await row.getByRole('button', { name: 'Disconnect Dropbox' }).click();
+				await page.getByRole('dialog').getByRole('button', { name: 'every device' }).click();
+				await page.locator(`${WIDGET} .vault-said`, { hasText: 'disconnected for every device' }).waitFor();
+				await row.waitFor({ state: 'detached' });
+				assert.equal(box.seen.revoked - before, 2);
+			},
+			{ origin: 'https://datum.day', viewport: DESKTOP, prepare: box.prepare }
+		);
+	});
+
+	test('an expel asks whether the vault is disconnected too, for every device; kept, nothing ends at Dropbox (da_7qwl86wl)', async () => {
+		const box = dropbox();
+		const grant = JSON.stringify({ store: 'dropbox', client_id: 'k', refresh_token: 'one', account_id: 'dbid:vault-test', scope: 's' });
+		await withWallClock(
+			async (app) => {
+				const { page } = app;
+				await openChain(app, 'phone');
+				await openChain(app, 'tablet');
+				await cli(app, ['--db', 'home', 'sync', 'vault', 'keep'], grant);
+				await app.goto('/sync?db=home');
+				const expels = async (label, answer) => {
+					await cellAct(page, label, 'home', 'expel');
+					const asked = page.locator('dialog.confirm');
+					await asked.getByRole('button', { name: 'expel' }).click();
+					await page.getByRole('dialog').getByRole('button', { name: answer }).click();
+					await until(
+						() => members(app),
+						(c) => c.members.find((m) => m.label === label)?.revoked
+					);
+				};
+				await expels('tablet', 'keep it connected');
+				assert.equal(box.seen.revoked, 0);
+				await page.locator(`${WIDGET} .actions.vault`).waitFor();
+				await expels('phone', 'disconnect the vault');
+				await page.locator(`${WIDGET} .vault-said`, { hasText: 'disconnected for every device' }).waitFor();
+				assert.equal(box.seen.revoked, 1);
+				await page.locator(`${WIDGET} .actions.vault`).waitFor({ state: 'detached' });
+			},
+			{ ...AT_DATUM_DAY, prepare: box.prepare }
 		);
 	});
 

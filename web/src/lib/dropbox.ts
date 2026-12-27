@@ -16,9 +16,12 @@
  */
 import { resolve } from '$app/paths';
 import { cliError, run } from '#lib/run.ts';
-import { vaultArgv, vaultForgetArgv, vaultKeepArgv, vaultPinArgv } from '#lib/calls.ts';
-import { Bucket, DROPBOX_API } from '#lib/vaultSync.ts';
+import { vaultArgv, vaultForgetArgv, vaultGrantArgv, vaultKeepArgv, vaultPinArgv } from '#lib/calls.ts';
+import { choose } from '#lib/confirm.ts';
+import { Bucket, DROPBOX_API, Dropbox, ENDED, endDropbox } from '#lib/vaultSync.ts';
 export const SCOPES = 'files.metadata.read files.content.read files.content.write';
+/** The readers' one Allow (docs/sync-vault.md §3.3). */
+const READ_SCOPES = 'files.metadata.read files.content.read';
 /** The build's app key, if it names one. */
 export const APP_KEY: string = import.meta.env.VITE_DROPBOX_APP_KEY ?? '';
 
@@ -29,12 +32,16 @@ interface Pending {
 	appKey: string;
 	verifier: string;
 	state: string;
+	/** The readers' grant, beside the one kept. */
+	read?: boolean;
 }
 
 /** The store `sync vault --json` says this database keeps, never its secret. */
 export interface Vault {
 	store: string | null;
 	account_id?: string;
+	/** The app it was connected with, whose key is public: the next Allow asks by it. */
+	client_id?: string;
 	connected?: string;
 	endpoint?: string;
 	bucket?: string;
@@ -47,6 +54,10 @@ export interface Vault {
 	passkey?: boolean;
 	/** Why its last exchange failed, until one is done. */
 	error?: string | null;
+	/** This device can disconnect the vault for every device (da_7qwl86wl): a full member. */
+	full?: boolean;
+	/** The chain has readers, and no read-only grant for them. */
+	read_wanted?: boolean;
 }
 
 /** What the vault is, by its store's kind, as the CLI's `sync vault` says it (da_71y0a87k). */
@@ -67,9 +78,9 @@ export async function challenge(verifier: string): Promise<string> {
 /** Where the Allow screen sends the person back: registered with the app exactly. */
 export const redirectUri = (): string => `${location.origin}${resolve('/sync/dropbox')}`;
 
-/** Leave for Dropbox's Allow screen, to connect `db`'s vault with the app `appKey`. */
-export async function connectDropbox(db: string, appKey: string): Promise<void> {
-	const pending: Pending = { db, appKey: appKey.trim(), verifier: random(48), state: random(16) };
+/** Leave for Dropbox's Allow screen, to connect `db`'s vault with the app `appKey`; `read`, its readers. */
+export async function connectDropbox(db: string, appKey: string, read = false): Promise<void> {
+	const pending: Pending = { db, appKey: appKey.trim(), verifier: random(48), state: random(16), read };
 	sessionStorage.setItem(PENDING, JSON.stringify(pending));
 	const q = new URLSearchParams({
 		client_id: pending.appKey,
@@ -77,7 +88,7 @@ export async function connectDropbox(db: string, appKey: string): Promise<void> 
 		code_challenge: await challenge(pending.verifier),
 		code_challenge_method: 'S256',
 		token_access_type: 'offline',
-		scope: SCOPES,
+		scope: read ? READ_SCOPES : SCOPES,
 		redirect_uri: redirectUri(),
 		state: pending.state
 	});
@@ -120,7 +131,11 @@ export async function finishDropbox(search: string, asking?: () => void): Promis
 	const got = await token.json().catch(() => ({}));
 	if (!token.ok || !got.refresh_token) throw new Error(`Dropbox refused the code (${got.error_description ?? got.error ?? token.status}): connect again.`);
 	const grant = { store: 'dropbox', client_id: pending.appKey, refresh_token: got.refresh_token, account_id: got.account_id ?? '', scope: got.scope ?? SCOPES };
-	return keep(pending.db, grant, asking);
+	if (!pending.read) return keep(pending.db, grant, asking);
+	const kept = await run(['--db', pending.db, ...vaultKeepArgv()], JSON.stringify({ ...grant, access: 'read' }));
+	if (kept.code === 0) return 'The readers of this chain reach the vault now, once each has synced with this device.';
+	await revoke(grant).catch(() => {});
+	throw cliError(kept.stderr);
 }
 
 /** What «Add Sync Vault» takes for a bucket: the key's secret typed, never stored by the page. */
@@ -177,7 +192,16 @@ export const UNSIGNED = 'Vault connected on this device only. Sign later to shar
  */
 async function keep(db: string, grant: Record<string, string>, asking?: () => void): Promise<string> {
 	const before = await forgetVault(db);
-	const kept = await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(grant));
+	const put = (g: object) => run(['--db', db, ...vaultKeepArgv()], JSON.stringify(g));
+	let kept = await put(grant);
+	if (kept.code === 0 && JSON.parse(kept.stdout).unused) {
+		// The chain's devices share one already: it goes on, unless it is dead.
+		if (await works(db)) {
+			await revoke(grant as unknown as Grant).catch(() => {});
+			return 'Connected with the access your other devices share: the one you just allowed is not kept.';
+		}
+		kept = await put({ ...grant, dead: true });
+	}
 	if (kept.code !== 0) {
 		if (before) await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(before));
 		// Refused: the grant Dropbox just gave is ended, never left alive and kept nowhere, as the CLI's connect does.
@@ -197,7 +221,7 @@ async function keep(db: string, grant: Record<string, string>, asking?: () => vo
 	if (before?.store === 's3' && before.access_key_id !== grant.access_key_id)
 		return `${said}The S3 key it replaces, ${before.access_key_id} for bucket ${before.bucket}, goes on working at the provider: delete it there.`;
 	// The grant it replaces ends, so none is left alive and unkept; where it could not, the page says so, as the CLI does.
-	if (before?.store === 'dropbox' && before.refresh_token !== grant.refresh_token) {
+	if (before?.store === 'dropbox' && !before.shared && before.refresh_token !== grant.refresh_token) {
 		const unended = await revoke(before).then(
 			() => null,
 			(e: Error) => e.message
@@ -220,38 +244,68 @@ interface Grant {
 	refresh_token: string;
 	access_key_id?: string;
 	bucket?: string;
+	/** The chain's other devices go on with it. */
+	shared?: boolean;
+	/** Every grant to its vault, to be ended with it. */
+	end?: Grant[];
 }
 
 /** Forget `db`'s grant: what it was, for the page to revoke. */
-async function forgetVault(db: string): Promise<Grant | null> {
-	const r = await run(['--db', db, ...vaultForgetArgv()]);
+async function forgetVault(db: string, everywhere = false): Promise<Grant | null> {
+	const r = await run(['--db', db, ...vaultForgetArgv(everywhere)]);
 	if (r.code !== 0) throw cliError(r.stderr);
 	return JSON.parse(r.stdout) as Grant | null;
 }
 
-/**
- * End `grant` at Dropbox: a fresh access token, and its revoke, which ends
- * the refresh token too. One Dropbox already ended (`invalid_grant`, as after
- * a disconnect in Dropbox's settings) counts as done (§3.5).
- */
-async function revoke(grant: Grant): Promise<void> {
-	const fresh = await fetch(`${DROPBOX_API}/oauth2/token`, {
-		method: 'POST',
-		body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: grant.refresh_token, client_id: grant.client_id })
-	});
-	const got = await fresh.json().catch(() => ({}));
-	if (got.error === 'invalid_grant') return;
-	if (!fresh.ok || !got.access_token) throw new Error(`Dropbox could not be told (${got.error ?? fresh.status})`);
-	const ended = await fetch(`${DROPBOX_API}/2/auth/token/revoke`, { method: 'POST', headers: { Authorization: `Bearer ${got.access_token}` } });
-	if (!ended.ok && ended.status !== 401) throw new Error(`Dropbox could not be told (${ended.status})`);
+const revoke = (grant: Grant): Promise<void> => endDropbox(grant, (...a) => fetch(...a));
+
+/** Whether the grant `db` keeps still opens Dropbox: not once Dropbox says it ended. */
+async function works(db: string): Promise<boolean> {
+	const io = { run, fetch: (...a: Parameters<typeof fetch>) => fetch(...a) };
+	const kept = JSON.parse((await run(['--db', db, ...vaultGrantArgv()])).stdout);
+	return new Dropbox(kept, io).list().then(
+		() => true,
+		(e: Error) => e.message !== ENDED
+	);
 }
 
-/** Forget `db`'s grant, a Dropbox one ended there first; kept again if Dropbox could not be told. Any other store's key is only forgotten. */
-export async function disconnectStore(db: string): Promise<void> {
-	const grant = await forgetVault(db);
-	if (grant?.store !== 'dropbox') return;
+/**
+ * Whether an expel disconnects the vault for every device too (docs/sync-vault.md §3.5), asked where one of `dbs`
+ * keeps a vault whose access every device shares: the databases to disconnect, or null for a cancel.
+ */
+export async function alsoDisconnect(label: string, dbs: string[]): Promise<string[] | null> {
+	const vaults = await Promise.all(dbs.map((db) => readVault(db).catch(() => null)));
+	const shared = dbs.filter((_, i) => vaults[i]?.full && ['dropbox', 'onedrive'].includes(vaults[i]?.store ?? ''));
+	if (!shared.length) return [];
+	const also = 'disconnect the vault';
+	const picked = await choose(
+		`Also disconnect the vault, for every device? Yes, unless ${label} is wiped or in your hands. It reads nothing new either way, but until then it can delete and overwrite the vault’s files. You connect the vault once more afterwards.`,
+		[also, 'keep it connected'],
+		'cancel',
+		'run'
+	);
+	return picked === null ? null : picked === also ? shared : [];
+}
+
+/** Disconnect the vault of each of `dbs` for every device: what to do then. */
+export async function disconnectAll(dbs: string[]): Promise<string> {
+	const stores = [];
+	for (const db of dbs) stores.push(await disconnectStore(db, true));
+	if (!stores.length) return '';
+	const remove = stores.includes('onedrive') ? 'Remove datum from your Microsoft account’s apps, at account.live.com/consent/Manage: that ends every device’s access. Then connect' : 'The vault is disconnected for every device. Connect';
+	return `${remove} it once, here or on another full device, and keep that device open until your others have synced.`;
+}
+
+/**
+ * Forget `db`'s grant, a Dropbox one no other device holds, or `everywhere` each one to its vault, ended there; kept
+ * again if Dropbox could not be told. Any other store's key is only forgotten. The store it was.
+ */
+export async function disconnectStore(db: string, everywhere = false): Promise<string | undefined> {
+	const grant = await forgetVault(db, everywhere);
+	if (grant?.store !== 'dropbox' || grant.shared) return grant?.store;
 	try {
-		await revoke(grant);
+		for (const g of grant.end ?? [grant]) await revoke(g);
+		return grant.store;
 	} catch (e) {
 		const rekept = await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(grant));
 		if (rekept.code !== 0)

@@ -15,7 +15,7 @@ import { exec } from './support/process.mjs';
 
 resolveLibAsSource();
 const calls = await import('../src/lib/calls.ts');
-const { exchangeVault, DROPBOX_API, DROPBOX_CONTENT } = await import('../src/lib/vaultSync.ts');
+const { endDropbox, ENDED, exchangeVault, DROPBOX_API, DROPBOX_CONTENT } = await import('../src/lib/vaultSync.ts');
 const { DB_FILES, MemoryHandle, opfsDirectory, Sink } = await import('../src/lib/wasiFs.ts');
 
 const web = fileURLToPath(new URL('..', import.meta.url));
@@ -51,15 +51,27 @@ function dropbox() {
 	const calls = [];
 	/** A path's next answer, set by a test: Dropbox refusing it. */
 	const refuse = new Map();
+	/** The refresh tokens ended here. */
+	const ended = new Set();
+	/** The names deleted, as `include_deleted` lists them. */
+	const deleted = new Set();
+	let last;
 	const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 	const fetch = async (url, init) => {
 		const path = url.replace(DROPBOX_API, '').replace(DROPBOX_CONTENT, '');
 		calls.push(path);
-		if (path === '/oauth2/token') return json({ access_token: 'a1' });
+		if (path === '/oauth2/token') {
+			const token = init.body.get('refresh_token');
+			if (ended.has(token)) return json({ error: 'invalid_grant' }, 400);
+			last = token;
+			return json({ access_token: 'a1' });
+		}
 		assert.equal(init.headers.Authorization, 'Bearer a1', path);
 		if (refuse.has(path)) return json({ error_summary: refuse.get(path) }, 409);
+		if (path === '/2/auth/token/revoke') return ended.add(last), json(null);
 		if (path === '/2/files/list_folder') {
 			const entries = [...files.keys()].map((name) => ({ '.tag': 'file', path_display: `/${name}` }));
+			if (JSON.parse(init.body).include_deleted) for (const name of deleted) if (!files.has(name)) entries.push({ '.tag': 'deleted', path_display: `/${name}` });
 			return json({ entries: [...entries, { '.tag': 'folder', path_display: '/x' }], cursor: 'c', has_more: false });
 		}
 		const arg = JSON.parse(init.headers['Dropbox-API-Arg']);
@@ -73,7 +85,7 @@ function dropbox() {
 		}
 		throw new Error(`no such call: ${path}`);
 	};
-	return { files, calls, refuse, fetch };
+	return { files, calls, refuse, ended, deleted, fetch };
 }
 
 const io = (handles, box) => ({ run: async (argv, stdin) => datum(handles, argv, stdin), fetch: box.fetch });
@@ -212,4 +224,62 @@ test('an S3 listing that is no ListBucketResult fails the exchange, never reads 
 	const run = async () => ({ code: 0, stdout: JSON.stringify(grant), stderr: '' });
 	const fetch = async () => new Response('<html>a proxy</html>');
 	await assert.rejects(exchangeVault('datum', { run, fetch }), /no ListBucketResult/);
+});
+
+/** A copy in a chain of its own that keeps a Dropbox grant and has pushed: `said` runs a command on it. */
+async function connected(box) {
+	const a = new Map(DB_FILES.map((file) => [file, new MemoryHandle()]));
+	const said = (argv, stdin) => {
+		const r = datum(a, argv, stdin);
+		assert.equal(r.code, 0, r.stderr);
+		return r.stdout;
+	};
+	said(calls.newInviteArgv());
+	said(['occur', 'coffee', '-y']);
+	said(calls.vaultKeepArgv(), grant('one'));
+	await exchangeVault('datum', io(a, box));
+	return { a, said };
+}
+const grant = (token, more) => JSON.stringify({ store: 'dropbox', client_id: 'k', refresh_token: token, account_id: 'dbid:a', scope: 's', ...more });
+
+test('an expel ends no grant; one ended for every device is said, and a connect told it is dead shares a new one (da_7qwl86wl)', async () => {
+	const box = dropbox();
+	const { a, said } = await connected(box);
+	const code = JSON.parse(said(calls.agentArgv({ level: 'full', write: true, label: 'bot' })).split('\n')[0]);
+	assert.equal(code.vault.refresh_token, 'one', "the agent's code carries the person's grant");
+	said(['sync', 'chain', 'expel', 'bot', '--yes']);
+	said(['occur', 'tea', '-y']);
+	assert.notEqual((await exchangeVault('datum', io(a, box))).length, 0);
+	const forgot = JSON.parse(said(calls.vaultForgetArgv(true)));
+	assert.deepEqual(forgot.end.map((g) => g.refresh_token), ['one']);
+	for (const g of forgot.end) await endDropbox(g, box.fetch);
+	assert.deepEqual([...box.ended], ['one']);
+	assert.equal(JSON.parse(said(calls.vaultKeepArgv(), grant('two'))).unused, true, 'the chain still shares the dead one');
+	const why = await exchangeVault('datum', io(a, box)).catch((e) => e.message);
+	assert.equal(why, ENDED);
+	assert.equal(JSON.parse(said(calls.vaultKeepArgv(), grant('two', { dead: true }))).unused, undefined);
+	said(['occur', 'walk', '-y']);
+	assert.notEqual((await exchangeVault('datum', io(a, box))).length, 0);
+});
+
+test('the page, which asks about the vault itself, is not told by an expel that it stays connected (da_7qwl86wl)', async () => {
+	const { said } = await connected(dropbox());
+	const bot = (label) => said(calls.agentArgv({ level: 'full', write: true, label }));
+	bot('one');
+	assert.match(said(['sync', 'chain', 'expel', 'one', '--yes']), /stays connected/);
+	bot('two');
+	assert.doesNotMatch(said(calls.expelArgv('two')), /vault/);
+});
+
+test('a key record deleted from Dropbox that this copy never had stops its push (da_7qwl86wl)', async () => {
+	const box = dropbox();
+	const { a, said } = await connected(box);
+	const key = [...box.files.keys()].find((n) => n.includes('/keys/'));
+	box.deleted.add(key);
+	said(['occur', 'tea', '-y']);
+	assert.notEqual((await exchangeVault('datum', io(a, box))).length, 0, 'one it holds hides nothing');
+	box.deleted.add(key.replace(/[^/]*$/, `${'f'.repeat(64)}.json`));
+	said(['occur', 'walk', '-y']);
+	assert.deepEqual(await exchangeVault('datum', io(a, box)), []);
+	assert.match(JSON.parse(said(calls.vaultArgv())).waits.join(), /a key record its folder names/);
 });

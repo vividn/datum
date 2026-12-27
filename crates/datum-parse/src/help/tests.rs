@@ -1424,9 +1424,9 @@ fn no_page_names_connect_or_sync_run() {
     assert!(command_help("sync").contains("sync chain join"));
 }
 
-/// The vault's section says it syncs and how a second copy joins it: its
-/// own grant, the chain carrying the names key (da-cu8dl, da-jwhg0), and
-/// that a Dropbox grant ends alone only by its own token.
+/// The vault's section says it syncs and how a second copy joins it: by the
+/// person's grant, which the chain carries with the names key (da-cu8dl,
+/// da-jwhg0, da_7qwl86wl), and what ends it for every device.
 #[test]
 fn sync_vault_says_it_syncs_and_how_a_copy_joins() {
     let page = command_help("sync");
@@ -1435,11 +1435,11 @@ fn sync_vault_says_it_syncs_and_how_a_copy_joins() {
     for said in [
         "the sync daemon exchanges with it",
         "bare `datum sync` once, after its sessions",
-        "grant of its own to the same store",
-        "the chain carries the vault's names key",
+        "One device runs `sync vault connect`, once",
+        "sealed to each other device and agent",
         "nothing is pasted",
         "datum.day keeps a grant its page made the same\n              way, refusing a names key that is not the chain's",
-        "disconnect the app at Dropbox",
+        "--everywhere ends\n              the access of every device and agent",
     ] {
         assert!(vault.contains(said), "{said:?} in {vault}");
     }

@@ -24,7 +24,7 @@ datum --db <name> sync                    # after writing
 
 Each restore makes a fresh copy of the same device, a session, under one row in the person's grid; sessions retire
 none of each other, so two sandboxes may run at once. A code made by `datum sync chain agent` on a device with a sync
-vault connected carries the agent's own grant to it (below), so a restore needs none of the person's devices online.
+vault connected carries the person's grant to it (below), so a restore needs none of the person's devices online.
 The code's level says what that copy holds:
 
 - **full**: every entry, to read and analyze. A reader, or with `--write` a writer.
@@ -48,9 +48,10 @@ The code is the agent's identity: whoever holds it is that agent, so keep it sec
 log. It expires in 30 days unless `--expires` says otherwise (`60d`, `90d`, `6mo`, `1y`, `never`, or any duration;
 the same choices in **Integrate with AI**), and **Remove** on the agent's row of the Sync widget's grid (`datum sync chain expel
 <LABEL>`) revokes it sooner: after either the code admits nothing. An agent never holds admin rights. A code that
-carries a vault grant is a credential to the vault's folder too, and a Dropbox grant outlives the code's expiry: the
-expel ends it, run on the device that made the code. An S3 key it carries is the device's own, ended only at the
-provider.
+carries a vault grant is a credential to the vault's folder too, the same grant the person's devices hold, and it outlives
+the code's expiry: it reads nothing new then, but can still delete the vault's files. If a code may have leaked, the
+person removes the agent and disconnects the vault for every device (`datum sync chain expel <LABEL>
+--disconnect-vault`), then connects it once. An S3 key it carries is the device's own, ended only at the provider.
 
 ## Keep datum's home in persistent storage
 
@@ -72,15 +73,21 @@ next session should print the same.
 No server holds a record: copies sync directly only while two are online at once. If the person has Dropbox or an S3
 bucket, a **sync vault** there is an offline relay for their data, and it stays encrypted: what the agent logs waits
 in it until one of their devices comes online and takes it, so nothing has to stay open. They add it on datum.day
-(**Sync**, **Add Sync Vault**). A code made then by `datum sync chain agent` carries the agent's own grant: for
-Dropbox it shows a link, and the person clicks Allow and pastes the code Dropbox shows (read-only for a reader); for
-S3 it carries the device's key. A restore keeps that grant and reads the vault with none of their devices online.
-With a code that carries none (datum.day's form, as yet), the agent's copy connects with a grant of its own:
+(**Sync**, **Add Sync Vault**). A code made then carries the person's grant, for
+S3 the device's key. A restore keeps that grant and reads the vault with none of their devices online. For an agent that
+does not write, Dropbox needs a read-only grant, which the first such code from `datum sync chain agent` asks one Allow
+for, and datum.day's «Allow readers» button. With a code that carries none, the agent's copy connects with a grant of
+its own:
 `datum sync vault connect dropbox` (it prints a link; they click Allow and paste the agent the code) or `datum sync
 vault connect s3 --endpoint <URL> --bucket <B> [--prefix <P>] --access-key-id <ID>`, the secret in
 `AWS_SECRET_ACCESS_KEY`. Each `datum sync` then also reads and writes the vault; `datum sync vault` says what it waits
 for. A code made after the vault carries its keys; one made before it, or by an older datum, waits for the vault's key
 until a member's next sync with the vault, once. The grant is kept in the database, so a sandbox that keeps nothing connects again each session.
+
+**«The vault's grant has ended»** means the person disconnected the vault, as after a device was lost. The agent tells its person,
+in these words or its own: connect the vault once more on a full device (datum.day's Sync, or `datum sync vault connect`),
+then keep that device or tab open while the agent runs `datum sync` once. From then on it works with nobody online again.
+What it logged meanwhile is kept in its database, so a sandbox is not to end before that sync.
 
 Each fresh copy a restore makes admits itself through its code's standing, and its person's devices take its writes
 from the vault when they next sync. A copy whose home persists is restored once.

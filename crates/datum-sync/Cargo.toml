@@ -11,7 +11,7 @@ edition.workspace = true
 [features]
 default = ["net"]
 net = ["dep:datum-sync-wire", "dep:iroh", "dep:tokio", "dep:futures-util", "dep:qrcode"]
-# The Dropbox fake (src/vault/dropbox/fake.rs), for datum-cli's tests.
+# The Dropbox and S3 fakes (src/vault/*/fake.rs), for datum-cli's tests.
 test-util = []
 
 [dependencies]

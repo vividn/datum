@@ -56,6 +56,12 @@ pub trait VaultStore {
     /// Ends this handle's grant: every later call on it, this one again
     /// included, fails with [`VaultError::Revoked`].
     fn revoke(&self) -> Result<(), VaultError>;
+    /// The names under `folder` that were deleted, those of the last whole
+    /// listing or asked now; `None` where the store shows none
+    /// (docs/sync-vault.md §2.3).
+    fn deleted(&self, _folder: &str) -> Result<Option<Vec<String>>, VaultError> {
+        Ok(None)
+    }
     /// The grant's refresh token, where a refresh replaced the one it was
     /// made with (OneDrive's): kept in its place, or the grant ends unused.
     fn renewed(&self) -> Option<String> {
@@ -85,7 +91,9 @@ impl fmt::Display for VaultError {
             VaultError::NotFound(name) => write!(f, "the vault holds no {name}"),
             VaultError::Revoked => write!(
                 f,
-                "the vault's grant has ended: connect the vault again (`datum sync vault connect`)"
+                "the vault's grant has ended, as it does when its person disconnects the vault: ask them to connect it \
+                 once more on one full device (`datum sync vault connect`, or Sync on datum.day), and to keep that \
+                 device, or its datum.day tab, open while this copy syncs once; it takes the new grant by itself"
             ),
             VaultError::BadName(name, why) => write!(f, "no vault name: {name:?}: {why}"),
             VaultError::Io(e) => write!(f, "the vault failed: {e}"),

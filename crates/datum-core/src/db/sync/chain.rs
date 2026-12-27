@@ -130,6 +130,9 @@
 //!     a live holder of its audience alone. See `chain/vault_key.rs`.
 //!   - `vault_names {to, eph, sealed, key, store}` (da-jwhg0): the vault's names key and
 //!     pinned store, sealed to one holder. See `chain/vault_names.rs`.
+//!   - `vault_grant {store, access, grant, to, eph, sealed}`
+//!     (da_7qwl86wl): the person's grant to that store, sealed to one
+//!     holder. See `chain/vault_grant.rs`.
 //!   - `upgrade {datum}`: a member asks every member to upgrade to the newest
 //!     release now, `datum` the version it named, where it knew one. A
 //!     message, as a grant is: each member fetches and verifies the release
@@ -190,13 +193,14 @@ use crate::time::{parse_millis, system_timestamp, TimestampExt};
 mod account_admit;
 mod account_door;
 mod assertion;
-use assertion::verify_assertion;
+use assertion::AdminKey;
 mod forked;
 pub(super) use forked::forks;
 mod redeemer;
 mod roles;
 mod seal;
 mod standing;
+mod vault_grant;
 mod vault_key;
 mod vault_names;
 pub use account_admit::ACCOUNT;
@@ -210,7 +214,8 @@ pub use seal::SEAL_V;
 use seal::{open_under, seal_under, unread_seal, GRANT};
 use standing::reader_holds;
 pub use standing::{Standing, NEW_CODE, STANDING};
-pub use vault_key::{key_id, vault_key_signed, SignedKey, VaultKey, VaultSecret, ALL};
+pub use vault_grant::{vault_grant_given, vault_shares, Access, VaultGrant};
+pub use vault_key::{key_id, VaultKey, VaultSecret, ALL};
 pub use vault_names::{names_commit, store_commit, Names, NamesHeld, VaultNames};
 
 /// The fewest characters of an id that may name it: a one-letter prefix
@@ -620,44 +625,6 @@ fn unhex_vec(s: &str) -> Vec<u8> {
         .collect()
 }
 
-enum AdminKey {
-    Ed25519(ed25519_dalek::VerifyingKey),
-    Es256(p256::ecdsa::VerifyingKey),
-    PasskeyEd25519(ed25519_dalek::VerifyingKey),
-}
-
-impl AdminKey {
-    fn parse(s: &str) -> std::result::Result<Self, String> {
-        let bad = || format!("not an admin key: {s}");
-        let b64 = |k: &str| BASE64URL_NOPAD.decode(k.as_bytes()).map_err(|_| bad());
-        let ed = |b: &[u8]| {
-            <[u8; 32]>::try_from(b)
-                .ok()
-                .and_then(|b| ed25519_dalek::VerifyingKey::from_bytes(&b).ok())
-                .ok_or_else(bad)
-        };
-        match s.split_once(':') {
-            Some(("ed25519", k)) => Ok(Self::Ed25519(ed(&unhex::<32>(k).ok_or_else(bad)?)?)),
-            Some(("eddsa", k)) => Ok(Self::PasskeyEd25519(ed(&b64(k)?)?)),
-            Some(("es256", k)) => p256::ecdsa::VerifyingKey::from_sec1_bytes(&b64(k)?)
-                .map(Self::Es256)
-                .map_err(|_| bad()),
-            _ => Err(bad()),
-        }
-    }
-
-    fn verify(&self, digest: &[u8; 32], sig: &str) -> std::result::Result<(), String> {
-        match self {
-            Self::Ed25519(k) => {
-                let sig = unhex::<64>(sig).ok_or("sig is not an Ed25519 signature")?;
-                k.verify_strict(digest, &ed25519_dalek::Signature::from_bytes(&sig))
-                    .map_err(|_| "bad signature".into())
-            }
-            _ => verify_assertion(self, digest, sig),
-        }
-    }
-}
-
 // ─── The fold ───────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
@@ -702,6 +669,9 @@ pub struct Member {
     pub revoked_seq: Option<i64>,
     /// The HLC of its purge (da-ry11c): every op of its is refused.
     pub purged: Option<String>,
+    /// The seq its unjoin says its records stand to, which its vault grants
+    /// are held to; none in one from before da_7qwl86wl.
+    pub(super) purged_seq: Option<i64>,
     /// The HLC of its departure (da-dsob1): revoked from then on too.
     pub left: Option<String>,
     /// The HLC of the order that it delete its copy (da-n0uj1.6), and of the
@@ -1070,6 +1040,9 @@ pub struct Chain {
     pub vault_keys: Vec<VaultKey>,
     /// The sync vault's names key, sealed to each holder (da-jwhg0).
     pub vault_names: Vec<VaultNames>,
+    /// The person's grants to the vaults' stores, sealed to each holder
+    /// (da_7qwl86wl).
+    pub vault_grants: Vec<VaultGrant>,
     /// Each removal of a vault key's holder, and what it held.
     removals: Vec<vault_key::Removal>,
     /// The vault keys whose writer says it saw a record after which it was
@@ -1467,8 +1440,11 @@ impl Chain {
         // An endpoint describes itself and leaves unsigned, and a grant, an erased, an upgrade
         // or a revoke of a standing past its expiry (§4.2) is a message; anything else takes an admin, once there is one: its writer is a live
         // member already. A `vault_names` setting a vault's pin is an admin act, sealing it a message.
-        let message = matches!(kind.as_str(), "grant" | "erased" | "upgrade" | "vault_key")
-            || kind == "vault_names" && self.vault_names_is_vault(&s("key"), &s("store"))
+        let message = matches!(
+            kind.as_str(),
+            "grant" | "erased" | "upgrade" | "vault_key" | "vault_grant"
+        ) || kind == "vault_names"
+            && self.vault_names_is_vault(&s("key"), &s("store"))
             || kind == "revoke_standing" && self.ends_expired(op);
         if !own {
             self.agent_refuses(op, &kind, message)?;
@@ -1633,6 +1609,7 @@ impl Chain {
             "standing" => self.take_standing(op),
             "vault_key" => self.take_vault_key(op),
             "vault_names" => self.take_vault_names(op),
+            "vault_grant" => self.take_vault_grant(op),
             "revoke_standing" => self.revoke_standing(op),
             "revoke" => {
                 let seq = cut(r)?;
@@ -1663,7 +1640,7 @@ impl Chain {
                 } else if m.purged.is_some() {
                     return Err("already unjoined".into());
                 } else {
-                    m.purged = Some(op.hlc.clone());
+                    (m.purged, m.purged_seq) = (Some(op.hlc.clone()), cut(r).unwrap_or(None));
                     m.revoke(&op.hlc, None);
                 }
                 m.last_act = op.hlc.clone();

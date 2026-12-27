@@ -8,6 +8,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use datum_core::db::chain::{self, Role};
 use datum_core::db::Db;
+use datum_core::error::DatumError;
 use datum_parse::time::{system_timestamp, TimestampExt};
 use jiff::SignedDuration;
 use serde_json::json;
@@ -122,35 +123,28 @@ pub(super) fn agent(
     let until = expires.map(|e| e.as_second() as u64);
     // What its copy is sent, which its code says (da_jevdt48z): `{}` everything.
     let reads = chain::Filter::from_json(&caps).map_or(json!({}), |f| f.to_json());
-    // Its own grant to the vault, so it restores with no device online
-    // (docs/sync-vault.md §4.3 step 2); not under `--json`, whose stdout is
-    // one line, no Allow link.
+    // The person's grant to the vault, so it restores with no device online
+    // (docs/sync-vault.md §4.3 step 2). Under `--json`, whose stdout is one
+    // line, no Allow is asked: a reader's is said there as none.
+    let vault = super::sync_vault::agent_grant(db, role.writes(), !json_out)?
+        .map(|g| chain::vault_grant_given(&g));
     #[cfg(feature = "net")]
-    let vault = match json_out {
-        true => None,
-        false => super::sync_vault::agent_grant(db, &device, role.writes())?,
-    };
-    #[cfg(feature = "net")]
-    let code = Some(ended_on_failure(
+    let code = Some(datum_sync::agent_code(
         db,
-        &device,
-        datum_sync::agent_code(
-            db,
-            &secret,
-            &label,
-            role.as_str(),
-            fields.clone(),
-            reads.clone(),
-            until,
-            vault,
-        ),
+        &secret,
+        &label,
+        role.as_str(),
+        fields.clone(),
+        reads.clone(),
+        until,
+        vault.clone(),
     )?);
     #[cfg(not(feature = "net"))]
     let code: Option<String> = None;
     if json_out {
         let out = json!({
             "secret": secret, "device": device, "agent": label, "level": level,
-            "role": role.as_str(), "fields": fields, "reads": reads, "code": code, "any_entry": any_entry,
+            "role": role.as_str(), "fields": fields, "reads": reads, "code": code, "vault": vault, "any_entry": any_entry,
             "expires": expires.map(|e| e.to_rfc3339()),
         });
         println!("{out}");
@@ -159,14 +153,23 @@ pub(super) fn agent(
     // locked chain's record by `sync approve`, from the approve link. An
     // approval refused leaves a secret no standing record names, which
     // admits no one.
-    let signed = sign_all(db, vec![record], &chain, admin_key);
-    #[cfg(feature = "net")]
-    let signed = ended_on_failure(db, &device, signed);
-    signed?;
+    sign_all(db, vec![record], &chain, admin_key)?;
     // The vault's names key and epochs, sealed to the standing now, so the
     // restore's one session carries them (docs/sync-vault.md §1.7).
-    db.vault_names_seal_new_holders()?;
-    db.vault_seal_new_holders()?;
+    let seal = || {
+        db.vault_names_seal_new_holders()?;
+        db.vault_seal_new_holders()?;
+        db.vault_grants_seal_new_holders()
+    };
+    // A `sync run` beside this may seal one first, and this one is refused:
+    // read again, it is sealed already.
+    let mut tries = 0;
+    while let Err(e) = seal() {
+        tries += 1;
+        if tries > 9 || !matches!(e, DatumError::ChainRefused(_)) {
+            return Err(e.into());
+        }
+    }
     if json_out {
         return Ok(());
     }
@@ -202,19 +205,6 @@ pub(super) fn agent(
     println!();
     println!("On the agent, with nothing kept: `datum sync restore '<CODE>'`, or DATUM_AGENT_CODE=<CODE> and `datum sync restore`");
     Ok(())
-}
-
-/// `done`, the agent `device`'s grant ended where it failed: no standing
-/// names it, so no expel could end it later. A failed ending is said, and
-/// `done`'s own error returned.
-#[cfg(feature = "net")]
-fn ended_on_failure<T>(db: &Db, device: &str, done: Result<T>) -> Result<T> {
-    if done.is_err() {
-        if let Err(e) = super::sync_vault::end_agent_grant(db, device) {
-            eprintln!("⚠ the agent's vault grant could not be ended: {e:#}");
-        }
-    }
-    done
 }
 
 /// `datum sync restore [<CODE>]`: this install becomes the code's device,
@@ -256,7 +246,7 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
     }
     let device: String = a.device.iter().map(|b| format!("{b:02x}")).collect();
     crate::config::set_device_key(&device)?;
-    // The code's own grant to the vault, kept as `sync vault keep` would.
+    // The code's grant to the vault, kept as `sync vault keep` would.
     if let Some(mut grant) = a
         .vault
         .clone()

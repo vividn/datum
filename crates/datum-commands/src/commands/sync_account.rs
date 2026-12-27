@@ -32,12 +32,13 @@ pub(super) fn listed_words(devices: &[account::Device]) -> String {
 }
 
 /// The vault the account's record names for the chain, and how this device
-/// reaches it: a grant of its own (da_buol0ko5, docs/sync-vault.md §3.3).
+/// reaches it: the person's grant once a member admits it, or one of its own
+/// before (da_buol0ko5, docs/sync-vault.md §3.3).
 pub(super) fn vault_words(vault: Option<&str>) -> String {
     match vault {
         None => String::new(),
-        Some("dropbox") => ". It has a sync vault in Dropbox: `datum sync vault connect dropbox` gives this device its own grant".into(),
-        Some("onedrive") => ". It has a sync vault in OneDrive: `datum sync vault connect onedrive` gives this device its own grant".into(),
+        Some("dropbox") => ". It has a sync vault in Dropbox: this device connects once a member is online, or now with `datum sync vault connect dropbox`".into(),
+        Some("onedrive") => ". It has a sync vault in OneDrive: this device connects once a member is online, or now with `datum sync vault connect onedrive`".into(),
         Some("s3") => ". It has a sync vault in an S3 bucket: `datum sync vault connect s3` with a key of this device's own".into(),
         Some(other) => format!(". It has a sync vault ({other})"),
     }

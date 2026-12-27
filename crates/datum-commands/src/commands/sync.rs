@@ -410,6 +410,9 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             // device's endpoint revokes its standing admission too (da-zkwiu),
             // or the device's next copy would be admitted again.
             let mut first = vec![];
+            // Whether an expel disconnects the vault too, asked before anything is written.
+            let mut cut = None;
+            let expels = matches!(act, SyncAdminAct::Expel { .. });
             // A record that demotes or expels stands to the subject's ops this
             // copy holds (da-l0as8): its ops past them are judged by it,
             // whatever HLC they carry.
@@ -420,11 +423,14 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     unjoin,
                     wipe,
                     yes,
+                    disconnect_vault,
                     show,
                 } => {
                     // An agent's expel is one record naming each of its
                     // sessions to its head here (docs/sync-vault.md §4.2).
                     if let Some(device) = agent_named(&chain, &who).filter(|_| !unjoin && !wipe) {
+                        let cut =
+                            super::sync_vault::asks_disconnect(db, &who, yes, disconnect_vault)?;
                         let sessions = sessions_of(db, &chain, &device)?;
                         let n = sessions.as_object().map_or(0, |s| s.len());
                         let r = json!({"type": "revoke_standing", "chain": chain.id,
@@ -435,8 +441,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                             "expelled {who}: its code admits no new session, and its {n} \
                              session(s) sync no more; what they wrote stays"
                         );
-                        #[cfg(feature = "net")]
-                        super::sync_vault::end_agent_grant(db, &device)?;
+                        super::sync_vault::after_expel(db, &who, cut)?;
                         return Ok(());
                     }
                     let m = match (member(&chain, &who), agent_named(&chain, &who)) {
@@ -513,12 +518,16 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                             return Ok(());
                         }
                     }
+                    if m != db.sync_endpoint_id()? {
+                        cut = super::sync_vault::asks_disconnect(db, &who, yes, disconnect_vault)?;
+                    }
                     let record = match (unjoin, wipe) {
                         (false, false) => "revoke",
                         (true, false) => "purge",
                         (false, true) => "erase",
                         (true, true) => {
-                            first.push(json!({"type": "purge", "endpoint": m}));
+                            let seq = stands_to(&m)?;
+                            first.push(json!({"type": "purge", "endpoint": m, "seq": seq}));
                             "erase"
                         }
                     };
@@ -537,10 +546,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                         done += "\nsigned in to your account or not, it held no key that signs for it: \
                                  the account's admin acts ask your passkey";
                     }
-                    let mut r = json!({"type": record, "endpoint": m});
-                    if record != "purge" {
-                        r["seq"] = stands_to(&m)?.into();
-                    }
+                    let r = json!({"type": record, "endpoint": m, "seq": stands_to(&m)?});
                     (r, done)
                 }
                 SyncAdminAct::Role { role, filter } => {
@@ -582,6 +588,14 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                             format!("{who} is a {role}, {}", f.describe())
                         }
                         None => format!("{who} is a {role}"),
+                    };
+                    let lowered = role == "reader" && now.is_some_and(|(r, _)| r != role);
+                    let said = match lowered && !db.vault_stores()?.is_empty() {
+                        true => format!(
+                            "{said}. The vault access it had still deletes and overwrites files there. To end that: \
+                             `datum sync vault disconnect --everywhere`, then connect once"
+                        ),
+                        false => said,
                     };
                     (r, said)
                 }
@@ -679,6 +693,9 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 .collect();
             sign_all(db, records, &chain, admin_key.as_deref())?;
             println!("{said}");
+            if expels {
+                super::sync_vault::after_expel(db, &who, cut)?;
+            }
         }
         SyncCommand::Purge {
             all,

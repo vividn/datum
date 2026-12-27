@@ -597,7 +597,7 @@ mod tests {
         assert!(got
             .unwrap_err()
             .to_string()
-            .contains("connect the vault again"));
+            .contains("the vault's grant has ended"));
     }
 
     #[test]

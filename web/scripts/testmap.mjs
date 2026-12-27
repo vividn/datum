@@ -153,7 +153,8 @@ export const CHAIN_TESTS = [
 	'tests/syncdevice.test.mjs',
 	'tests/syncs-pure.test.mjs',
 	'tests/syncvault.test.mjs',
-	'tests/syncwidget.test.mjs'
+	'tests/syncwidget.test.mjs',
+	'tests/vaultsync-pure.test.mjs'
 ];
 /**
  * The docs a web test reads, which no coverage sees (da-ptjm7): #2442 changed docs/sync.md, and only

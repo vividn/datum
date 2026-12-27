@@ -19,6 +19,8 @@ pub struct Fake {
 #[derive(Default)]
 struct State {
     files: BTreeMap<String, (Vec<u8>, u64)>,
+    /// Every name ever deleted.
+    deleted: BTreeSet<String>,
     revs: u64,
     minted: u64,
     /// Refresh token → alive.
@@ -94,6 +96,11 @@ impl Fake {
         self.state().grants.values().filter(|a| **a).count()
     }
 
+    /// How many grants were ever made.
+    pub fn allows(&self) -> usize {
+        self.state().grants.len()
+    }
+
     /// Every access token held expires.
     pub fn expire_access(&self) {
         for (_, expired) in self.state().access.values_mut() {
@@ -105,6 +112,11 @@ impl Fake {
     pub fn disconnect(&self) {
         let mut s = self.state();
         s.grants.values_mut().for_each(|alive| *alive = false);
+    }
+
+    /// The person deletes for good, on the website, what was deleted.
+    pub fn forget_deleted(&self) {
+        self.state().deleted.clear();
     }
 
     /// The next `n` calls on a token answer 429, asking no wait.
@@ -280,17 +292,16 @@ fn answer(req: &Request, s: &mut State) -> (u16, Vec<u8>) {
         }
         "/2/files/list_folder" => {
             let limit = arg["limit"].as_u64().unwrap_or(2000) as usize;
-            list(s, None, limit)
+            list(s, None, limit, arg["include_deleted"] == true)
         }
         "/2/files/list_folder/continue" => {
             let cursor = arg["cursor"].as_str().unwrap_or_default();
-            let Some((limit, after)) = cursor
-                .strip_prefix("after:")
-                .and_then(|c| c.split_once(':'))
-            else {
+            let parts: Vec<&str> = cursor.splitn(4, ':').collect();
+            let ["after", limit, deleted, after] = parts[..] else {
                 return refused("reset");
             };
-            list(s, Some(after.to_owned()), limit.parse().unwrap_or(2000))
+            let limit = limit.parse().unwrap_or(2000);
+            list(s, Some(after.to_owned()), limit, deleted == "true")
         }
         "/2/files/download" => match s.files.get(&path) {
             Some((bytes, _)) => (200, bytes.clone()),
@@ -335,6 +346,7 @@ fn answer(req: &Request, s: &mut State) -> (u16, Vec<u8>) {
         "/2/files/delete_v2" => match s.files.get(&path) {
             Some((_, rev)) if arg["parent_rev"] == format!("{rev:x}") => {
                 s.files.remove(&path);
+                s.deleted.insert(path);
                 js(200, json!({"metadata": {".tag": "file"}}))
             }
             Some(_) => refused("path_lookup/restricted_content"),
@@ -400,7 +412,7 @@ fn token(q: &HashMap<String, String>, s: &mut State) -> (u16, Vec<u8>) {
 
 /// A recursive listing of the folder, its folders among its files as
 /// Dropbox lists them, `limit` entries a page after the entry `after`.
-fn list(s: &State, after: Option<String>, limit: usize) -> (u16, Vec<u8>) {
+fn list(s: &State, after: Option<String>, limit: usize, deleted: bool) -> (u16, Vec<u8>) {
     let mut entries: BTreeSet<(String, &str)> = BTreeSet::new();
     for name in s.files.keys() {
         entries.insert((name.clone(), "file"));
@@ -409,6 +421,14 @@ fn list(s: &State, after: Option<String>, limit: usize) -> (u16, Vec<u8>) {
             entries.insert((parent.to_owned(), "folder"));
             up = parent;
         }
+    }
+    // As Dropbox, asked for `include_deleted`: a name gone, not one put again.
+    for name in s
+        .deleted
+        .iter()
+        .filter(|n| deleted && !s.files.contains_key(*n))
+    {
+        entries.insert((name.clone(), "deleted"));
     }
     let mut rest = entries
         .into_iter()
@@ -427,7 +447,7 @@ fn list(s: &State, after: Option<String>, limit: usize) -> (u16, Vec<u8>) {
                 .iter()
                 .map(|(n, tag)| json!({".tag": tag, "path_display": format!("/{n}")}))
                 .collect::<Vec<_>>(),
-            "cursor": format!("after:{limit}:{last}"),
+            "cursor": format!("after:{limit}:{deleted}:{last}"),
             "has_more": has_more,
         }),
     )

@@ -227,6 +227,13 @@ impl Chain {
     }
 }
 
+impl Names {
+    /// Its store's commitment, as its records name it.
+    pub(super) fn commit(&self) -> String {
+        store_commit(&self.salt, &self.store)
+    }
+}
+
 impl VaultNames {
     /// Its writer says it had seen `endpoint`'s op `seq`.
     pub(super) fn saw(&self, endpoint: &str, seq: i64) -> bool {
@@ -309,7 +316,10 @@ impl Db {
 
     /// Each vault's names key and store the records sealed to this copy open
     /// to, one a vault, in the chain's order; and why one was refused.
-    fn vault_names_opened_of(&self, chain: &Chain) -> Result<(Vec<Names>, Option<String>)> {
+    pub(super) fn vault_names_opened_of(
+        &self,
+        chain: &Chain,
+    ) -> Result<(Vec<Names>, Option<String>)> {
         let ep = endpoint(&self.conn)?;
         let device = device_secret().map(|d| SigningKey::from_bytes(&d));
         let (mut opened, mut refused) = (Vec::<Names>::new(), None);
@@ -389,7 +399,7 @@ impl Db {
         }
         let mut n = 0;
         for names in opened {
-            let store = store_commit(&names.salt, &names.store);
+            let store = names.commit();
             let sealed: BTreeSet<&str> = (chain.vault_names.iter())
                 .filter(|r| r.store == store)
                 .map(|r| r.to.as_str())

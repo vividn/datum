@@ -19,8 +19,8 @@ use sha2::{Digest, Sha256};
 pub use super::s3_grant::Grant;
 use super::{check_name, private_file, quote, VaultError, VaultStore};
 
-#[cfg(test)]
-pub(crate) mod fake;
+#[cfg(any(test, feature = "test-util"))]
+pub mod fake;
 
 /// An S3 bucket, or a prefix of one, as a vault. A handle is one grant:
 /// [`VaultStore::revoke`] ends this handle alone, and the key goes on
@@ -173,6 +173,46 @@ impl VaultStore for S3Store {
             .filter(|n| check_name(n).is_ok())
             .collect();
         Ok((names, next))
+    }
+
+    /// ListObjectVersions' delete markers, in a bucket with versioning on. A
+    /// provider without it (R2), or a key not allowed it, answers an error:
+    /// no deletions shown.
+    fn deleted(&self, folder: &str) -> Result<Option<Vec<String>>, VaultError> {
+        let path = format!("/{}", self.grant.bucket);
+        let mut query = vec![
+            ("prefix", format!("{}{folder}", self.grant.prefix)),
+            ("versions", String::new()),
+        ];
+        let mut names = Vec::new();
+        loop {
+            let (code, body) = self.once("GET", &path, &query, &[], None)?;
+            if code != 200 {
+                return Ok(None);
+            }
+            let xml = String::from_utf8_lossy(&body);
+            for marker in tags(&xml, "DeleteMarker") {
+                if tags(&marker, "IsLatest")
+                    .first()
+                    .is_some_and(|l| l == "true")
+                {
+                    names.extend(
+                        tags(&marker, "Key")
+                            .into_iter()
+                            .filter_map(|k| k.strip_prefix(&self.grant.prefix).map(str::to_owned)),
+                    );
+                }
+            }
+            let next = |tag| tags(&xml, tag).into_iter().next();
+            let Some(key) = next("NextKeyMarker") else {
+                return Ok(Some(names));
+            };
+            query.truncate(2);
+            query.push(("key-marker", key));
+            if let Some(v) = next("NextVersionIdMarker") {
+                query.push(("version-id-marker", v));
+            }
+        }
     }
 
     fn get(&self, name: &str) -> Result<Vec<u8>, VaultError> {
