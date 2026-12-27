@@ -440,6 +440,22 @@ describe('a command with no echo', () => {
 		});
 	});
 
+	test('a reverted create drops its hid from a locked pill (da-3mryj)', async () => {
+		await desktop(async (app) => {
+			const { page } = app;
+			await app.declare('tea');
+			const { hid } = await cliDoc(app, ['occur', 'tea']);
+			// Locked: a run that succeeds spends an unlocked pill whatever it did.
+			await page.evaluate((text) => window.datum.bar.setPills([{ id: 'hid', kind: 'hid', text, locked: true }]), hid);
+			await page.locator(`${BAR} .pill.hid`).waitFor();
+			await app.submit('revert');
+			await page.locator(`${BAR} .pill.hid`).waitFor({ state: 'detached' });
+			assert.equal((await page.evaluate(() => window.datum.bar.last())).result.code, 0);
+			assert.equal((await section(page)).hid, hid);
+			assert.deepEqual(app.errors, []);
+		});
+	});
+
 	test('with no document in the stdout, the raw lines still show', async () => {
 		await withApp(async (app) => { // its own: it installs a runner
 			const { page } = app;
