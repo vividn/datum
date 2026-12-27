@@ -492,3 +492,30 @@ fn a_row_already_off_the_earth_can_be_edited_and_repaired() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(tea_place(tmp.path()), (Some(52.52), Some(13.405)));
 }
+
+#[test]
+fn a_dur_starting_past_the_calendar_is_refused_and_nothing_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    seed_tea(tmp.path());
+    let dur = || -> Option<String> {
+        Db::open(tmp.path().join("e.db").to_str().unwrap())
+            .unwrap()
+            .conn()
+            .query_row("SELECT dur FROM entries WHERE field = 'tea'", [], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    };
+    let edit = |d: &str| edit_tea(tmp.path(), &format!("s|\"dur\": [^,]*|\"dur\": \"{d}\"|"));
+
+    let out = edit("P10000D");
+    assert!(out.status.success(), "{out:?}");
+    let was = dur();
+    assert!(was.is_some());
+
+    let out = edit("P5000000D");
+    assert!(!out.status.success(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("outside the calendar"), "{stderr}");
+    assert_eq!(dur(), was);
+}

@@ -238,6 +238,10 @@ pub fn edit(args: EditArgs, db: &Db) -> Result<()> {
     let mut updated = existing.clone();
     edited_view.apply_to(&mut updated);
     settle_edited_zone(&existing, &mut updated)?;
+    // As `update_core::settle_edit`: only a start this moves.
+    if (&existing.at, &existing.dur) != (&updated.at, &updated.dur) {
+        updated.check_start()?;
+    }
     updated.modify_time = now_timestamp();
     crate::commands::helpers::resolve_spec_colors(&mut updated, &existing)?;
     crate::commands::helpers::settle_timezone_edit(&existing, &mut updated)?;
