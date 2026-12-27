@@ -9,7 +9,7 @@ use rusqlite::{params, OptionalExtension};
 
 use super::chain::{Chain, Filter, Member, Role};
 use super::{belongs_to, clock_ahead, filtered_lines, now_ms, row, row_to_entry, unhex};
-use crate::db::Db;
+use crate::db::{Db, WriteBatch};
 use crate::error::{DatumError, Result};
 use crate::migrations::CURRENT_SCHEMA_VERSION;
 use crate::time::rfc3339::millis_text;
@@ -417,7 +417,8 @@ impl Db {
     /// the read recorded lowers nothing, nor, before reads had times, one
     /// saying a lower schema. When its schema is newer than this copy's,
     /// and newly so, the warning to upgrade comes back, to print once:
-    /// syncing goes on regardless.
+    /// syncing goes on regardless. A live member of the chain as served gets a
+    /// row if it has none: one met only through the vault (da_jcu6tib7).
     pub fn sync_record_version(
         &self,
         endpoint: &str,
@@ -434,8 +435,35 @@ impl Db {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let Some((label, was)) = before else {
-            return Ok(None);
+        let (label, was) = match before {
+            Some(row) => row,
+            None => {
+                // Asked before the view, which stores no key.
+                self.sync_endpoint_id()?;
+                let label = self.compute_then_write(|v| {
+                    let (chain, mine) = (self.sync_chain_served()?, super::endpoint(v.conn())?.id);
+                    let mut batch = WriteBatch::on(v.seen());
+                    let member = chain.member(endpoint);
+                    let live = member.filter(|m| m.revoked.is_none() && m.endpoint != mine);
+                    let label = live.map(|m| m.label.clone());
+                    if let Some(label) = &label {
+                        batch.push(
+                            "INSERT OR IGNORE INTO sync_peers (endpoint_id, label, addrs, added_at)
+                             VALUES (?1, ?2, '', ?3)",
+                            vec![
+                                endpoint.to_string().into(),
+                                label.clone().into(),
+                                system_timestamp().to_rfc3339_secs().into(),
+                            ],
+                        );
+                    }
+                    Ok::<_, DatumError>((batch, label))
+                })?;
+                let Some(label) = label else {
+                    return Ok(None);
+                };
+                (label, None)
+            }
         };
         // An HLC's time, so an op's compares with it as text.
         let at = said.map_or_else(|| ms_time(now_ms()), str::to_owned);

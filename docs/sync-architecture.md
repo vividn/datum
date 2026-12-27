@@ -132,7 +132,8 @@ and a pull across a floor holds it as a session does (docs/sync-vault.md §1.2,
 da_t3jtoxki). `sync grid` marks a member across a floor on its cell (`apart`:
 which must update, the two schemas, the floor; `Db::sync_floors_apart`), as last
 read, each read with its time (`sync_peers.version_at`: a handshake's now, a
-bundle's its name's ULID), so a bundle written before a read lowers nothing, and
+bundle's its name's ULID; a member met only through the vault gets its row from
+its bundle, da_jcu6tib7), so a bundle written before a read lowers nothing, and
 an entry op the member signed after it, applied here, clears the mark
 (da_lgraujlz). A
 dialer that does not say `crosses` is still refused before the handshake; an

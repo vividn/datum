@@ -72,6 +72,10 @@ fn keeping_relay(told: &str, held: &str) -> String {
     addr.to_string()
 }
 
+/// A `sync_peers` row of a copy met by a session, a dial or an address passed
+/// on, not only by a vault bundle's word of its version (da_jcu6tib7).
+pub(super) const MET: &str = "COALESCE(last_seen, last_error, NULLIF(addrs, '')) IS NOT NULL";
+
 impl Db {
     /// Every peer this copy has recorded, oldest first.
     pub fn sync_peers(&self) -> Result<Vec<Peer>> {

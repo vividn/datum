@@ -440,6 +440,51 @@ fn a_bundle_deleted_with_nothing_covering_it_is_pushed_again() {
     assert!(has(&c, "coffee"));
 }
 
+/// Copies that met only through the vault, no dial and no handshake (da_jcu6tib7):
+/// a bundle's schema and floor are recorded for its writer, for one whose
+/// admission waits across the floor too, but never for this copy itself.
+#[test]
+fn a_writer_met_only_through_the_vault_has_its_version_and_floor_recorded() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let (a, b) = chained();
+    v.push(&a).unwrap();
+    assert!(b.sync_peers().unwrap().is_empty());
+    v.pull(&b).unwrap();
+    // Its admission comes after an entry op `b` lacks, so there it waits.
+    log(&a, "coffee");
+    let c = db();
+    admit(&a, &c, "c", json!({}));
+    log(&b, "tea");
+    let (e, public) = epoch(&a);
+    for by in [&a, &b, &c] {
+        let hint = json!({"covers": {}, "chain": "c1", "audience": "all", "by": id(by),
+            "schema": 999, "floor": 999, "datum": "999.0.0"});
+        let ops = a.vault_ops(&BTreeMap::new(), 100).unwrap();
+        let text = [vec![hint.to_string()], ops].concat().join("\n");
+        v.put(&id(by), ALL, (&e, &public), &text).unwrap();
+    }
+    let pulled = v.pull(&b).unwrap();
+    assert!(!has(&b, "coffee"), "{pulled:?}");
+    assert!(b.sync_chain().unwrap().member(&id(&c)).is_none());
+    let said = ("999.0.0".to_string(), 999);
+    assert_eq!(
+        b.sync_versions().unwrap(),
+        BTreeMap::from([(id(&a), said.clone()), (id(&c), said)]),
+        "{pulled:?}"
+    );
+    let apart = b.sync_floors_apart().unwrap();
+    assert!(apart[&id(&a)].this_updates && apart[&id(&c)].this_updates);
+    assert_eq!(apart[&id(&a)].floor, 999);
+    assert!(!b.sync_upgrade_warnings().unwrap().is_empty());
+    // Rows of its bundles' word alone: no session failed to take this copy's
+    // ops, and there is no copy to refetch the chain from.
+    let _later = freeze_system_time("2098-01-01T00:00:00Z");
+    assert_eq!(b.sync_unsent().unwrap(), None);
+    let refused = b.sync_rejoin_sources().unwrap_err().to_string();
+    assert!(refused.contains("knows of no member"), "{refused}");
+}
+
 /// A bundle whose header says a `v` this datum does not read, a newer
 /// datum's (da-mc16v), is not opened and not refused for good: it waits,
 /// and the next build to pull reads it again.

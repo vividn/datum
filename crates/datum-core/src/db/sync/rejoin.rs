@@ -74,8 +74,11 @@ fn sources(conn: &Connection, chain: Chain, me: &str) -> Result<(Vec<Member>, i6
     let ids = serde_json::to_string(&sources.iter().map(|m| &m.endpoint).collect::<Vec<_>>())
         .expect("strings serialize");
     let (met, reached): (i64, i64) = conn.query_row(
-        "SELECT COUNT(*), COALESCE(MAX(json_extract(last_vector, ?1)), 0) FROM sync_peers
-         WHERE endpoint_id IN (SELECT value FROM json_each(?2))",
+        &format!(
+            "SELECT COUNT(*), COALESCE(MAX(json_extract(last_vector, ?1)), 0) FROM sync_peers
+             WHERE endpoint_id IN (SELECT value FROM json_each(?2)) AND {}",
+            super::peers::MET
+        ),
         params![format!("$.\"{me}\""), ids],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;

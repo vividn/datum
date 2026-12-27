@@ -102,11 +102,12 @@ impl Db {
         let (chain, mine) = (self.sync_chain()?, self.sync_endpoint_id()?);
         let peers = self
             .conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT endpoint_id, COALESCE(json_extract(last_vector, '$.\"' || ?1 || '\"'), 0),
                         last_error
-                 FROM sync_peers ORDER BY last_error_at DESC",
-            )?
+                 FROM sync_peers WHERE {} ORDER BY last_error_at DESC",
+                super::peers::MET
+            ))?
             .query_map([&mine], |r| {
                 Ok((
                     r.get::<_, String>(0)?,

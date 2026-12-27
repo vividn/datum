@@ -463,7 +463,8 @@ CREATE TABLE IF NOT EXISTS sync_local (
 -- version vector as it ended (JSON), its verify, and the error it failed
 -- with (NULL once one succeeds), each with its time, and whether it failed
 -- before reaching the peer (`last_error_offline`, da-ueb4p). `addrs` is '' for a
--- peer only `sync record-session` has named (the browser's transport).
+-- peer only `sync record-session` has named (the browser's transport), or
+-- only a vault bundle's version has (da_jcu6tib7).
 -- `redeemed_at`: when this copy redeemed an invite with it and was admitted,
 -- where a join cut short resumes (da-38eye).
 -- `datum` / `schema`: the build and schema version it last said it runs, in
