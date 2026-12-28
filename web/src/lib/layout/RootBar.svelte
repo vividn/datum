@@ -28,8 +28,10 @@
 	elsewhere opens it there (`swapIn`, shell.ts), as a pick from its «⋯» does. Its place is as wide with one or with
 	none, vividn, 2026-12-24: «make it so that the other root tab pages don't shift around when a temporary page is
 	loaded or not» (da_q7v3vjf7). This replaced the slot, the last place. In front, a tap on it opens the chooser, and
-	while another tab is dragged the middle is a wider ✕ that closes the one let go on it (da_rdhya8ik), vividn,
-	2026-12-24: «if you hold and drag a non-tempoarary page, the center dotted lines should expand and have an x icon on it».
+	while another tab is dragged the middle is a ✕ that closes the one let go on it (da_rdhya8ik), vividn,
+	2026-12-24: «if you hold and drag a non-tempoarary page, the center dotted lines should expand and have an x icon on it»:
+	from the «⋯»'s size to «exactly the same size as a tempoary tab» (2026-12-28, da_863v18k2). Over it the tab that is up
+	is see-through and the bar is drawn without it (`gone`), «updated to how it will look like after that tab is removed».
 
 	Where they are too narrow for words, each is its icon alone («drop to just icons at some point»). It replaced More,
 	the places kept on the bar and the scrolling strip (da_fm0azkyp, da_1519fev6).
@@ -128,8 +130,17 @@
 	 * middle, or as many as fit, never fewer than the foot's while they fit. A resize changes only this, never the order.
 	 */
 	const places = $derived(wide.current ? Math.max(1, Math.min(fits - 1, Math.max(BAR_TABS, count + 1))) : BAR_TABS);
+	/** A tab a drag has taken over to another page (da_h0gdlb52), where it stands until it is let go, and the page it came from. */
+	let guest: { id: string; to: number; page: number } | null = $state(null);
+	/** The tab over the middle's ✕ (da_863v18k2), as it stood in `bar`, and its index there: the bar closes up as if it were closed. */
+	let gone: { tab: Tab; i: number; at: number; from: number } | undefined = $state.raw();
+	const order = $derived.by(() => {
+		const b = own.find((b) => b.tab.id === guest?.id);
+		const all = b ? own.filter((o) => o !== b).toSpliced(guest!.to, 0, b) : own;
+		return gone ? all.filter((o) => o.tab.id !== gone!.tab.id) : all;
+	});
 	/** THE PAGES (da_3bm7lfg2): the tabs, and the «+» after them, a page's places at a time. */
-	const pages = $derived(Math.floor(count / places) + 1);
+	const pages = $derived(Math.floor(order.length / places) + 1);
 	/** The page shown: the tab in front's, until a swipe or a dot turns it; the temporary tab is on every one. */
 	let turned = $state(0);
 	const page = $derived(Math.min(turned, pages - 1));
@@ -162,12 +173,6 @@
 		watch.observe(el);
 		return () => watch.disconnect();
 	});
-	/** A tab a drag has taken over to another page (da_h0gdlb52), where it stands until it is let go, and the page it came from. */
-	let guest: { id: string; to: number; page: number } | null = $state(null);
-	const order = $derived.by(() => {
-		const b = own.find((b) => b.tab.id === guest?.id);
-		return b ? own.filter((o) => o !== b).toSpliced(guest!.to, 0, b) : own;
-	});
 	/** Turn the page under the tab that is up, taking it along; the temporary one is on every page. No wrapping round. */
 	function turnWith(from: number, by: number): boolean {
 		const { tab } = bar[from];
@@ -193,7 +198,8 @@
 		const on = order.slice(k * places, (k + 1) * places).map((b, p) => ({ ...b, at: stand(p) }));
 		return temp ? on.toSpliced(half, 0, { ...temp, at: half }) : on;
 	};
-	const bar = $derived(shownOn(page));
+	/** One `gone` keeps its index, and so its element, which has the pointer. */
+	const bar = $derived(gone ? shownOn(page).toSpliced(gone.from, 0, gone) : shownOn(page));
 	/**
 	 * How many places wide the middle is, slightly smaller than a tab, with a temporary tab or its «⋯» alike, so no
 	 * other tab moves for one (da_q7v3vjf7). A row, down the rail.
@@ -205,13 +211,16 @@
 	const across = $derived(BAR_TABS + middle);
 	/** Where the page's `p`th place stands, past the middle or before it. */
 	const stand = (p: number) => (p < half ? p : p + middle);
-	/** Where the «+» stands on the last page, and where it is: a tab added slides it there (`seat`), and nothing else does. */
-	const spot = $derived(stand(count % places));
+	/** Where the «+» stands on the last page, and where it is: a tab added, or one over the ✕, slides it there (`seat`), and nothing else does. */
+	const spot = $derived(stand(order.length % places));
 	const plus = new Tween(0, { easing: cubicOut });
 	let counted = Infinity;
 	$effect.pre(() => {
-		void plus.set(spot, { duration: count > counted && !prefersReducedMotion.current ? 350 : 0 });
-		counted = count;
+		const n = order.length;
+		// Come from a page of its own, it has nowhere here to slide from.
+		const slides = n > counted || (gone && (n + 1) % places);
+		void plus.set(spot, { duration: slides && !prefersReducedMotion.current ? 350 : 0 });
+		counted = n;
 	});
 	/**
 	 * A tab's style at place `at`, a fraction while it slides (`reorder.ts`): where it stands, `size` places wide, of a
@@ -800,6 +809,7 @@
 	class:narrow={narrow.current && !wide.current}
 	class:modified={dirty}
 	class:sliding={slid !== 0}
+	class:binning={carried}
 	style:--pages={pages}
 	style:--slid="{slid}px"
 	aria-busy={!ready}
@@ -833,6 +843,7 @@
 			places: bar.map((b) => b.at),
 			temp: bar.findIndex((b) => b.tab.temp),
 			size: middle,
+			middle: half,
 			seat,
 			move: (from, to) => void attempt(() => drop(from, to)),
 			turn: turnWith,
@@ -840,12 +851,20 @@
 				if (guest) turned = guest.page;
 				guest = null;
 			},
-			carry: (over) => (carried = over),
+			carry: (over, from) => {
+				carried = over;
+				gone = over ? { ...bar[from!], from: from! } : undefined;
+				// Drawn before the drag reads the places again.
+				if (over !== undefined) flushSync();
+			},
 			bin: () => bin,
-			close: (from) => {
-				const { i } = bar[from];
+			close: async (from) => {
+				const [{ i }, shown] = [bar[from], page];
 				guest = null;
 				close(i);
+				// The page it was let go on stays shown, wherever the tab in front is.
+				await tick();
+				turned = Math.min(shown, pages - 1);
 			},
 			hold: (tab) => tab.getAttribute('aria-selected') === 'true' && (enter(), true)
 		}}
@@ -1082,7 +1101,9 @@
 
 	.root-bar.rail {
 		grid-template-columns: 4.75rem;
-		grid-auto-rows: max-content;
+		/* A tab's, whatever is in it: else the row a dragged tab leaves shuts, and the ✕ goes from under the pointer
+		   (da_863v18k2), and the «⋯»'s is shorter than a temporary tab's. */
+		grid-auto-rows: 3.25rem;
 		align-content: start;
 		padding: 4px 2px calc(4px + var(--brand-room));
 		border-top: none;
@@ -1345,17 +1366,18 @@
 		color: var(--accent-bright);
 	}
 
-	/* The middle while a tab is dragged (da_rdhya8ik): over that tab too, which would hide it. Its outline is wider than
-	   the slot, which alone closes: the tabs beside it are still dropped on to their edges. */
+	/* The middle while a tab is dragged (da_rdhya8ik), a temporary tab's size (da_863v18k2): over the middle's own, and
+	   under the tab that is up, which is see-through over it. */
 	.closer {
 		position: relative;
-		z-index: 8;
+		z-index: 2;
 		pointer-events: none;
 	}
 
+	/* As `.temp::after`, in by the tab's own 1px border. */
 	.closer span {
 		position: absolute;
-		inset: 3px -8px;
+		inset: 3px 1px;
 		display: grid;
 		place-items: center;
 		border: 1.5px dotted currentColor;
@@ -1365,7 +1387,11 @@
 	}
 
 	.rail .closer span {
-		inset: -6px 2px;
+		inset: 4px 7px;
+	}
+
+	.binning .tabs :global([data-dragging]) {
+		opacity: 0.5;
 	}
 
 	.closer.over span {

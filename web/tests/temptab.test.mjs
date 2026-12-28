@@ -179,7 +179,7 @@ test('a tap on it in front opens the chooser, not the tab menu, and the pick tak
 	));
 
 for (const slot of ['⋯', 'docs'])
-	test(`a tab dragged widens the middle, «${slot}», to a ✕: let go there it closes, elsewhere it does not`, () =>
+	test(`a tab dragged makes the middle, «${slot}», a ✕: let go there it closes, elsewhere it does not`, () =>
 		withApp(
 			async (app) => {
 				const { page, errors } = app;
@@ -188,10 +188,10 @@ for (const slot of ['⋯', 'docs'])
 				await shows(page, [...LEFT, slot, ...RIGHT]);
 				const bar = await drawn(page);
 				const at = bar[3].left + bar[3].width / 2;
-				/** The ✕ is there, wider than the slot, and says whether letting go closes. */
+				/** The ✕ is there, as wide as the slot, and says whether letting go closes. */
 				const crossed = (over) => async () => {
 					await closer.and(page.locator(over ? '.over' : ':not(.over)')).waitFor();
-					assert.ok((await closer.locator('> span').boundingBox()).width > bar[3].width, 'the slot is no wider');
+					assert.ok(Math.abs((await closer.boundingBox()).width - bar[3].width) < 0.1, 'the ✕ is not the slot’s width');
 					assert.equal(await closer.locator('svg').count(), 1);
 				};
 				assert.equal(await closer.count(), 0);

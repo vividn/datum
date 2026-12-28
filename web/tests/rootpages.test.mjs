@@ -485,3 +485,103 @@ test('a tab taken over to the next page and let go on the ✕ there is the one c
 		},
 		{ ...PHONE, home: EIGHT }
 	));
+
+// da_863v18k2, vividn, 2026-12-28: «the "x" section in the middle should be exactly the same size as a tempoary tab is …
+// It should also be behind the dragged tab. when the dragged tab is over it, turn it semi transparent … also collapse the
+// surrounding tabs, so that the root tab bar is updated to how it will look like after that tab is removed (including a
+// tab from the next page coming on to this page)».
+for (const [where, opts, touch] of [
+	['at a phone’s foot', PHONE, true],
+	['down the rail', { viewport: { width: 1280, height: 480 } }, false]
+])
+	for (const slot of ['⋯', 'docs'])
+		test(`${where}, the ✕ over «${slot}» is a temporary tab's size under the tab that is up, which over it is see-through, the bar as after the close`, () =>
+			withApp(
+				async ({ page, errors }) => {
+					const nav = page.locator('nav.root-bar');
+					/** Where each tab but the one that is up stands, the «+» and the «⋯» too. */
+					const stands = () =>
+						nav.evaluate((nav) =>
+							[...nav.querySelectorAll('.tab:not([data-lifted]), .opener')]
+								.map((t) => [t.dataset.layout ?? (t.matches('.opener') ? '⋯' : '+'), t.getBoundingClientRect()])
+								.map(([name, r]) => [name, Math.round(r.left), Math.round(r.top)])
+								.sort((a, b) => a[1] - b[1] || a[2] - b[2])
+						);
+					/** The same, once ten frames have moved none of them. */
+					const rest = async () => {
+						let was;
+						return until(
+							async () => {
+								const now = await stands();
+								const still = JSON.stringify(now) === was;
+								was = JSON.stringify(now);
+								await page.evaluate(async () => {
+									for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+								});
+								return still && now;
+							},
+							(now) => now
+						);
+					};
+					/** A box, and its dotted outline's. */
+					const sized = (selector, outline) =>
+						nav.locator(selector).evaluate((e, outline) => {
+							const of = outline === '::after' ? getComputedStyle(e, outline) : getComputedStyle(e.querySelector(outline));
+							const { left, top, width, height } = e.getBoundingClientRect();
+							return [left, top, width, height, parseFloat(of.width), parseFloat(of.height)].map((n) => Math.round(n * 10) / 10);
+						}, outline);
+
+					await page.evaluate(() => window.datum.shell.open('docs'));
+					const temp = await sized('.temp', '::after');
+					if (slot === '⋯') {
+						await page.evaluate(() => window.datum.shell.close(window.datum.layout.current().root.tabs.findIndex((t) => t.temp)));
+						await nav.locator('.opener').waitFor();
+					}
+					const before = await rest();
+					const [first, moved, ...others] = before.map(([name]) => name).filter((name) => name !== slot);
+					const next = HOME.names[before.length - 1];
+					assert.ok(next, `no next page: ${before}`);
+
+					const opacity = () => nav.locator('[data-dragging]').evaluate((t) => Number(getComputedStyle(t).opacity));
+					const home = await nav.locator(`[data-layout="${moved}"]`).boundingBox();
+					const [x, y] = [temp[0] + temp[2] / 2, temp[1] + temp[3] / 2];
+					const held = await pickUp(page, moved, touch);
+					// A mouse's drag begins as it moves.
+					await held.to(home.x + home.width / 2, home.y + home.height / 2 + 8);
+					await nav.locator('.closer:not(.over)').waitFor();
+					assert.deepEqual(await sized('.closer', 'span'), temp, 'the ✕ is not a temporary tab’s size');
+					assert.equal(await opacity(), 1);
+					const apart = await rest();
+
+					await held.to(x, y);
+					await nav.locator('.closer.over').waitFor();
+					assert.ok((await opacity()) < 1, 'the tab over the ✕ hides it');
+					assert.deepEqual(await sized('.closer', 'span'), temp, 'the ✕ moved or grew');
+					assert.equal(
+						await nav.evaluate((nav, [x, y]) => {
+							// It takes no pointer: asked as if it did.
+							nav.querySelector('.closer').style.pointerEvents = 'auto';
+							return document.elementsFromPoint(x, y).map((e) => e.closest('[data-dragging], .closer')).find(Boolean).dataset.layout;
+						}, [x, y]),
+						moved,
+						'the ✕ is over the tab'
+					);
+					const over = await rest();
+					assert.deepEqual(over.map(([name]) => name).filter((name) => name !== slot), [first, ...others, next]);
+					if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/closer-${touch ? 'phone' : 'rail'}-${slot === '⋯' ? 'none' : 'temp'}.png` });
+
+					// Off it, back at its own place, the others are where they were.
+					await held.to(home.x + home.width / 2, home.y + home.height / 2);
+					await nav.locator('.closer:not(.over)').waitFor();
+					assert.equal(await opacity(), 1);
+					assert.deepEqual(await rest(), apart);
+
+					await held.to(x, y);
+					await nav.locator('.closer.over').waitFor();
+					await held.off();
+					await nav.locator('[data-lifted]').waitFor({ state: 'detached' });
+					assert.deepEqual(await rest(), over, 'the bar over the ✕ was not the bar after the close');
+					assert.deepEqual(errors, []);
+				},
+				{ ...opts, home: HOME }
+			));

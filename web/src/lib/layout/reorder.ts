@@ -65,10 +65,11 @@ export interface Reordering {
 	 */
 	hold?: (tab: HTMLElement) => boolean;
 	/**
-	 * A tab other than the temporary one is up, `over` the bin or not, or, undefined, no longer (da_rdhya8ik): the bar
-	 * draws the bin meanwhile, `bin` its element, if any, and the tab at `from` let go on it is closed.
+	 * The tab at `from`, not the temporary one, is up, `over` the bin or not, or, undefined, no longer (da_rdhya8ik):
+	 * the bar draws the bin meanwhile, `bin` its element, if any, and the tab at `from` let go on it is closed. While it
+	 * is over the bin the bar's other tabs and `places` are those there are without it, its own index kept (da_863v18k2).
 	 */
-	carry: (over?: boolean) => void;
+	carry: (over?: boolean, from?: number) => void;
 	bin: () => Element | null | undefined;
 	close: (from: number) => void;
 	/** The place each tab stands at, in their order. */
@@ -79,6 +80,8 @@ export interface Reordering {
 	 */
 	temp: number;
 	size: number;
+	/** Where the middle begins: a tab that is up reaches it on a page of fewer tabs too. */
+	middle: number;
 	/** The style of a tab `size` places wide at place `at`, a fraction as it moves, lifted `up` of the way (0 to 1). */
 	seat: (at: number, up: number, size: number) => string;
 	/** The tabs run down the strip (the side rail) rather than across it: a drag reads y, not x. */
@@ -103,6 +106,8 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 	let edge = 0;
 	let dwell: ReturnType<typeof setTimeout> | undefined;
 	let turned = false;
+	/** The tab that is up is over the bin. */
+	let over = false;
 	/** Where place 0 begins along the bar, and how far apart the places are. */
 	let first = 0;
 	let pitch = 1;
@@ -139,9 +144,9 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		// Not one swapped for another element under the press, as the tab in front is.
 		const up = tabs.find((t) => t === press?.tab);
 		const temp = tabs[held.temp];
-		const homes = held.places.filter((_, i) => i !== held.temp);
+		const homes = held.places.filter((_, i) => i !== held.temp && !(over && i === press?.from));
 		const order = tabs.filter((t) => t !== temp && (!dragging || t !== up));
-		if (dragging && up && up !== temp) order.splice(to, 0, up);
+		if (dragging && up && up !== temp && !over) order.splice(to, 0, up);
 		let busy = false;
 		for (const [i, tab] of tabs.entries()) {
 			const n = order.indexOf(tab);
@@ -150,7 +155,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 			let m = moving.get(tab);
 			if (!m) moving.set(tab, (m = { place: { at: held.places[i], speed: 0 }, up: { at: 0, speed: 0 } }));
 			if (dragging && tab === up) {
-				const ends = [held.places[0], held.places[tabs.length - 1]];
+				const ends = [held.places[0], Math.max(held.places[tabs.length - 1], held.middle)];
 				m.place = { at: Math.min(Math.max(ends[0], origin + (x - begun()) / pitch), ends[1]), speed: 0 };
 			} else busy = spring(m.place, due) || busy;
 			busy = spring(m.up, tab === up && (still || dragging) ? 1 : 0) || busy;
@@ -230,13 +235,23 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 			if (event.pointerType === 'touch') return end();
 			start();
 		}
+		if (over !== binned(event)) {
+			over = !over;
+			held.carry(over, press.from);
+			// Lost if the bar's tabs were put in around it.
+			press.tab.setPointerCapture(press.id);
+		}
 		track();
-		if (press.from !== held.temp) held.carry(binned(event));
 	}
 
 	/** Where the tab would land: past the middle of each other tab's own place, wherever that tab has slid. */
 	function track() {
 		if (!press) return;
+		if (over) {
+			clearTimeout(dwell);
+			edge = 0;
+			return run();
+		}
 		const { from } = press;
 		to = held.places.filter((p, i) => i !== from && i !== held.temp && first + (p + 0.5) * pitch < x).length;
 		const at = (x - first) / pitch;
@@ -245,13 +260,13 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		if (end !== edge) {
 			clearTimeout(dwell);
 			edge = end;
-			if (end) dwell = setTimeout(over, DWELL_MS);
+			if (end) dwell = setTimeout(turn, DWELL_MS);
 		}
 		run();
 	}
 
 	/** Held at an end for `DWELL_MS`: the page turned, if there is one, and the wait begun again. */
-	function over() {
+	function turn() {
 		if (!press || !held.turn(press.from, edge)) return;
 		turned = true;
 		press.from = all().indexOf(press.tab);
@@ -265,7 +280,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		if (!press || event.pointerId !== press.id) return;
 		const moved = dragging && (turned || to !== rest() || (press.from === held.temp && wandered)) ? [press.from, to] : null;
 		const stayed = still && !wandered && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP;
-		const [tab, dragged, from, bin] = [press.tab, dragging, press.from, binned(event)];
+		const [tab, dragged, from, bin] = [press.tab, dragging, press.from, over];
 		// Let go on the page shown, which `end` would turn back.
 		if (moved) turned = false;
 		end();
@@ -288,6 +303,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		clearTimeout(timer);
 		clearTimeout(dwell);
 		edge = 0;
+		over = false;
 		if (turned) held.back();
 		turned = false;
 		if (dragging) {
