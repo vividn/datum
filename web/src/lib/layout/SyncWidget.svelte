@@ -917,19 +917,25 @@
 	let oneSaid = $state('');
 
 	/**
-	 * Whether this tab knows the account's sign-in passkey as an admin passkey; and the accounts told «Not now».
+	 * The account and admins (`asking`) whose check found the sign-in passkey no admin, '' for none; and the accounts told
+	 * «Not now». A check still out, or of admins read before, offers nothing (da_26qpglq0).
 	 * Offered only where this tab signed in, whose assertion matched no admin: after a reload nothing tells a
 	 * passkey from before apart from one synced here, and «Add admin» finds out as it is asked.
 	 */
-	let known = $state(false);
+	let stranger = $state('');
 	const NOT_NOW = 'datum.onePasskeyNotNow';
 	let notNow = $state<string[]>(browser ? (() => { try { return JSON.parse(localStorage.getItem(NOT_NOW) ?? '[]'); } catch { return []; } })() : []);
+	const admins = $derived(dbs.flatMap((d) => d.admins ?? []));
+	const asking = $derived([$account?.key, ...admins.map((a) => a.key)].join());
 	$effect(() => {
-		const admins = dbs.flatMap((d) => d.admins ?? []);
-		if ($account) void recognise(admins).then((k) => (known = k));
+		const of = asking;
+		if (!signedInWith()) return void (stranger = '');
+		void recognise(admins).then((k) => {
+			if (of === asking) stranger = k ? '' : of;
+		});
 	});
 	// A chain with no admin is «Use login key as admin»'s: offered only where a chain here is locked (da-3y39q).
-	const offerOne = $derived(!!$account && !known && !!signedInWith() && !notNow.includes($account.key) && dbs.some((d) => d.admins?.length));
+	const offerOne = $derived(!!$account && stranger === asking && !notNow.includes($account.key) && admins.length > 0);
 	function notNowOne(): void {
 		notNow = [...notNow, $account!.key];
 		try {

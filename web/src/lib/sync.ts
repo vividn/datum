@@ -1183,7 +1183,8 @@ export async function recognise(admins: { key: string; label: string }[]): Promi
 			return true;
 		}
 	}
-	return false;
+	// The proof verifies once: another call may have had it meanwhile (`heard`, or this for fewer admins).
+	return !!provenPasskey();
 }
 
 /**

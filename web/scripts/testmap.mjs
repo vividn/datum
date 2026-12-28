@@ -145,6 +145,7 @@ export const CHAIN_TESTS = [
 	'tests/first-paint.test.mjs',
 	'tests/joinchoice-pure.test.mjs',
 	'tests/maskticket-pure.test.mjs',
+	'tests/passkeyoffer.test.mjs',
 	'tests/places.test.mjs',
 	'tests/question.test.mjs',
 	'tests/scrollback.test.mjs',

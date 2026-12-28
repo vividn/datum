@@ -142,9 +142,13 @@ export function adminPasskey(key: string, label: string): string | null {
  * passkey synced to it), with no prompt more. Only an assertion (`webauthn.get`)
  * for a challenge this tab asked and has not yet accepted a proof for: a proof
  * verifies once, and one made elsewhere, stored or replayed is refused by the
- * check (da-h7z1i). A refusal leaves the challenge, for another key to try.
+ * check (da-h7z1i). A refusal leaves the challenge, for another key to try. One check at a time: a check
+ * holds the challenge, and one beside it would refuse the right key (da_26qpglq0).
  */
-export async function signedBy(key: string, p: Proof): Promise<boolean> {
+export const signedBy = (key: string, p: Proof): Promise<boolean> => (checking = checking.then(() => accepts(key, p)));
+let checking = Promise.resolve(false);
+
+async function accepts(key: string, p: Proof): Promise<boolean> {
 	try {
 		const { type, challenge } = JSON.parse(new TextDecoder().decode(p.client));
 		if (type !== 'webauthn.get' || !asked.delete(challenge)) return false;
