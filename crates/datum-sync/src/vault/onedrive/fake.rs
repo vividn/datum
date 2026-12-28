@@ -43,6 +43,8 @@ struct State {
     refreshes: u64,
     sign_ins: usize,
     token_on_download: bool,
+    /// The `Retry-After` of the 429 the next call gets.
+    busy: Option<u64>,
 }
 
 impl Fake {
@@ -91,6 +93,11 @@ impl Fake {
         let mut s = self.state();
         s.grants.clear();
         s.access.clear();
+    }
+
+    /// The next call answers 429, asking to wait `secs`.
+    pub fn busy(&self, secs: u64) {
+        self.state().busy = Some(secs);
     }
 
     pub fn refreshes(&self) -> u64 {
@@ -220,10 +227,18 @@ fn read(stream: &TcpStream) -> std::io::Result<Request> {
 
 fn serve(mut stream: TcpStream, state: &Mutex<State>, base: &str) -> std::io::Result<()> {
     let req = read(&stream)?;
-    let (status, body) = answer(&req, &mut state.lock().unwrap(), base);
+    let mut s = state.lock().unwrap();
+    let (wait, (status, body)) = match s.busy.take() {
+        Some(secs) => (
+            format!("Retry-After: {secs}\r\n"),
+            graph_error(429, "activityLimitReached"),
+        ),
+        None => (String::new(), answer(&req, &mut s, base)),
+    };
+    drop(s);
     write!(
         stream,
-        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} X\r\n{wait}Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
     stream.write_all(&body)

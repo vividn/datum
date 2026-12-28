@@ -35,6 +35,8 @@ struct State {
     saw_bearer: bool,
     /// Calls left to answer 429.
     busy: u32,
+    /// The `Retry-After` of the 429 the next call gets, its body naming none.
+    busy_header: Option<u64>,
 }
 
 const APP: &str = "fake-app";
@@ -124,6 +126,11 @@ impl Fake {
         self.state().busy = n;
     }
 
+    /// The next call answers 429, asking to wait `secs` in its header alone.
+    pub fn busy_by_header(&self, secs: u64) {
+        self.state().busy_header = Some(secs);
+    }
+
     pub fn refreshes(&self) -> u64 {
         self.state().refreshes
     }
@@ -183,10 +190,18 @@ fn read(stream: &TcpStream) -> std::io::Result<Request> {
 
 fn serve(mut stream: TcpStream, state: &Mutex<State>) -> std::io::Result<()> {
     let req = read(&stream)?;
-    let (status, body) = answer(&req, &mut state.lock().unwrap());
+    let mut s = state.lock().unwrap();
+    let (wait, (status, body)) = match s.busy_header.take() {
+        Some(secs) => (
+            format!("Retry-After: {secs}\r\n"),
+            js(429, json!({"error_summary": "too_many_requests/"})),
+        ),
+        None => (String::new(), answer(&req, &mut s)),
+    };
+    drop(s);
     write!(
         stream,
-        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} X\r\n{wait}Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
     stream.write_all(&body)

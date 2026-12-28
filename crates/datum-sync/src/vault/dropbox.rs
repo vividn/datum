@@ -221,7 +221,7 @@ pub fn exchange(
     if let Some(r) = redirect {
         q.push(("redirect_uri", r));
     }
-    let (status, body) = curl(&Req::form(format!("{}/oauth2/token", hosts.api), form(&q)))?;
+    let (status, _, body) = curl(&Req::form(format!("{}/oauth2/token", hosts.api), form(&q)))?;
     let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     if status != 200 {
         let why = v["error_description"]
@@ -313,7 +313,7 @@ impl DropboxStore {
             ("client_id", self.grant.client_id.as_str()),
         ];
         let url = format!("{}/oauth2/token", self.hosts.api);
-        let (status, body) = curl(&Req::form(url, form(&q)))?;
+        let (status, _, body) = curl(&Req::form(url, form(&q)))?;
         let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         match (status, v["access_token"].as_str()) {
             (200, Some(token)) => {
@@ -334,11 +334,14 @@ impl DropboxStore {
         let (mut fresh, mut tries) = (false, 0);
         loop {
             let token = self.access(fresh)?;
-            let (status, body) = curl(&req(&token))?;
+            let (status, header, body) = curl(&req(&token))?;
             let tag = tag(&body);
             tries += 1;
             let after = serde_json::from_slice::<Value>(&body).ok();
-            let after = after.and_then(|v| v["error"]["retry_after"].as_u64());
+            // The body's wait first, else the header's.
+            let after = after
+                .and_then(|v| v["error"]["retry_after"].as_u64())
+                .or(header);
             if let Some(wait) = super::again(status, tries, after) {
                 std::thread::sleep(wait);
                 continue;
@@ -519,15 +522,17 @@ thread_local! {
     static SENT_ASIDE: std::cell::RefCell<Vec<std::path::PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The request, by `curl`: its status and its body. Only what curl itself
-/// fails at (no network, no curl) is an error here.
-pub(super) fn curl(req: &Req<'_>) -> Result<(u16, Vec<u8>), VaultError> {
+/// The request, by `curl`: its status, its `Retry-After` where that is in
+/// seconds, and its body. Only what curl itself fails at (no network, no
+/// curl) is an error here.
+pub(super) fn curl(req: &Req<'_>) -> Result<(u16, Option<u64>, Vec<u8>), VaultError> {
     let mut config = String::new();
     let mut line = |key: &str, value: &str| config.push_str(&format!("{key} = {}\n", quote(value)));
     line("url", &req.url);
     line("request", req.method);
     line("max-time", "300");
-    line("write-out", "%{http_code}");
+    // A curl before 7.84 knows no `%header` and prints it as it is: no wait read.
+    line("write-out", "\\n%header{retry-after}\\n%{http_code}");
     line("header", "Expect:");
     if let Some(token) = &req.bearer {
         line("header", &format!("Authorization: Bearer {token}"));
@@ -582,14 +587,13 @@ pub(super) fn curl(req: &Req<'_>) -> Result<(u16, Vec<u8>), VaultError> {
     })();
     drop(aside);
     let got = ran?;
-    let out = got.stdout;
-    let status = out
-        .len()
-        .checked_sub(3)
-        .and_then(|at| std::str::from_utf8(&out[at..]).ok()?.parse().ok());
-    match status {
-        Some(status) if got.status.success() && status > 0 => {
-            Ok((status, out[..out.len() - 3].to_vec()))
+    // From the end: the body has newlines of its own.
+    let mut parts = got.stdout.rsplitn(3, |b| *b == b'\n');
+    let mut number = || std::str::from_utf8(parts.next()?).ok()?.trim().parse().ok();
+    let (status, after) = (number(), number());
+    match (status, parts.next()) {
+        (Some(status), Some(body)) if got.status.success() && status > 0 => {
+            Ok((status as u16, after, body.to_vec()))
         }
         _ => Err(io(format!(
             "could not reach {}: {}",
@@ -758,6 +762,18 @@ mod tests {
         fake.busy(4);
         let e = store.get("c/x").unwrap_err().to_string();
         assert!(e.contains("too many requests"), "{e}");
+    }
+
+    #[test]
+    fn a_busy_dropbox_whose_body_names_no_wait_is_asked_again_after_its_headers() {
+        let fake = Fake::start();
+        let store = fake.handle(1000);
+        store.put_new("c/x", b"x\n").unwrap();
+        fake.busy_by_header(3);
+        let asked = std::time::Instant::now();
+        assert_eq!(store.get("c/x").unwrap(), b"x\n");
+        // Its own count would wait 1 s.
+        assert!(asked.elapsed().as_secs() >= 3, "{:?}", asked.elapsed());
     }
 
     #[test]

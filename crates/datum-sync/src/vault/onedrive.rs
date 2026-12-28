@@ -115,7 +115,7 @@ pub struct Device {
 pub fn device_start(hosts: &Hosts, client_id: &str) -> Result<Device, VaultError> {
     let q = [("client_id", client_id), ("scope", SCOPES)];
     let url = format!("{}/oauth2/v2.0/devicecode", hosts.login);
-    let (status, body) = curl(&Req::form(url, form(&q)))?;
+    let (status, _, body) = curl(&Req::form(url, form(&q)))?;
     let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     match (status, v["device_code"].as_str()) {
         (200, Some(code)) => Ok(Device {
@@ -148,7 +148,7 @@ pub fn device_wait(hosts: &Hosts, client_id: &str, device: &Device) -> Result<Gr
         if std::time::Instant::now() > device.until {
             return Err(io("the sign-in's code expired: connect again".into()));
         }
-        let (status, body) = curl(&Req::form(url.clone(), form(&q)))?;
+        let (status, _, body) = curl(&Req::form(url.clone(), form(&q)))?;
         let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         match v["error"].as_str() {
             _ if status == 200 => break v,
@@ -252,7 +252,7 @@ impl OneDriveStore {
             ("scope", SCOPES),
         ];
         let url = format!("{}/oauth2/v2.0/token", self.hosts.login);
-        let (status, body) = curl(&Req::form(url, form(&q)))?;
+        let (status, _, body) = curl(&Req::form(url, form(&q)))?;
         let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         match (status, v["access_token"].as_str()) {
             (200, Some(token)) => {
@@ -281,9 +281,9 @@ impl OneDriveStore {
         let (mut fresh, mut tries) = (false, 0);
         loop {
             let token = authed.then(|| self.access(fresh)).transpose()?;
-            let (status, body) = curl(&req(token))?;
+            let (status, after, body) = curl(&req(token))?;
             tries += 1;
-            if let Some(wait) = super::again(status, tries, None) {
+            if let Some(wait) = super::again(status, tries, after) {
                 std::thread::sleep(wait);
                 continue;
             }
@@ -584,6 +584,18 @@ mod tests {
         assert_eq!(store.get("c/x").unwrap(), b"x");
         assert_eq!(all(&store), ["c/x"]);
         assert_eq!(fake.refreshes(), refreshes + 1);
+    }
+
+    #[test]
+    fn a_busy_onedrive_is_asked_again_after_the_wait_its_header_says() {
+        let fake = Fake::start();
+        let store = fake.handle(1000);
+        store.put_new("c/x", b"x\n\n7\n").unwrap();
+        fake.busy(3);
+        let asked = std::time::Instant::now();
+        assert_eq!(store.get("c/x").unwrap(), b"x\n\n7\n");
+        // Its own count would wait 1 s.
+        assert!(asked.elapsed().as_secs() >= 3, "{:?}", asked.elapsed());
     }
 
     #[test]
