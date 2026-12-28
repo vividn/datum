@@ -3147,6 +3147,8 @@
 	let hidAsked = 0;
 	/** The fly's end, while one runs: landed at once by anything that takes the window. */
 	let arriving: (() => void) | null = null;
+	/** Where that fly goes, but for one returning: a length still being dragged bends it (`lead`). */
+	let bound: { history: string; centre: typeof centre } | null = null;
 	/** A tap on a mark here selects its entry: that is the reader's own pointing, and moves nothing. */
 	let picking = false;
 	/** How long a follow's pan and zoom takes. */
@@ -3160,6 +3162,12 @@
 		if (!back || (!arriving && !asFlown())) back = { history: kept, centre };
 	}
 
+	/** How long a window shows `a` … `b` and a fifth to spare: this one's length where that does. */
+	function lengthFor(a: number, b: number): string {
+		const need = ((b - a) / 60_000) * 1.25;
+		return need > minutes ? (NOWVIEW_STEPS.find((s) => stepMinutes(s) >= need) ?? historyArg(Math.ceil(need))) : kept;
+	}
+
 	/**
 	 * The window that shows `a` … `b`, or none where this one does: centred
 	 * on them, long enough for them and a fifth to spare, on now where that
@@ -3168,8 +3176,7 @@
 	function windowFor(a: number, b: number, exact = false): { history: string; centre: typeof centre } | null {
 		const [lo, hi] = windowAbout(middleOf(middle));
 		if (!exact && a >= lo - EDGE_MS && b <= hi + EDGE_MS) return null;
-		const need = ((b - a) / 60_000) * 1.25;
-		const next = need > minutes ? (NOWVIEW_STEPS.find((s) => stepMinutes(s) >= need) ?? historyArg(Math.ceil(need))) : kept;
+		const next = lengthFor(a, b);
 		const mid = (a + b) / 2;
 		if (!exact && mid + stepMinutes(next) * 30_000 >= Date.now()) return { history: next, centre: null };
 		return { history: next, centre: { arg: new Date(mid).toISOString(), by: 'sel' } };
@@ -3182,7 +3189,7 @@
 	 */
 	function go(to: { history: string; centre: typeof centre }, returning = false): void {
 		if (!returning) remember();
-		if (leading < 0) leading = 0;
+		leading = 0;
 		abandon();
 		caughtUp();
 		const svg = svgEl();
@@ -3210,16 +3217,18 @@
 		if (!svg || !axis || zoom || press || matchMedia('(prefers-reduced-motion: reduce)').matches) return land();
 		const was = middleOf(middle);
 		const scale = minutes / stepMinutes(to.history);
-		const shift = ((was - (to.centre ? middleOf(to.centre.arg) : nowMs() - stepMinutes(to.history) * 30_000)) * scale) / msPerPx(axis);
+		const px = msPerPx(axis);
+		const shift = () => ((was - (to.centre ? middleOf(to.centre.arg) : nowMs() - stepMinutes(to.history) * 30_000)) * scale) / px;
 		const box = svg.getBoundingClientRect();
 		const origin = posOf(was) - (axis.y ? box.y : box.x);
 		const from = performance.now();
 		arriving = land;
+		bound = returning ? null : to;
 		inFlight = true;
 		const frame = (t: number) => {
 			const k = Math.min(1, (t - from) / FLY_MS);
 			const e = 1 - (1 - k) ** 3;
-			zoom = { origin, scale: scale ** e, raw: scale ** e, shift: shift * e };
+			zoom = { origin, scale: scale ** e, raw: scale ** e, shift: shift() * e };
 			if (k < 1) flying = requestAnimationFrame(frame);
 			else land();
 		};
@@ -3241,18 +3250,18 @@
 		if (get(cursor) || get(selected).length) return;
 		aimed = null;
 		aimedHid = null;
-		if (leading > 0) {
+		if (leading > 0 && !asFlown()) {
 			abandon();
 			back = flew = null;
 			return comeHome();
 		}
-		const swept = leading < 0;
+		const slides = leading !== 0;
 		leading = 0;
 		// A fly still in the air has been moved by no hand: it is dropped, and the window returns.
 		const [to, unmoved] = [back, !!arriving || asFlown()];
 		abandon();
 		back = flew = null;
-		if (to && unmoved) return swept && to.history === kept ? trailTo(to.centre) : go(to, true);
+		if (to && unmoved) return slides && to.history === kept ? trailTo(to.centre) : go(to, true);
 		if (to) return void (centre = centre && { ...centre, by: 'pan' });
 		centre = centre?.by === 'pan' ? centre : null;
 		ask();
@@ -3274,11 +3283,12 @@
 		// Made in this window, it moves nothing: Enter on a mark there is the mark's drawn start, which may be off the window (da-i7vts).
 		// But a scrub here, whose time the window goes back with.
 		if (grip || heard === was || (press ? !sweeping : c.from === 'nowview')) return;
-		if (+c.at > Date.now()) return press ? undefined : lead(+c.at);
-		if (leading > 0) comeHome();
-		// Only a dayview click centres at once: any other time, collect's among them, moves the window as `sweep` says (da-nwf1h).
 		const far = +c.at + farFrom(c);
 		const [a, b] = [Math.min(+c.at, far), Math.max(+c.at, far)];
+		// Under a press here the window stands while any of it is past now.
+		if (b > Date.now()) return press ? undefined : lead(+c.at, a, b);
+		if (leading > 0 || (aimed && aimed[1] > Date.now())) comeHome();
+		// Only a dayview click centres at once: any other time, collect's among them, moves the window as `sweep` says (da-nwf1h).
 		if (c.from === 'daystrip' && !c.span) aim(a, b, true);
 		else if ((b - a) * 1.25 > minutes * 60_000) aim(a, b);
 		else sweep(+c.at, a, b);
@@ -3323,23 +3333,44 @@
 	 * A time past now takes the window with it, centred on it as «sel →» puts
 	 * it, at every step of collect's slider: the picture on screen slid there
 	 * at once, the one drawn past now from the first (`beyond`), and the
-	 * window's own asked for.
+	 * window's own asked for. So does a length `a` … `b` running past now
+	 * (da_rl9derdn), held in view a tenth of the window from its ends, the
+	 * time off the middle where it must be; one too long for the window
+	 * lengthens it.
 	 */
-	function lead(at: number): void {
+	function lead(time: number, a: number, b: number): void {
+		const next = lengthFor(a, b);
+		const reach = stepMinutes(next) * 30_000 * (1 - 2 * SWEEP_EDGE);
+		const at = Math.max(b - reach, Math.min(time, a + reach));
+		if (next !== kept) {
+			const to = { arg: new Date(at).toISOString(), by: 'sel' as const };
+			// Started over at each notch, a fly would snap back to where it began.
+			if (arriving && bound?.history === next) bound.centre = to;
+			else go({ history: next, centre: to });
+			return void (aimed = [a, b]);
+		}
+		// Its going returns the window to now, or to the one an earlier follow found.
+		if (!back || (!arriving && !asFlown())) back = { history: kept, centre: null };
 		abandon();
 		const was = middleOf(middle);
 		if (leading < 1) pane?.show(beyond);
 		leading = 1;
 		aimed = null;
 		centre = { arg: new Date(at).toISOString(), by: 'sel' };
+		flew = { history: kept, centre: centre.arg };
 		trail(was - at);
 		ask();
 	}
 
-	/** The time is back before now, or gone: the window it led ahead is on now again, unless a hand has moved it since. */
+	/** The time and its length are back before now, or gone: the window it led ahead is on now again, unless a hand has moved it since. */
 	function comeHome(): void {
+		const unmoved = asFlown();
 		leading = 0;
+		aimed = null;
+		abandon();
 		if (centre?.by === 'sel') trailTo(null);
+		if (unmoved) flew = { history: kept, centre: null };
+		if (unmoved && back?.history === kept && !back.centre) back = flew = null;
 	}
 
 	/** Center the window on `to`, `null` being now: the picture on screen slid there, the band gliding after it, and the window's own asked for. */

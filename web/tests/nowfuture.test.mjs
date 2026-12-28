@@ -198,6 +198,143 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 			});
 		});
 
+		test('a length running past now takes the window ahead to show all of it, a long one lengthening it, and shortened or cleared it is on now again', async () => {
+			// da_rl9derdn, vividn, 2026-12-28: «IF you put a +dur from now, the nowview should go into the future to
+			// show the positive duration».
+			await at(async (app) => {
+				const { page } = app;
+				const was = await shown(page);
+				const length = async (span, ahead = true) => {
+					await page.evaluate((sel) => window.datum.cursor.point(sel), span && { rel: 0, span, ahead });
+					await app.idle();
+				};
+				const whole = (span) =>
+					until(
+						() => shown(page),
+						(w) => w.from <= NOW && w.to > NOW + span * MINUTE
+					);
+				const minutes = (was.to - was.from) / MINUTE;
+
+				await length(20);
+				await whole(20);
+				// The length's band runs from now to its far end, over the now strip that cuts the axis there.
+				await until(
+					async () => {
+						const w = await shown(page);
+						const band = await page.locator(`${NOWVIEW} svg.svg:not(.behind svg) .cursor-span`).first().boundingBox();
+						return { off: band.x + band.width - xOf(w, NOW + 20 * MINUTE), width: band.width, least: 20 * MINUTE * w.pxPerMs };
+					},
+					(b) => Math.abs(b.off) <= 2 && b.width >= b.least - 2
+				);
+				await length(null);
+				await home(page, was);
+
+				// Too long for the window: a longer one, which the shorter length keeps and the pills' going gives back.
+				await length(minutes * 1.5);
+				const long = await whole(minutes * 1.5);
+				assert.ok(long.pxPerMs < was.pxPerMs * 0.9, 'the window is no longer than it was');
+				await length(20, false);
+				await until(
+					() => shown(page),
+					(w) => Math.abs(w.to - NOW) < MINUTE
+				);
+				await length(null);
+				await home(page, was);
+
+				await length(minutes * 1.5);
+				await whole(minutes * 1.5);
+				await length(20);
+				await whole(20);
+				await length(null);
+				await home(page, was);
+			});
+		});
+
+		test('the dur bubble dragged right from no time: the window ends on the whole length, still at each notch of a short one, and zooms out once for a long one', async () => {
+			// da_rl9derdn: each notch is a new cursor (da_1j47wl8w).
+			await at(async (app) => {
+				const { page } = app;
+				const span = () => page.evaluate(() => window.datum.cursor.of()?.span ?? 0);
+				const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+				/** Press the bubble and drag it right a frame at a time until `done`, reading the window at each; still pressed. */
+				const drag = async (done) => {
+					const r = await page.locator('[data-dur-bubble]:visible').first().boundingBox();
+					const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+					await page.mouse.move(x, y);
+					await page.mouse.down();
+					const seen = [];
+					const room = page.viewportSize().width - 1 - x;
+					for (let i = 1, steps = Math.min(room, 60); i < steps; i++) {
+						const to = x + (i * room) / steps;
+						await page.mouse.move(to, y);
+						await frame();
+						const w = await shown(page);
+						seen.push({ span: await span(), now: xOf(w, NOW) });
+						if (done(seen.at(-1).span)) break;
+					}
+					return seen;
+				};
+				const whole = async () => {
+					const n = await span();
+					return until(() => shown(page), (w) => w.from <= NOW && w.to >= NOW + n * MINUTE);
+				};
+
+				// The first notch takes the window ahead; the ones after it, all in view, leave it there.
+				await drag((n) => n >= 2);
+				await whole();
+				await app.idle();
+				// Once the glide there has come to rest: now stands on one pixel ten frames on.
+				const { w: first } = await until(
+					async () => {
+						const a = await shown(page);
+						for (let i = 0; i < 10; i++) await frame();
+						const w = await shown(page);
+						return { w, by: xOf(w, NOW) - xOf(a, NOW) };
+					},
+					(r) => Math.abs(r.by) < 0.1
+				);
+				await page.mouse.up();
+				const near = await drag((n) => n >= 7);
+				await page.mouse.up();
+				assert.ok((await span()) >= 7, `the drag reached +${await span()}m`);
+				const off = near.filter((f) => Math.abs(f.now - xOf(first, NOW)) > 2);
+				assert.deepEqual(off, [], `a short length's notches moved now from ${Math.round(xOf(first, NOW))}px`);
+
+				for (let swipes = 0; (await span()) < 40 && swipes < 6; swipes++) {
+					await drag((n) => n >= 40);
+					await page.mouse.up();
+				}
+				assert.ok((await span()) >= 40, `the drag reached +${await span()}m`);
+				const far = await whole();
+				assert.ok(far.pxPerMs < first.pxPerMs * 0.9, 'the window never zoomed out');
+
+				// A notch a frame, faster than the zoom: it goes on out, never back to where it began.
+				await page.evaluate(() => window.datum.cursor.point(null));
+				await until(() => shown(page), (w) => Math.abs(w.pxPerMs / first.pxPerMs - 1) < 0.01);
+				await app.idle();
+				const scales = await page.evaluate(async (sel) => {
+					const read = () => {
+						const s = document.querySelector(`${sel} svg.svg:not(.behind svg) [data-lo]`);
+						const svg = s.closest('svg.svg');
+						const k = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+						return ((s.dataset.hi - s.dataset.lo) * k * 60_000) / (Date.parse(s.dataset.to) - Date.parse(s.dataset.from));
+					};
+					const all = [];
+					for (let i = 0; i < 40; i++) {
+						if (i < 14) window.datum.cursor.point({ rel: 0, span: 27 + i, ahead: true });
+						await new Promise(requestAnimationFrame);
+						all.push(read());
+					}
+					return all;
+				}, NOWVIEW);
+				assert.ok(scales.at(-1) < scales[0] * 0.9, 'the notches never zoomed the window out');
+				assert.ok(scales.slice(1).every((v, i) => v <= scales[i] * 1.01), `the zoom came back: ${scales.map((v) => v.toFixed(1)).join(' ')}`);
+				// The zoom is under way while the notches still come, not begun again at each.
+				assert.ok(scales[13] < scales[0] * 0.8, `the zoom waited for the notches to end: ${scales.map((v) => v.toFixed(1)).join(' ')}`);
+				await whole();
+			});
+		});
+
 		test('dragged past now, the window glides after the clock’s time, each step over several frames, and comes to rest on it', async () => {
 			// da-8d5rq, vividn, 2026-12-03: «can we make the animation smoother in the nowview, when you pan into a
 			// future time (by dragging right on the time adjuster in the collect widget). Right now it's quite jumpy».

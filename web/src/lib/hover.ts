@@ -329,8 +329,11 @@ function drawCursor(svg: SVGSVGElement | null, c: Cursor | null | undefined): vo
 	if (c.span) {
 		// The range, behind the line that ends it: from `span` minutes
 		// before the selection to the selection, or after it when it runs
-		// `ahead`, clamped to the day drawn.
-		const from = Math.max(place.lo, Math.min(place.hi, along + reach(c) * place.perMs));
+		// `ahead`, clamped to the day drawn; past a now strip that cuts the
+		// axis, on the stretch beyond it (da_rl9derdn).
+		const far = placeOf(svg, { at: new Date(place.from + (along - place.lo) / place.perMs + reach(c)) });
+		const across = far && far !== 'snapshot' && far.start === place.start && far.end === place.end;
+		const from = across ? far.along : Math.max(place.lo, Math.min(place.hi, along + reach(c) * place.perMs));
 		const [lo, hi] = [Math.min(from, along), Math.max(from, along)];
 		svg.append(
 			mark('rect', {
