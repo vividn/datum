@@ -152,6 +152,13 @@ describe('when durable storage never answers', () => {
 		);
 	});
 
+	// The folder is never made then, and the harness reads the change counter in it (da_99pz53xx).
+	test('the app opens in memory where the worker is refused the storage root', async () => {
+		await withApp(async ({ bannerText }) => assert.match(await bannerText(), /\bmemory\b/), {
+			prepare: inWorker(`StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException('refused', 'UnknownError'));`)
+		});
+	});
+
 	// da-ahwmc: on a phone the root's swipe strip stands at the page's foot,
 	// where the warning is drawn too, and it hid the warning's last line.
 	// Each line of the warning's text, as laid out, against the strip's box.

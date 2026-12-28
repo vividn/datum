@@ -897,16 +897,18 @@ function snapshotDb(page, db, restore) {
 	);
 }
 
-/** The change counter of the page's database — or of `named` — read under the worker's own lock: 0 with no file. */
+/** The change counter of the page's database — or of `named` — read under the worker's own lock: 0 with no file, or no folder. */
 export function changeCounter(page, named) {
 	return page.evaluate(async ([dir, named]) => {
 		const db = named ?? (new URLSearchParams(location.search).get('db') || 'datum');
 		// A browser with no OPFS keeps the database in memory, and has no file to read.
 		if (!navigator.storage?.getDirectory) return 0;
 		return navigator.locks.request('datum-cli-files', async () => {
-			const files = await (await navigator.storage.getDirectory()).getDirectoryHandle(dir);
-			const bytes = await files
-				.getFileHandle(`${db}.db`)
+			// No folder either, where the worker was refused the files at boot and is in memory (da_99pz53xx).
+			const bytes = await navigator.storage
+				.getDirectory()
+				.then((root) => root.getDirectoryHandle(dir))
+				.then((files) => files.getFileHandle(`${db}.db`))
 				.then((f) => f.getFile())
 				.then((f) => f.slice(24, 28).arrayBuffer())
 				.catch(() => new ArrayBuffer(0));
