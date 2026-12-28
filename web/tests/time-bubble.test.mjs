@@ -171,7 +171,7 @@ async function finds(page, i) {
 	const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
 	await send('touchStart', [at]);
 	const by = (dx) => send('touchMove', [{ x: at.x + dx, y: at.y }]);
-	return { axis, by, to: (n) => by(spot(axis, n)), up: () => send('touchEnd', []) };
+	return { axis, by, to: (n) => by(spot({ scale: axis.thumb }, n)), up: () => send('touchEnd', []) };
 }
 const over = (page) => page.locator(OVER).textContent();
 const vibrations = (page) => page.evaluate(() => (Object.defineProperty(navigator, 'vibrate', { value: (ms) => window.buzzed.push(ms) }), (window.buzzed = [])));
@@ -213,6 +213,33 @@ test('a drag from now reads how far, to 30 minutes, then the time, over an axis 
 		assert.deepEqual(await shown(), [true, true]);
 		assert.deepEqual(await pills(page), [{ text: '-t -15m', locked: false }]);
 	}, { ...PHONE, clock: HELD_AT }));
+
+// da_2lnoxzdh, vividn, 2026-12-28: «extend it all the way to an hour for the central ticks and make the ticks go all the way to the edge of the screen».
+for (const [on, options, bar] of [['a phone', PHONE, '.time-row'], ['a wider phone', phone(430), '.time-row'], ['a wide screen', { viewport: { width: 1280, height: 800 }, home: ON_COLLECT }, '.section']])
+	test(`on ${on} the minutes reach an hour each way, drawn ${bar === '.section' ? 'as far as a phone’s' : 'to both edges'}`, () =>
+		withApp(async ({ page }) => {
+			const bubble = page.locator('[data-time-bubble]:visible');
+			const box = await bubble.locator('.clock').boundingBox();
+			const from = { x: box.x + box.width * 0.4, y: box.y + box.height / 2 };
+			const left = await bubble.evaluate((el, bar) => el.closest(bar).getBoundingClientRect().left, bar);
+			const { width } = page.viewportSize();
+			await page.mouse.move(from.x, from.y);
+			await page.mouse.down();
+			for (const [x, says] of [[1, '14:00'], [width - 1, '16:00']]) {
+				await page.mouse.move(x, from.y);
+				await until(() => page.locator('[data-time-over]').textContent(), (t) => t === says);
+			}
+			const drawn = await page.locator('[data-tick-axis]').evaluate((axis) => {
+				const clip = axis.getBoundingClientRect();
+				return [-60, 60, 0].map((n) => {
+					const r = axis.querySelector(`[data-notch="${n}"]`).getBoundingClientRect();
+					return r.left >= clip.left && r.right <= clip.right ? (r.left + r.right) / 2 : null;
+				});
+			});
+			if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${width}.png` });
+			await page.mouse.up();
+			assert.ok(Math.abs(drawn[0] - left - 16) <= 1 && Math.abs(drawn[1] - (bar === '.section' ? drawn[2] + 171.5 : width - 16)) <= 1, `${drawn} of ${left} to ${width}`);
+		}, { ...options, clock: HELD_AT }));
 
 // da_xrp4pjsc, vividn, 2026-12-28: «it should show and use relative time, but after a minute or so, it should switch to
 // absolute time. if you ever start using seconds, it should go to absolute time immediately».
