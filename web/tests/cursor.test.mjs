@@ -225,7 +225,7 @@ describe('the time cursor', () => {
 			const at2 = await spot(page, TODAY, 0.5);
 			await page.mouse.click(at2.x, at2.y);
 			assert.match((await pillText(page)) ?? '', /^-t \d\d:\d\d$/, 'the second click set no pill');
-			await page.locator(PILL).click();
+			await page.locator('[data-now-button]').click();
 			assert.equal(await page.locator(PILL).count(), 0);
 			// The nowview back on now: no line at an instant (da-zccjs). From the
 			// picture on now kept drawn, so not by a nowview asked (da-y6jzs).
@@ -449,7 +449,7 @@ describe('the time pill says a date and a time', () => {
 			await page.locator(`${TODAY} line.cursor`).waitFor({ state: 'attached' });
 			assert.equal((await lineXs(page, TODAY)).length, 1);
 
-			await page.locator(PILL).click();
+			await page.locator('[data-now-button]').click();
 			await until(
 				() => page.locator(PILL).count(),
 				(n) => n === 0

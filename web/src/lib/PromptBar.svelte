@@ -124,7 +124,10 @@
 	import Segments from '#lib/Segments.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import DurBubble from '#lib/DurBubble.svelte';
+	import NowButton from '#lib/NowButton.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
+	import TimePicker from '#lib/TimePicker.svelte';
+	import { pickTime } from '#lib/cursor.ts';
 	import TimeRow from '#lib/TimeRow.svelte';
 	import { PHONE_WIDTH } from '#lib/layout/defaults.ts';
 	import { MOVED_SENTENCE, isDegraded, move, storage, storageSentence } from '#lib/storageState.ts';
@@ -544,7 +547,7 @@
 		<Segments pills={head} />
 		{#if wide.current}
 			<!-- The clock and the dur bubble, before the box on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are the row above. -->
-			<span class="stamp"><TimeBubble dated /><DurBubble /></span>
+			<span class="stamp"><TimeBubble dated /><span class="now-room"><NowButton /></span><DurBubble />{#if $pickTime}<TimePicker />{/if}</span>
 		{/if}
 		<div class="prompt" bind:this={field}>
 			<Prompt bind:head />
@@ -779,6 +782,17 @@
 		font-size: 1.05rem;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+
+	/* The time menu's backdrop is over the page and under these controls. Not positioned: a drag's axis is the whole section's. */
+	.stamp:has(> :global(dialog)) {
+		z-index: 30;
+	}
+
+	/* Held while there is no now button, so the prompt stays put. */
+	.now-room {
+		inline-size: 3.6rem;
+		text-align: center;
 	}
 
 	/* A width that holds each of its faces, so the prompt stays put. */

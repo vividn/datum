@@ -1022,8 +1022,8 @@ describe('the pills lie on their axis too', () => {
 			assert.ok(Math.abs(pill.x + pill.width / 2 - over) <= 2, `the pill at ${pill.x}, the section at ${over}`);
 			assert.ok(pill.y + pill.height / 2 >= axis.y, `the pill is not on the relative axis: ${pill.y} / ${axis.y}`);
 
-			// × in the bar takes the axis's copy and the line with it.
-			await page.locator('[data-time-bubble].set').click();
+			// The now button takes the axis's copy and the line with it.
+			await page.locator('[data-now-button]').click();
 			await saysPills(page, []);
 			await until(
 				() => page.locator(`${ON_AXIS} .pill`).count(),

@@ -1,8 +1,9 @@
 <!--
 	THE CLOCK IS THE TIME PILL (da_utq2we9i), vividn, 2026-12-22: «when you have a time pill selected the clock
 	essentially becomes the time pill / nudgers». Nothing chosen, it ticks. With a time chosen (`CLOCK_ID`, the
-	cursor's, which the input bar then leaves out) it is that time, ringed: a tap dismisses it, a still hold or a
-	right click locks it, a tap on it locked unlocks it. With none, a tap opens the time picker (da_k9wo9i8o). A drag nudges it, or starts one from now, and where the press
+	cursor's, which the input bar then leaves out) it is that time, ringed: a still hold or a right click locks it or
+	unlocks it, and the now button beside it clears it (NowButton.svelte). A tap always opens the time menu
+	(TimePicker.svelte, da_zceqyelw). A drag nudges it, or starts one from now, and where the press
 	STARTS is its step: «the further to the left you are the faster the time changes / the middle should adjust
 	comfortably by minutes … if you are into the seconds range … by seconds».
 	Dragged, its row is an axis of notches (TickAxis.svelte, da_ml33pn1s) and the time being set stands over it, in the rough
@@ -15,7 +16,7 @@
 -->
 <script lang="ts">
 	import Bubble from './Bubble.svelte';
-	import { CLOCK_ID, lockClock, onClock, pills, selected, tapClock } from './bar.js';
+	import { CLOCK_ID, lockClock, onClock, pills, selected } from './bar.js';
 	import { clockSecondsLabel, now } from './clock.js';
 	import { cursor, dateLabel, dayWord, lengthArg, pickTime, pointed, wholeDay } from './cursor.js';
 	import { shifts } from './selection.js';
@@ -54,9 +55,8 @@
 	{drags}
 	over={said}
 	lock={lockClock}
-	tap={() => pill && tapClock()}
 	opens={() => pickTime.set(true)}
-	data-help="The time a command is logged at: now, or the one chosen. Tap it to pick a time, or drag it sideways: from the hours it goes by 15 or 5 minutes, from the minutes by one, from the seconds by 10 or one. A tap on a chosen time puts it back to now; hold it to lock it for the commands after too."
+	data-help="The time a command is logged at: now, or the one chosen. Tap it for the time menu, or drag it sideways: from the hours it goes by 15 or 5 minutes, from the minutes by one, from the seconds by 10 or one. The now button beside a chosen time puts it back to now; hold the time to lock it for the commands after too."
 	title={says || 'choose a time: tap to pick, drag to nudge'}
 	aria-label="choose a time"
 	>{#if day}<span class="day">{day}</span>{/if}<span class="clock" bind:this={digits}

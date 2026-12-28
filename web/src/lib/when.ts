@@ -1,9 +1,9 @@
 // The page's time and length as its controls move them: the clock's and the
-// dur bubble (Bubble.svelte), the time picker, and the retime widget.
+// dur bubble (Bubble.svelte), the time menu, and the retime widget.
 
 import { get } from 'svelte/store';
 import { pills, selected } from './bar.js';
-import { cursor, farArg, lengthArg, pointAt, pointed, when, type Cursor } from './cursor.js';
+import { chooseDay, cursor, farArg, lengthArg, pointAt, pointed, when, type Cursor } from './cursor.js';
 import { HOLD_MS } from './hold.js';
 import { CLICK_SLOP } from './inspect.js';
 import { lengthNotch, majorLength, minutesAt, onMajor } from './ticks.js';
@@ -33,8 +33,11 @@ function setAllday(on: boolean): void {
 const moved = (c: Cursor) => (c.span ? c.from : undefined);
 /** A selection's length, which way it runs included. */
 const lengthOf = (c: Cursor | null) => ({ span: c?.span, ahead: c?.ahead });
-/** Point at `at`, keeping the length. */
-export const pointTo = (at: Date) => pointAt({ at, step: 1, ...lengthOf(get(cursor)) });
+/** Point at `at`, no whole day, keeping the length. */
+export function pointTo(at: Date): void {
+	setAllday(false);
+	pointAt({ at, step: 1, ...lengthOf(get(cursor)) });
+}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** The browser's own date picker, of the hidden date input `box`, on `at`'s day. */
@@ -183,6 +186,38 @@ export function timeDrag(step: number, day: Date | null): Notches {
 			else pointAt({ ...(fromNow(n) && step >= 60 ? { rel: far(n), since: Date.now() } : { at: at(n), step: 1 }), ...lengthOf(was), from: was ? moved(was) : undefined });
 		}
 	};
+}
+
+// The time menu's buttons (TimePicker.svelte, da_zceqyelw).
+
+/** The time `by` minutes on: from now a relative one that settles, as the drag's; from a whole `day`, on from its start or back from its end. */
+export function bumpTime(by: number, day: Date | null): void {
+	if (day) return timeDrag(Math.abs(by) * 60, day).set(Math.sign(by));
+	const c = get(cursor);
+	if (c && c.rel !== 0) return earlier(-by);
+	pointAt({ rel: -by, since: Date.now(), ...lengthOf(c), from: c?.from });
+}
+/** The length by `by` minutes along the dur bubble's axis: under none it runs back from the time, over it forward. */
+export function bumpLength(by: number): void {
+	const c = chosen() ?? { at: new Date(), rel: 0 };
+	setMoment(false);
+	const to = (c.ahead ? 1 : -1) * (c.span ?? 0) + by;
+	pointAt({ ...where(c), span: Math.abs(to), ahead: to > 0 });
+}
+/** `by` days on: a whole `day` chosen is another, a time keeps its clock. */
+export function bumpDay(by: number, day: Date | null): void {
+	const c = chosen();
+	if (!day && get(selected).length && (!c || c.rel !== undefined)) return earlier(-by * 1440);
+	const at = new Date(day ?? c?.at ?? Math.floor(Date.now() / MINUTE) * MINUTE);
+	at.setDate(at.getDate() + by);
+	(day ? chooseDay : pointTo)(at);
+}
+/** The same span from its other end, its length the other way: `-t 10:00 +30m` is `-t 10:30 30m`. One that settles is its instant at once. */
+export function flip(): void {
+	const c = chosen();
+	if (!c?.span) return;
+	const by = c.ahead ? c.span : -c.span;
+	pointAt({ ...(c.rel !== undefined && !c.since ? { rel: c.rel - by } : { at: new Date(+c.at + by * MINUTE), step: 1 }), span: c.span, ahead: !c.ahead, from: c.from });
 }
 
 /**

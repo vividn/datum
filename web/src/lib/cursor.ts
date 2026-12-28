@@ -86,11 +86,25 @@ export interface Cursor {
 
 export const cursor = writable<Cursor | null>(null);
 
-/** The time picker (TimePicker.svelte) is open: the page draws one, whatever opens it. */
+/** The time menu (TimePicker.svelte) is open, over the time controls. */
 export const pickTime = writable(false);
 
-/** The time last chosen, however it was, which the time picker offers again. */
-export let lastSet: Date | null = null;
+/** The times chosen, however they were, newest first: what the time menu's «last» walks back through (da_zceqyelw). */
+export const setTimes = writable<Date[]>([]);
+/** Ms within which a time moved again is the same one still being set, a drag's or a button's steps. */
+const SETTING_MS = 5000;
+/** When the newest of them was last moved; 0 once it is done with. */
+let setting = 0;
+function remember(at: Date): void {
+	setTimes.update((all) => {
+		const others = all.filter((t) => +t !== +at);
+		const known = others.length < all.length;
+		const same = !known && Date.now() - setting < SETTING_MS;
+		// One of them chosen again comes first, and a walk's next does not take its place.
+		setting = known ? 0 : Date.now();
+		return [at, ...others.slice(same ? 1 : 0)].slice(0, 30);
+	});
+}
 
 /** When the cursor's pills were last written, which a bare `-t HH:MM` is the day of. */
 let spelled = new Date();
@@ -393,7 +407,8 @@ export function dragDay(): (dx: number) => void {
 
 cursor.subscribe((c) => {
 	spelled = new Date();
-	if (c && c.rel !== 0) lastSet = c.at;
+	if (c && c.rel !== 0) remember(c.at);
+	else setting = 0;
 	pills.update((all) => [
 		...all.filter((p) => p.kind !== 'time' && p.id !== SPAN_ID),
 		// Moved, a locked one stays locked, a whole day's as its time is chosen too.

@@ -192,8 +192,8 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				await jogTo(page, NOW + 120 * MINUTE);
 				await page.mouse.up();
 				await holding(page, await cursorAt(page));
-				await page.locator(CLOCK).click();
-				assert.equal(await cursorAt(page), null, 'the tap left a time');
+				await page.locator('[data-now-button]').click();
+				assert.equal(await cursorAt(page), null, 'now left a time');
 				await home(page, was);
 			});
 		});

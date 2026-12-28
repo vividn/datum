@@ -1,9 +1,9 @@
 <!--
 	A BUBBLE ON THE BAR'S LINE THAT IS A PILL (da_utq2we9i, da_soo21fn6): the time's (TimeBubble.svelte) and the length's
-	(DurBubble.svelte). With its pill chosen it is ringed: a tap dismisses it, a still hold or a right click locks it, a
-	tap on it locked unlocks it. A drag moves it by notches (`drags`): its row is their
-	axis (TickAxis.svelte) and what is being set stands over it, in the rough patch; a press held says its step there for a
-	moment, vividn, 2026-12-28 (da_ml33pn1s, da_1j47wl8w).
+	(DurBubble.svelte). With its pill chosen it is ringed: a still hold or a right click locks it or unlocks it. A tap
+	dismisses it, or unlocks it locked; the clock's opens the time menu, always (`opens`, da_zceqyelw). A drag moves it by
+	notches (`drags`): its row is their axis (TickAxis.svelte) and what is being set stands over it, in the rough patch; a
+	press held says its step there for a moment, vividn, 2026-12-28 (da_ml33pn1s, da_1j47wl8w).
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -26,18 +26,18 @@
 		over: string;
 		/** Locks its pill, or unlocks it. */
 		lock?: () => void;
-		/** A tap, its pill not locked. */
-		tap: () => void;
-		/** The sheet a tap opens with no pill chosen (da_k9wo9i8o): on the click, which would else land in the sheet. */
+		/** A tap, its pill not locked, where none `opens`. */
+		tap?: () => void;
+		/** What a tap opens instead: on the click, which would else land in it. */
 		opens?: () => void;
 		children: Snippet;
 	}
 	let { which, pill, says, drags, over, lock = () => pill && toggleLockPill(pill.id), tap, opens, children, 'aria-label': label, ...rest }: Props = $props();
 
-	const held = () => pill && lock();
-	const tapped = () => (pill?.locked ? lock() : tap());
-	/** The press began with no pill: its click opens the sheet, where the click after a dismissing tap does not. */
+	/** The press is a tap so far, no hold or drag: its click `opens`. */
 	let plain = false;
+	const held = () => pill && ((plain = false), lock());
+	const tapped = () => (pill?.locked ? lock() : tap?.());
 	/** Ms a press is held before it says its step. */
 	const FLASH_MS = 150;
 	/** The drag under way: the axis, its row's left on the screen, the notch it is on, and its notches. */
@@ -46,7 +46,7 @@
 	/** Where in the row what is set stands. */
 	let middle = $state(0);
 	function press(e: PointerEvent) {
-		plain = !pill;
+		plain = true;
 		// A disabled button's own box still hears a pointer, where a child of it does not.
 		if (e.button !== 0 || rest.disabled) return;
 		const { left } = (e.currentTarget as Element).closest('.time-row, .section')!.getBoundingClientRect();
@@ -65,10 +65,10 @@
 			}
 			dragged = { axis, left, n, ...notches };
 		};
-		jog(e, { tapped, held: pill ? held : undefined, drag, done: () => (quiet(), (dragged = null)) });
+		jog(e, { tapped: opens ? undefined : tapped, held: pill ? held : undefined, drag, done: () => (quiet(), (dragged = null)) });
 	}
 	function click(e: MouseEvent) {
-		if (opens && !pill) (plain || e.detail === 0) && opens();
+		if (opens) (plain || e.detail === 0) && opens();
 		else if (e.detail === 0) tapped();
 	}
 </script>
@@ -79,11 +79,11 @@
 	class:clock-bubble={which === 'time'}
 	class:set={pill}
 	class:locked={pill?.locked}
-	use:act={opens && !pill ? 'open' : undefined}
-	aria-haspopup={opens && !pill ? 'dialog' : undefined}
+	use:act={opens ? 'open' : undefined}
+	aria-haspopup={opens ? 'dialog' : undefined}
 	data-pans="x"
 	data-own-gestures
-	aria-label={pill ? `${pill.locked ? 'locked: unlock' : 'remove'} ${says ?? pill.text}` : label}
+	aria-label={opens ? (pill ? `${pill.locked ? 'locked ' : ''}${says ?? pill.text}: change` : label) : pill ? `${pill.locked ? 'locked: unlock' : 'remove'} ${says ?? pill.text}` : label}
 	aria-pressed={pill?.locked || undefined}
 	onmousedown={(e) => e.preventDefault()}
 	onpointerdown={press}

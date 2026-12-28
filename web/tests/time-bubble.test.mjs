@@ -14,6 +14,7 @@ after(stopApp);
 const phone = (width) => ({ viewport: { width, height: 812 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT });
 const PHONE = phone(375);
 const TIME = '.time-row [data-time-bubble]';
+const NOW = '.time-row [data-now-button]';
 const INPUT = '.prompt-bar input:not([type="date"])';
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -85,11 +86,11 @@ test('a drag starts a time from now and nudges one chosen, by a step set by the 
 		assert.deepEqual(moved, [15 * MINUTE, 5 * MINUTE, MINUTE, MINUTE, 10 * SECOND, SECOND]);
 	}, { ...PHONE, clock: HELD_AT }));
 
-test('a tap dismisses it; a still hold locks it, a run keeps it, a drag moves it locked, and a tap unlocks it', () =>
+test('now clears it; a still hold locks it, a run keeps it, a drag moves it locked, and a hold unlocks it', () =>
 	withApp(async (app) => {
 		const { page } = app;
 		await setTime(page, '14:05');
-		await press(page);
+		await page.locator(NOW).tap();
 		await until(() => isSet(page), (n) => n === 0);
 		assert.deepEqual(await pills(page), []);
 		assert.equal(await reads(page), '15:00:00');
@@ -111,9 +112,10 @@ test('a tap dismisses it; a still hold locks it, a run keeps it, a drag moves it
 		const [dragged] = await pills(page);
 		assert.ok(dragged.locked && dragged.text !== '-t 14:05', JSON.stringify(dragged));
 
-		await press(page);
+		await press(page, HOLD);
 		await page.locator(`${TIME}.set:not(.locked)`).waitFor();
-		await press(page);
+		assert.equal(await page.locator('[data-time-picker]').count(), 0, 'the hold opened the menu');
+		await page.locator(NOW).tap();
 		await until(() => isSet(page), (n) => n === 0);
 	}, { ...PHONE, clock: HELD_AT }));
 
@@ -326,7 +328,7 @@ test('a second drag by 5m lands on its marks, forward to now is none, and past 3
 		for (const [i, n, says] of [[1, -1, '-t -15m'], [1, 1, '-t -10m'], [3, -18, '-t -30m'], [3, -19, '-t 14:29'], [3, 13, '-t +1m'], [0, -1, '-t 14:45'], [7, -1, '-t 14:47:59']]) {
 			await dragTo(page, 3, -12);
 			assert.equal(await dragTo(page, i, n), says);
-			await press(page);
+			await page.locator(NOW).tap();
 			await until(() => isSet(page), (n) => n === 0);
 		}
 		await dragTo(page, 3, -12);
@@ -339,11 +341,14 @@ test('a second drag by 5m lands on its marks, forward to now is none, and past 3
 
 test('a drag on the seconds is the time from its first notch', () =>
 	withApp(async ({ page }) => {
-		for (const [i, says] of [[6, '-t 14:59:50'], [7, '-t 14:59:59']]) {
+		// Over and over: a now button tapped away once took no click after (da_zceqyelw).
+		for (const [i, says] of [[6, '-t 14:59:50'], [7, '-t 14:59:59'], [6, '-t 14:59:50'], [7, '-t 14:59:59']]) {
 			assert.equal(await dragTo(page, i, -1), says);
-			await press(page);
+			await page.locator(NOW).tap();
 			await until(() => isSet(page), (n) => n === 0);
 		}
+		await page.locator(TIME).tap();
+		await page.locator('[data-time-picker]').waitFor();
 	}, { ...PHONE, clock: HELD_AT }));
 
 test('an entry selected after the drag makes it a shift from the entry’s time, which no minute turns', () =>
@@ -378,7 +383,7 @@ test('a time lands on its unit’s marks, whose full hours and quarters are the 
 		assert.deepEqual(await reads(0, [-1, -2, -3, 1]), [['20:30', '20:15', '20:00', '20:45'], [-7, -3, 2, 6]]);
 	}, { ...PHONE, clock: HELD_AT }));
 
-test('a mouse’s drag let go before a notch, or back at 0, chooses nothing and opens no picker', () =>
+test('a mouse’s drag let go before a notch, or back at 0, chooses nothing and opens no menu', () =>
 	withApp(async ({ page }) => {
 		const { x, y } = await on(page, 3);
 		for (const moves of [[8], [40, 0]]) {
@@ -393,7 +398,7 @@ test('a mouse’s drag let go before a notch, or back at 0, chooses nothing and 
 		}
 	}, { ...PHONE, clock: HELD_AT }));
 
-test('a press held flashes its unit and no axis, a quick tap opens the picker with no flash', () =>
+test('a press held flashes its unit and no axis, a quick tap opens the menu with no flash', () =>
 	withApp(async ({ page }) => {
 		await page.evaluate(() => {
 			window.flashed = 0;
@@ -426,7 +431,7 @@ const fullDay = async (page, says = 'full day') => {
 	await until(() => reads(page), (t) => t === says);
 };
 
-test('a tap on the date is the whole day, run as --full-day; a tap on the clock puts it back to now', () =>
+test('a tap on the date is the whole day, run as --full-day; now puts it back to now', () =>
 	withApp(async (app) => {
 		const { page } = app;
 		const plain = await page.locator(TIME).boundingBox();
@@ -436,11 +441,11 @@ test('a tap on the date is the whole day, run as --full-day; a tap on the clock 
 		assert.equal(await page.locator('.time-row .set').count(), 2, 'a bubble without its ring');
 		assert.deepEqual(await page.locator(TIME).boundingBox(), plain, 'full day and the clock differ in size');
 		assert.equal(await page.locator('.prompt-bar .pill').count(), 0, 'the bar draws the day too');
-		await page.locator(TIME).tap();
+		await page.locator(NOW).tap();
 		await until(() => page.locator('.time-row .set').count(), (n) => n === 0);
 		assert.deepEqual(await pills(page), []);
 		assert.equal(await reads(page), '15:00:00');
-		assert.equal(await page.locator('[data-time-picker]').count(), 0, 'the dismissing tap opened the picker');
+		assert.equal(await page.locator('[data-time-picker]').count(), 0, 'now opened the menu');
 
 		await fullDay(page);
 		await page.locator(INPUT).fill('moment coffee');
@@ -467,7 +472,7 @@ test('«full day» drags left from the end of its day and right from its start, 
 				assert.equal(await page.locator(DATE).textContent(), await isoDay(page, back));
 				const said = await pills(page);
 				assert.ok(said.length === 1 && said[0].text.startsWith('-t '), JSON.stringify(said));
-				await press(page);
+				await page.locator(NOW).tap();
 				await until(() => isSet(page), (n) => n === 0);
 			}
 		}
@@ -519,7 +524,7 @@ test('the date drags left a day a notch and right again, no further than today, 
 		assert.equal(await page.locator('.root-bar [role="tab"][aria-selected="true"]').getAttribute('data-layout'), 'collect', 'the drag changed the tab');
 	}, { ...PHONE, clock: HELD_AT }));
 
-test('from «yesterday» the clock drags back from its end, a tap clears it, and a locked day dragged stays locked', () =>
+test('from «yesterday» the clock drags back from its end, now clears it, and a locked day dragged stays locked', () =>
 	withApp(async ({ page }) => {
 		await dragDate(page, -1);
 		await drag(page, 3, -30);
@@ -531,9 +536,10 @@ test('from «yesterday» the clock drags back from its end, a tap clears it, and
 		await page.locator(`${TIME}.locked`).waitFor();
 		await dragDate(page, 1);
 		assert.deepEqual(await pills(page), [{ text: '-y', locked: true }]);
-		await press(page);
+		await press(page, HOLD);
 		await page.locator(`${TIME}.set:not(.locked)`).waitFor();
-		await press(page);
+		assert.equal(await page.locator('[data-time-picker]').count(), 0, 'the hold opened the menu');
+		await page.locator(NOW).tap();
 		await until(() => isSet(page), (n) => n === 0);
 		assert.deepEqual(await said(page), ['15:00:00', await isoDay(page), '']);
 	}, { ...PHONE, clock: HELD_AT }));

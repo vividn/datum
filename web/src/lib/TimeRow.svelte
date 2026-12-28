@@ -7,9 +7,11 @@
 <script lang="ts">
 	import { dateLabel, localTime, now } from '#lib/clock.ts';
 	import { dayOf, jog, showDate } from '#lib/when.js';
-	import { chooseDay, dragDay, pointed, wholeDay } from '#lib/cursor.ts';
+	import { chooseDay, dragDay, pickTime, pointed, wholeDay } from '#lib/cursor.ts';
 	import DurBubble from '#lib/DurBubble.svelte';
+	import NowButton from '#lib/NowButton.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
+	import TimePicker from '#lib/TimePicker.svelte';
 
 	/** The day of a time chosen, which the clock says without it; a tap is that whole day (da_5ysq837x), and a second the browser's date picker (da_zkz52765). */
 	const at = $derived($wholeDay ?? $pointed?.at ?? $now);
@@ -52,7 +54,8 @@
 		>{#if $wholeDay}<input type="date" tabindex="-1" aria-label="date" bind:this={picker} onchange={pick} />{/if}</span
 	>
 	<span class="stamp"><TimeBubble /></span>
-	<span class="dur"><DurBubble /></span>
+	<span class="end"><NowButton /><span class="dur"><DurBubble /></span></span>
+	{#if $pickTime}<TimePicker />{/if}
 </section>
 
 <style>
@@ -64,7 +67,7 @@
 		flex: none;
 		display: grid;
 		/* The clock in the middle, the other two in the middle of what it leaves on their side. */
-		grid-template-columns: 1fr auto 1fr;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 		place-items: center;
 		box-sizing: border-box;
 		block-size: var(--time-room);
@@ -74,6 +77,27 @@
 		line-height: 1.2;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+
+	/* The time menu's backdrop is in it: over the page, under these controls. */
+	.time-row:has(> :global(dialog)) {
+		z-index: 30;
+	}
+
+	.end {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	/* Beside the now button the dur bubble gives up its two drag marks for room. */
+	.end:has(> :global([data-now-button])) .dur {
+		--bubble-pad: 4px 0.45em;
+	}
+
+	.end:has(> :global([data-now-button])) .dur :global(.set::after),
+	.end:has(> :global([data-now-button])) .dur :global(.set > .said::before) {
+		content: none;
 	}
 
 	.stamp {
@@ -147,6 +171,14 @@
 	@media (max-width: 367px) {
 		.time-row {
 			--clock-side: 16px;
+		}
+
+		.end {
+			gap: 2px;
+		}
+
+		.end:has(> :global([data-now-button])) .dur {
+			--bubble-pad: 4px 0.2em;
 		}
 
 		.date,

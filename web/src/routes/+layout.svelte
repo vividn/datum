@@ -39,8 +39,6 @@
 	import PlaceModal from '#lib/layout/PlaceModal.svelte';
 	import RetimeSheet from '#lib/layout/RetimeSheet.svelte';
 	import Tour from '#lib/Tour.svelte';
-	import TimePicker from '#lib/TimePicker.svelte';
-	import { pickTime } from '#lib/cursor.ts';
 	import { boot as bootEngine } from '#lib/layout/engine.ts';
 	import { besideBar, boot as bootShell, openPlace } from '#lib/layout/shell.ts';
 	import { layout } from '#lib/layout/current.ts';
@@ -293,7 +291,6 @@
 </div>
 <!-- Outside the shell, a size container, which would be its fixed boxes' frame. -->
 <Tour />
-{#if $pickTime}<TimePicker />{/if}
 {/if}
 
 <style>

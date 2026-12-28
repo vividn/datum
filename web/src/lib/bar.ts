@@ -544,11 +544,8 @@ export function lockClock(): void {
 	const locked = !clockLocked();
 	pills.update((all) => all.map((p) => (onClock(p) ? { ...p, locked } : p)));
 }
-/** A tap on the clock's pills: locked, they unlock; else they go, and it is now again. */
-export function tapClock(): void {
-	if (clockLocked()) lockClock();
-	else get(pills).filter(onClock).forEach((p) => removePill(p.id));
-}
+/** Back to now: the clock's pills go, locked or not (NowButton.svelte). */
+export const toNow = (): void => get(pills).filter(onClock).forEach((p) => removePill(p.id));
 
 /** A pill a bubble is: the clock's, or the dur bubble's length or `-m` (da_soo21fn6, DurBubble.svelte). */
 export const bubbled = (p: Pill): boolean => onClock(p) || p.kind === 'dur' || p.kind === 'moment';
