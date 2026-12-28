@@ -1030,7 +1030,7 @@ export async function open(name: string): Promise<boolean> {
 	const tabs = rootTabs(get(layout));
 	const at = tabs.findIndex((t) => t.layout === n);
 	if (at >= 0) {
-		apply((l) => setActive(l, l.root.id, at));
+		bring(at);
 		return true;
 	}
 	const tab = await openTab(n, new Set(allIds(get(layout))));
@@ -1153,6 +1153,13 @@ export async function keepTab(tabId: NodeId): Promise<void> {
 	else await save(tabId);
 }
 
+/** Root tab `index` in front at once. The one in front already is slid back to, once a slide off it lands. */
+const bring = (index: number): void => {
+	const { tabs, active } = get(layout).root;
+	if (index === active) sliding.set(tabs[index].id);
+	else apply((l) => setActive(l, l.root.id, index));
+};
+
 /**
  * Bring root tab `index` to the front. From a PLACE (da-6du3o) it is not
  * immediate: the root frame slides there, as a swipe back does.
@@ -1160,10 +1167,10 @@ export async function keepTab(tabId: NodeId): Promise<void> {
 export const activate = (index: number) => {
 	// «coming back should unmaximize the pane» (vividn, da-00am): leaving the
 	// layout drops the maximize, so the tab returned to is drawn whole.
-	unmaximize();
+	if (index !== get(layout).root.active) unmaximize();
 	// Leaving a place slides, as a swipe back does.
 	if (inPlace()) sliding.set(get(layout).root.tabs[index]?.id ?? null);
-	else apply((l) => setActive(l, l.root.id, index));
+	else bring(index);
 };
 
 // ---- places (da-6du3o) ------------------------------------------------
@@ -1177,6 +1184,9 @@ export const activate = (index: number) => {
  * close moves every index right of the place.
  */
 export const sliding = writable<NodeId | null>(null);
+
+/** Whether a slide so asked is under way, which the root's PaneFrame.svelte alone sets: a tap on the tab in front is then for that tab, not its menu. */
+export const underway = writable(false);
 
 /**
  * Whether a swipe past the last tab goes to the first and past the first to
@@ -1300,12 +1310,14 @@ showTabs((id) => {
 /**
  * Leave the place in front (da-hbrfg):
  * the modal, closed as its × closes it, or else a place tab, for the tab it
- * was opened from (else the one before it), as a tap on that tab would. Anywhere else, nothing.
+ * was opened from (else the one before it), as a tap on that tab would. One still sliding in is slid back
+ * from. Anywhere else, nothing.
  */
 export function leavePlace(): void {
 	if (get(modalPlace) !== null) closeModalPlace();
-	else if (inPlace()) {
+	else {
 		const { tabs, active } = get(layout).root;
+		if (!inPlace()) return activate(active);
 		const from = tabs.findIndex((t) => t.id === cameFrom);
 		activate(from >= 0 && from !== active ? from : Math.max(0, active - 1));
 	}

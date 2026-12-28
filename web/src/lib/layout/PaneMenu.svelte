@@ -90,8 +90,8 @@
 		 * button whose whole word is a glyph.
 		 */
 		look?: 'title' | 'tab' | 'badge' | 'plain';
-		/** Called as the menu opens, for a caller with a fact to read for it. */
-		onshow?: () => void;
+		/** Called as the menu opens, for a caller with a fact to read for it; false keeps it shut. */
+		onshow?: () => unknown;
 		/** Opens right above its button where it fits, below only where it does not: More's (da_fm0azkyp). */
 		above?: boolean;
 		children?: Snippet;
@@ -186,7 +186,7 @@
 	}
 
 	async function show() {
-		onshow?.();
+		if (onshow?.() === false) return;
 		open = true;
 		await tick();
 		place();

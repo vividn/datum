@@ -140,6 +140,7 @@ laid out the same way.
   chooser, a grid of tiles across the screen: every layout (no single widget, which Change Widget's chooser has) and «+ New layout», as a tap on the temporary tab in front does; a tab's «Choose layout»
   swaps that tab. A pick of one on the bar goes to its tab. It reads nothing as it opens: the saves and kits' layouts are held (`savesHeld`, chooser.ts), read again after a write to a `layout` or a `kit` (da_txwrkvpt). While one of the others is dragged the middle is a wider ✕ (`.closer`), and let go on it that tab closes (da_rdhya8ik), but the last one and in modify mode. Under 368px each tab is its icon.
   A tab's inline style is `seat(place)` alone, the place a fraction while it is dragged or slides aside: `reorder.ts` rewrites the whole of it each frame, so nothing else goes in a tab's `style` (da_zakusoko). A place is a tab's width, and the middle is part of one, so a tab past it stands at `stand(p)`.
+  While a place's slide is under way (`underway`, `shell.ts`), a tap on the tab in front goes back to it once the slide lands, and opens no menu (da_b8q7f0ix).
   While an on-screen keyboard is up (`keyboardUp` in `routes/+layout.svelte`) a phone has none of the bar, and keeps the time controls over the input (da_qk7ed55i).
   The brand's ▴ swaps the tabs for the device's databases in the same places, each its name in its `colorOf` accent,
   the last «⋯» every database with whose each is and `new database`; the brand again brings the tabs back

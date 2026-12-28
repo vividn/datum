@@ -120,6 +120,44 @@ for (const [how, open, close] of [
 		);
 	});
 
+// da_b8q7f0ix: the one beneath closed first left its entry behind, and a back answered after `step` gave up on it,
+// the next one's on its way, was read as that one's.
+for (const [how, first, late] of [
+	['the top one first', 'ask', 0],
+	['the one beneath first', 'sheet', 0],
+	['the top one first, each back late', 'ask', 1300]
+])
+	test(`two modals closed back to back, ${how}, take both entries`, async () => {
+		await withApp(
+			async ({ page, errors }) => {
+				await tap(page, 'tail');
+				await page.evaluate(() => window.datum.shell.openPlace('sync'));
+				await page.locator('dialog.sheet[open] .sync header').waitFor();
+				// The sheet covers the bar: its menu is opened by hand.
+				await page.evaluate(() => document.querySelector('.root-bar .brand').click());
+				await page.locator('.root-bar .more:not([inert])').evaluate((b) => b.click());
+				await page.locator('[role="menu"][aria-label="databases"] button', { hasText: 'new database' }).evaluate((b) => b.click());
+				await page.locator('dialog.ask[open]').waitFor();
+				await settled(page);
+				await page.evaluate(
+					([first, late]) => {
+						const back = history.back.bind(history);
+						if (late) history.back = () => void setTimeout(back, late);
+						const [ask, sheet] = ['ask', 'sheet'].map((c) => document.querySelector(`dialog.${c}[open]`));
+						for (const dialog of first === 'ask' ? [ask, sheet] : [sheet, ask]) dialog.close();
+					},
+					[first, late]
+				);
+				await settled(page);
+				assert.equal(await shown(page), 'tail');
+				await back(page, 'main');
+				await leaves(page);
+				assert.deepEqual(errors, []);
+			},
+			{ ...DESKTOP, ...opened('main', 'tail') }
+		);
+	});
+
 // vremya on #2400: every change waits for the back before it, a database's load among them, so a back the
 // browser never answers must not strand them.
 test('a back the browser never answers holds nothing up: a database switch after a dialog still loads', async () => {

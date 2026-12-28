@@ -193,6 +193,8 @@ export function landed(state: App.PageState): void {
 	if (!traversals) return;
 	const n = traversals;
 	traversals = 0;
+	// One `step` gave up on, another of ours behind it: that one's landing says where the page is.
+	if (owed > n) return void (owed -= n);
 	// A back `step` gave up on, not one the person pressed.
 	const late = !ours && owed >= n;
 	ours?.();
@@ -242,7 +244,10 @@ export function stepped(dialog: HTMLDialogElement): () => void {
 	const release = () => {
 		if (!entry.close) return;
 		entry.close = undefined;
-		void queue(() => entries.indexOf(entry) === at && step());
+		// Off every closed modal on top: one closed beneath another waits for that one to close.
+		void queue(async () => {
+			while (entries[at].modal && !entries[at].close) await step();
+		});
 	};
 	dialog.addEventListener('close', release);
 	return release;

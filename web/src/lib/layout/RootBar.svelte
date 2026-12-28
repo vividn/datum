@@ -89,7 +89,7 @@
 	import { DESTINATIONS, ICONS, SHIPPED, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
 	import { kitOf, type LayoutListing } from './store.js';
-	import { BAR_TABS, activate, chooseInto, close, holdsWidget, keepTab, modified, open, openBlank, placeTab, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions, wrapTabs } from './shell.js';
+	import { BAR_TABS, activate, chooseInto, close, holdsWidget, keepTab, modified, open, openBlank, placeTab, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, underway, versions, wrapTabs } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { swallowTail } from '#lib/hold.ts';
 	import { TAU } from '#lib/detent.ts';
@@ -545,8 +545,7 @@
 
 	/** Another root tab; none in modify mode, whose other tabs are dimmed and still. */
 	function go(index: number) {
-		if (index === $layout.root.active || $editing) return;
-		activate(index);
+		if (!$editing) activate(index);
 	}
 
 	/**
@@ -860,7 +859,7 @@
 					{items}
 					look="tab"
 					above={tab.temp}
-					onshow={hold}
+					onshow={() => ($underway ? (go(i), false) : hold())}
 					label="menu of the {labelOf(tab)} layout"
 					title="layout menu"
 					aria-label={narrow.current && !wide.current ? wordOf(tab) : undefined}

@@ -343,6 +343,44 @@ describe('a place on a phone', () => {
 		});
 	});
 
+	// da_b8q7f0ix: that tab was in front already, so asking for it did nothing, and the slide landed on the place.
+	for (const [how, go, lands = 'main'] of [
+		['a tap on the tab it slides in from', () => document.querySelector('.root-bar [role="tab"][data-layout="main"]').click()],
+		['leaving it', () => window.datum.shell.leavePlace()],
+		['opening the layout it slides in from', () => void window.datum.shell.open('main')],
+		[
+			'a tap on the tab it slides in from, then on another,',
+			async () => {
+				document.querySelector('.root-bar [role="tab"][data-layout="main"]').click();
+				await new Promise(requestAnimationFrame);
+				document.querySelector('.root-bar [role="tab"][data-layout="tail"]').click();
+			},
+			'tail'
+		]
+	])
+		test(`${how} while it slides in ends on ${lands}, a step back from the place`, async () => {
+			await withApp(
+				async ({ page, errors }) => {
+					await page.evaluate(async () => {
+						await window.datum.shell.openPlace('sync');
+						// Two frames in: the slide in is under way.
+						for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+						if (window.datum.shell.inPlace()) throw new Error('the slide landed first');
+					});
+					await page.evaluate(go);
+					// The place's own entry is 1, and the tab gone to since is a step of its own.
+					await until(() => depth(page), (d) => d === 2);
+					await atRest(rootContent(page));
+					assert.equal(await shown(page), lands);
+					assert.equal(await page.locator('[role="menu"]').count(), 0, 'the tap opened the menu of the tab');
+					await page.goBack();
+					await until(() => shown(page), (t) => t === 'sync');
+					assert.deepEqual(errors, []);
+				},
+				{ ...PHONE, ...opened('main', 'tail') }
+			);
+		});
+
 	// canary-kimi-k3 on #349: one `pushed` flag for every place made leaving
 	// the first pop the second's history entry, and the pop slide the second
 	// closed too.

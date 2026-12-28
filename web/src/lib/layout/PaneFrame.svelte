@@ -234,7 +234,7 @@
 	import { apply, editing, layout } from './current.js';
 	import { APPLY, RESET, accept, discard, enter } from './mode.js';
 	import { choose, fillTab, put } from './chooser.js';
-	import { ancestorsOf, modified, resetLayout, resetWidget, restore, save, saveAs, shippedTree, sliding, wrapTabs } from './shell.js';
+	import { ancestorsOf, modified, resetLayout, resetWidget, restore, save, saveAs, shippedTree, sliding, underway, wrapTabs } from './shell.js';
 	import { addTab, breakOut, canBreakOut, closeTab, newTab, setActive, setBar, setTitle, splitPane, splitTab } from './tree.js';
 	import { inForce, toggleMaximize } from './maximize.js';
 	import { labelOf, titleOf } from './registry.js';
@@ -594,11 +594,16 @@
 	let shown = $state(untrack(() => pane.active));
 	/** The tab the shell's slide is bringing on. */
 	let asked: string | null = $state(null);
+	/** The tab asked for while a slide was under way: slid to when it lands. */
+	let queued: string | null = null;
 	$effect.pre(() => {
 		if (pane.active === shown) return;
 		untrack(() => {
 			shown = pane.active;
-			switched = pane.tabs[shown]?.id === asked ? null : { frame: self, until: performance.now() + AGAIN_MS };
+			const slid = pane.tabs[shown]?.id === asked;
+			switched = slid ? null : { frame: self, until: performance.now() + AGAIN_MS };
+			// A tab switched to meanwhile is asked for later than the one queued.
+			if (!slid) queued = null;
 			asked = null;
 		});
 	});
@@ -981,11 +986,9 @@
 	}
 
 	/** A slide the shell asked for is under way: the strip stands a box apart before it moves. */
-	let arriving = $state(false);
+	const arriving = $derived(root && $underway);
 	/** The crossfade that stands in for a slide under reduced motion. */
 	let fading = $state(false);
-	/** The tab asked for while a slide was under way: slid to when it lands. */
-	let queued: string | null = null;
 
 	/**
 	 * A slide the SHELL asks for (`sliding`, da-6du3o) — a place coming in
@@ -1013,12 +1016,15 @@
 		}
 		peek = index;
 		side = index > pane.active ? 1 : -1;
-		arriving = true;
-		await tick();
-		// The strip's resting place is computed before the transition goes on.
-		void contentEl?.offsetWidth;
-		await slide(index, index > pane.active ? -1 : 1, id, from);
-		arriving = false;
+		underway.set(true);
+		try {
+			await tick();
+			// The strip's resting place is computed before the transition goes on.
+			void contentEl?.offsetWidth;
+			await slide(index, index > pane.active ? -1 : 1, id, from);
+		} finally {
+			underway.set(false);
+		}
 		// After the tick, so the id is found where it now is.
 		await tick();
 		const next = queued;
