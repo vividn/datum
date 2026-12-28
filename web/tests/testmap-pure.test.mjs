@@ -698,4 +698,9 @@ test('a Web-Tests: trailer naming test files adds them to the selection, and a n
 	assert.deepEqual(asked(['Web-Tests: all', 'Web-Tests: other']).tests.sort(), [...BOOTS, 'tests/other.test.mjs']);
 	assert.match(asked(['Web-Tests: deep']).stdout, /added: nothing/);
 	assert.match(asked(['Web-Tests: boot, bootz'], UNKNOWN_TEST).stderr, /names no web test file: bootz\. /);
+	assert.doesNotMatch(two.stdout, /::warning::/);
+	// A line git takes as no trailer is warned of, beside another commit's that is one (da_ivre1sdv).
+	const body = asked(['Web-Tests: all\n\nCo-Authored-By: t <t@t>', 'Web-Tests: other']);
+	assert.deepEqual(body.tests.sort(), ['tests/deep.test.mjs', 'tests/other.test.mjs']);
+	assert.equal(body.stdout.match(/::warning::[0-9a-f]+'s line `Web-Tests: all` is ignored/g)?.length, 1);
 });

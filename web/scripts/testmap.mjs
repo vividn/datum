@@ -733,7 +733,12 @@ function select(mapPath, base, out) {
 	const { map, behind, changed, tests } = inputs(mapPath, base);
 	if (map) console.log(`web test map of ${map.commit}: ${Object.keys(map.files).length} test files`);
 	const acts = actLines(git('diff', '-U0', '--no-renames', `${base}...HEAD`, '--', 'src'));
-	const values = git('log', '--format=%(trailers:key=Web-Tests,valueonly,unfold)', `${base}..HEAD`).split('\n').filter((v) => v.trim());
+	const values = git('log', '-z', '--format=%h%x01%(trailers:key=Web-Tests,valueonly,unfold)%x01%B', `${base}..HEAD`).split('\0').flatMap((commit) => {
+		const [hash, read, message] = commit.split('\x01');
+		const line = message?.match(/^Web-Tests:[ \t]*\S.*/im);
+		if (line && !read.trim()) console.log(`::warning::${hash}'s line \`${line[0]}\` is ignored: git reads a trailer only in the message's last paragraph, beside Co-Authored-By. Amend the commit.`);
+		return (read ?? '').split('\n').filter((v) => v.trim());
+	});
 	const { all: trailer, named, unknown } = askedBy(values, tests);
 	if (unknown.length) {
 		console.error(`::error::a Web-Tests: trailer names no web test file: ${unknown.join(', ')}. Amend the commit.`);

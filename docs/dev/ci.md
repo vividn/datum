@@ -80,7 +80,7 @@ A trailer naming test files (`Web-Tests: daystrip, nowpoint`, or `web/tests/days
 selection, every commit's adding up. A name no test file has fails `mq-check.sh` and CI's gate,
 naming it (da_dynmxg7z).
 The trailer is git's only in the message's last paragraph, beside `Co-Authored-By`: a line above a blank line is body
-text, and the narrow rule runs (#2582).
+text, and the narrow rule runs (#2582), with a warning in the gate's log naming the commit (da_ivre1sdv).
 By the map, a `web/src/` file selects by its changed lines (the skip rule, da-9msgc, measured in shadow by da-17v3h on the
 `testmap-shadow` branch): a line selects the tests that ran the innermost function around it, the file's whole set
 outside every function, and nothing for a comment or an insert of definitions alone at a module's top level (da-wps2i). `select` names each
