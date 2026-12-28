@@ -700,9 +700,21 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // path in update_core::apply_mutation). Beside `-D` the column is the
     // key's whole day (da-2mti0).
     if let Some(t) = reserved.at {
-        let base = entry.at.clone().unwrap_or_else(DatumTime::now);
-        let at = parse_reserved_at(&t, &base)?;
-        entry.at = Some(if full_day { whole_day(&at)? } else { at });
+        // Forward, the column is the block's end by now: the key reads from
+        // the flags' time, not from there.
+        let base = match forward {
+            true => build_time_from_flags(&args.time, now.timestamp())?,
+            false => entry.at.clone().unwrap_or_else(DatumTime::now),
+        };
+        let mut at = parse_reserved_at(&t, &base)?;
+        if full_day {
+            at = whole_day(&at)?;
+        }
+        // da_2nrtf3zb: a `+` duration runs forward from the key too.
+        if let (true, Some(DurSpan::Of(d))) = (forward, entry.dur.as_ref().map(|d| &d.span)) {
+            at = at.end_after(*d)?;
+        }
+        entry.at = Some(at);
     }
     // da-mec79: a timeless entry carries no duration — `dur=`, the trailing
     // positional, a `,`-chain's or its uncertainty — on any verb (vividn,

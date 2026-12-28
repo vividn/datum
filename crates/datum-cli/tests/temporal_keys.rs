@@ -513,3 +513,204 @@ fn a_start_moved_past_the_calendar_is_refused() {
     run_cli(&["retime", far, "--offset", "-1d"], &db).unwrap();
     assert_eq!(only(&db, "far").duration_seconds(), Some(4 * 86_400));
 }
+
+// ── da_2nrtf3zb: every time form against every duration form ────────────
+//
+// Expected values come from docs/dev/cli.md («Time flags»), never from a
+// run. What it does not decide is an `undecided!` cell below, not a value.
+
+/// Each duration column: none, plain, forward, zero.
+const ON_A_CLOCK: [&str; 4] = ["", "dur=30m", "dur=+30m", "dur=0"];
+const ON_A_DAY: [&str; 4] = ["", "dur=3d", "dur=+3d", "dur=0"];
+
+/// The row `line` (split at spaces) writes on a fresh db, or its refusal.
+fn cell(line: &str) -> Result<Value, String> {
+    let _g = freeze_time("2026-09-10T14:00:00");
+    let db = fresh_db();
+    let argv: Vec<&str> = line.split_whitespace().collect();
+    match run_cli(&argv, &db) {
+        Ok(()) => Ok(shape(&only(&db, "g"))),
+        Err(e) => {
+            assert!(rows(&db, "g").is_empty(), "{line}: refused, yet stored");
+            Err(format!("{e:#}"))
+        }
+    }
+}
+
+#[test]
+fn time_forms_the_docs_call_equal_write_the_same_row() {
+    let same = |a: String, b: String| assert_eq!(cell(&a).ok(), cell(&b).ok(), "{a} | {b}");
+    for d in ON_A_CLOCK {
+        same(
+            format!("on g at=2026-01-05T10:00 {d}"),
+            format!("on g -t 2026-01-05T10:00 {d}"),
+        );
+    }
+    for d in ON_A_DAY {
+        let day = format!("on g -t 2026-01-05 {d}");
+        same(format!("on g -d 2026-01-05 {d}"), day.clone());
+        // The span alone: whether `at=<day>` is a whole day, and so
+        // what a zero does on it, is undecided, below.
+        let span = |line: &str| cell(line).ok().map(|r| (r["at"].clone(), r["dur"].clone()));
+        let keyed = format!("on g at=2026-01-05 {d}");
+        if d != "dur=0" {
+            assert_eq!(span(&keyed), span(&day), "{keyed} | {day}");
+        }
+        same(
+            format!("on g -D at=2026-01-05T18:30 {d}"),
+            format!("on g -D -t 2026-01-05T18:30 {d}"),
+        );
+    }
+    // Relative to now, or to its day, and never to an end the duration moved.
+    for d in ["", "dur=30m", "dur=+30m", "dur=+11h", "dur=0"] {
+        same(format!("on g at=now {d}"), format!("on g -t now {d}"));
+        same(format!("on g at=-2h {d}"), format!("on g -t -2h {d}"));
+        // Quoted, the key is read later, by a parse of its own.
+        same(format!("on g at=\"now\" {d}"), format!("on g -t now {d}"));
+        same(format!("on g at=\"-2h\" {d}"), format!("on g -t -2h {d}"));
+        same(
+            format!("on g at=10:00 {d}"),
+            format!("on g -t 2026-09-10T10:00 {d}"),
+        );
+    }
+    for (a, b) in [
+        // A `*_time` key is parsed as `-t` is; start_time=S D ends at S + D.
+        (
+            "on g start_time=2026-01-05T10:00",
+            "on g -t 2026-01-05T10:00",
+        ),
+        (
+            "on g start_time=2026-01-05T10:00 dur=30m",
+            "on g -t 2026-01-05T10:30 dur=30m",
+        ),
+        (
+            "on g start_time=2026-01-05T10:00 dur=30m",
+            "on g -t 2026-01-05T10:00 dur=+30m",
+        ),
+        (
+            "on g start_time=2026-01-05T10:00 dur=0",
+            "on g -t 2026-01-05T10:00 dur=0",
+        ),
+        (
+            "on g start_time=2026-01-05 dur=3d",
+            "on g -t 2026-01-08 dur=3d",
+        ),
+        (
+            "on g end_time=2026-01-05T10:00",
+            "off g -t 2026-01-05T10:00",
+        ),
+        (
+            "on g end_time=2026-01-05T10:00 dur=30m",
+            "on g -t 2026-01-05T10:00 dur=30m",
+        ),
+        (
+            "on g start_time=2026-01-05T09:30 end_time=2026-01-05T10:00",
+            "on g -t 2026-01-05T10:00 dur=30m",
+        ),
+    ] {
+        same(a.into(), b.into());
+    }
+}
+
+/// One absolute value a class of the above, so an error both sides share
+/// is still red: the row's end (`at`) and its length, `None` for a zero's too.
+#[test]
+fn each_time_form_lands_where_the_docs_say() {
+    for (line, at, secs) in [
+        ("on g -t 2026-01-05T10:00", "2026-01-05T10:00", None),
+        (
+            "on g -t 2026-01-05T10:00 dur=30m",
+            "2026-01-05T10:00",
+            Some(1800),
+        ),
+        (
+            "on g -t 2026-01-05T10:00 dur=+30m",
+            "2026-01-05T10:30",
+            Some(1800),
+        ),
+        ("on g -t 2026-01-05T10:00 dur=0", "2026-01-05T10:00", None),
+        ("off g -t 2026-01-05T10:00", "2026-01-05T10:00", None),
+        ("on g -t 2026-01-05", "2026-01-05T00:00", None),
+        (
+            "on g -t 2026-01-05 dur=3d",
+            "2026-01-05T00:00",
+            Some(3 * 86_400),
+        ),
+        // vividn, 2026-12-28: «at=jan1 dur=+3d should start jan1 and go forward».
+        (
+            "on g at=2026-01-01 dur=+3d",
+            "2026-01-04T00:00",
+            Some(3 * 86_400),
+        ),
+        // Now is 14:00 in any zone: the eleven hours cross midnight, the clock's day stays.
+        (
+            "on g at=10:00 dur=+11h",
+            "2026-09-10T21:00",
+            Some(11 * 3600),
+        ),
+        ("on g at=-2h dur=+30m", "2026-09-10T12:30", Some(1800)),
+        ("on g at=now dur=+30m", "2026-09-10T14:30", Some(1800)),
+        ("on g -D -t 2026-01-05T18:30", "2026-01-05T00:00", None),
+        (
+            "on g -D -t 2026-01-05T18:30 dur=3d",
+            "2026-01-05T00:00",
+            Some(3 * 86_400),
+        ),
+    ] {
+        let _g = freeze_time("2026-09-10T14:00:00");
+        let db = fresh_db();
+        run_cli(&line.split(' ').collect::<Vec<_>>(), &db).expect(line);
+        let row = only(&db, "g");
+        let want = at.parse().unwrap();
+        assert_eq!(row.at.as_ref().unwrap().civil(), want, "{line}");
+        assert_eq!(row.duration_seconds(), secs, "{line}");
+    }
+}
+
+#[test]
+fn a_time_and_duration_the_docs_refuse_are_refused_by_name() {
+    for (line, names) in [
+        ("on g end_time=2026-01-05T10:00 dur=+30m", "end_time="),
+        ("on g -T dur=+30m", "-T"),
+        ("on g -d 2026-01-05 dur=13h", "a duration in days"),
+        ("on g -D -t 2026-01-05T18:30 dur=13h", "a duration in days"),
+        (
+            "on g -t 2026-01-05T10:00 start_time=2026-01-05T09:00",
+            "start_time=",
+        ),
+        (
+            "on g -t 2026-01-05T10:00 end_time=2026-01-05T11:00",
+            "end_time=",
+        ),
+    ] {
+        let said = cell(line).expect_err(line);
+        assert!(said.contains(names), "{line}: {said}");
+    }
+}
+
+/// The cells cli.md does not decide, each with its candidate answers. Each
+/// fails by name under `--ignored` until vividn rules; then cli.md says so
+/// and it moves into the table.
+macro_rules! undecided {
+    ($($name:ident: $reason:literal;)*) => {$(
+        #[test]
+        #[ignore = $reason]
+        fn $name() {
+            panic!($reason);
+        }
+    )*};
+}
+undecided! {
+    undecided_start_time_with_a_plus_duration:
+        "undecided: `on g start_time=2026-01-05T10:00 dur=+30m` is 10:00-10:30, or refused (start_time= runs forward already)";
+    undecided_end_time_with_a_zero:
+        "undecided: `on g end_time=2026-01-05T10:00 dur=0` is a moment at 10:00, or `off g -t` there as with no duration";
+    undecided_a_day_with_a_zero:
+        "undecided: `on g -d 2026-01-05 dur=0` is refused as no whole day, or a moment on that day";
+    undecided_an_at_key_naming_a_day:
+        "undecided: `on g at=2026-01-05` is the whole day, as `-t 2026-01-05` is, or the instant of its midnight";
+    undecided_a_whole_day_with_a_plus_duration:
+        "undecided: `on g -D -t 2026-01-05T18:30 dur=+3d` runs forward from 01-05 to 01-08, or is refused";
+    undecided_a_whole_day_with_a_zero:
+        "undecided: `on g -D -t 2026-01-05T18:30 dur=0` is refused as no whole day, or a moment on that day";
+}
