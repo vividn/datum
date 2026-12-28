@@ -324,13 +324,15 @@ impl DatumTime {
     /// and as v2import keeps it. `o` and `tz` are read independently: an
     /// absent `tz` leaves the zone `None` rather than naming UTC (da-vfbq).
     /// `o` is in hours and may be fractional (India +5.5, Nepal +5.75); it
-    /// is rounded, not truncated, so the minutes survive.
+    /// is rounded, not truncated, so the minutes survive. A `day: true`, which
+    /// a log's `at=<day>` alone carries and nothing stores, is a whole day.
     ///
     /// [`to_v2_json`]: Self::to_v2_json
     pub fn from_v2_json(v: &serde_json::Value) -> Option<Self> {
         let utc: Instant = v.get("utc")?.as_str()?.parse().ok()?;
         let offset = v["o"].as_f64().map_or(0, |o| (o * 60.0).round() as i32);
-        Some(DatumTime::from_stored(utc, offset, v["tz"].as_str()))
+        let day = (v["day"] == true).then(|| DATE_ONLY_PRECISION.to_string());
+        Some(DatumTime::from_stored(utc, offset, v["tz"].as_str()).with_uncertainty(day))
     }
 }
 

@@ -33,8 +33,9 @@ How a line of `datum` is read, and what every command does alike. Its rules hold
   them (da-1f9d5).
   A relative `at=` on a log is one more `-t ±N` to the rule
   (`-y at=-6` is refused), and `-D` wins over the key as over `-t`
-  (`-D at=18:30` is the whole day); on `update` its anchor is the
-  entry's time
+  (`-D at=18:30` is the whole day), and one naming a day is the whole day
+  (`at=2026-01-05` is `-t 2026-01-05`; vividn, 2026-12-28, da_tz9b1sq2); on
+  `update` its anchor is the entry's time, and a day is its midnight
 - with no `-z`, a log at a past instant is placed as if `-z` named the zone
   the entries around it agree on (`agreed_zone`: most of the three nearest on
   each side, the same zone on both, so a move names nothing) where that is not
@@ -77,11 +78,13 @@ How a line of `datum` is read, and what every command does alike. Its rules hold
   keeps it gone, and the two survivors now agree with the reference.
   A `+` runs it forward instead (`-t 10:00 dur=+5` is 10:00–10:05, the
   row `start_time=10:00 dur=5` writes; an `at=` is one more `-t` to it, so
-  `at=2026-01-01 dur=+3d` ends 2026-01-04; with neither, from now), refused
-  beside `end_time=` or `-T` (da-1ekos)
-  A full-day time (`-y`, `-d`, `-D`, a `-t` naming a day) takes a duration
-  in whole days alone (`outside -D 3d`); `start walk -y 13:00`, `24h` or
-  `1d2h` is refused saying so (da-s6ech)
+  `at=2026-01-01 dur=+3d` ends 2026-01-04, as `-D -t 2026-01-01T18:30
+  dur=+3d` does; with neither, from now), redundant beside `start_time=`
+  (da_tz9b1sq2), refused beside `end_time=` or `-T` (da-1ekos)
+  A full-day time (`-y`, `-d`, `-D`, a `-t` or `at=` naming a day) takes a
+  duration in whole days alone (`outside -D 3d`); `start walk -y 13:00`, `24h`
+  or `1d2h` is refused saying so (da-s6ech), and so is a zero, `0` or `0d`,
+  which is no whole day (vividn, 2026-12-28, da_tz9b1sq2)
 - `-l V` / `--last-state V` records the state being left
   (`user_asserted_last_state`, `tail -A`; `datum check` flags a mismatch).
   `-L V` / `--ensure-last-state V` is the claim: nothing is written, exit
@@ -94,8 +97,9 @@ How a line of `datum` is read, and what every command does alike. Its rules hold
   lifted onto `at`/`dur`, parsed exactly as `-t` is: the
   pair is the block between them, `start_time=S` + a duration ends at
   `S + dur`, `end_time=E` alone on `start` becomes `end -t E` (on `switch
-  STATE`, `end -t E -l=STATE`). Never combined with `-t`; nothing of the
-  keys stays in `data`
+  STATE`, `end -t E -l=STATE`); with `dur=0` it is a moment at E, a duration
+  like any other (vividn, 2026-12-28, da_tz9b1sq2). Never combined with `-t`;
+  nothing of the keys stays in `data`
 
 ## The command comes first
 - A line is `datum <command> <field> …`: `datum switch mood happy`. There is

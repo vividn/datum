@@ -238,12 +238,12 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     };
     // da-job98: and so is a `*_time` key's, each time the line is read.
     let mut later = BTreeMap::new();
-    let mut parse = |base: Option<DatumTime>| {
+    let mut parse = |args: &LogArgs, base: Option<DatumTime>| {
         asking(&mut later, |later| {
-            parse_log_args(&args, action, base.clone(), Some(later))
+            parse_log_args(args, action, base.clone(), Some(later))
         })
     };
-    let Some(mut parsed) = parse(base.clone())? else {
+    let Some(mut parsed) = parse(&args, base.clone())? else {
         println!("Aborted.");
         return Ok(());
     };
@@ -257,6 +257,11 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // one more `-t`. So beside `-D` it is read from the flags' time and not
     // from the midnight `-D` made of it (`-D at=-6` is today), and
     // the relative keys anchor at its day's midnight, as at `-D -t`'s.
+    // da_tz9b1sq2: a key naming a day is `-D` too, so the parses below hold the
+    // duration to whole days.
+    args.time.full_day |= data_at(&parsed)
+        .and_then(|t| DatumTime::from_v2_json(&t))
+        .is_some_and(|t| t.is_full_day());
     let full_day = args.time.full_day;
     if full_day && data_at(&parsed).is_some() {
         let clock = TimeArgs {
@@ -264,7 +269,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             ..args.time.clone()
         };
         let read_from = build_time_from_flags(&clock, now.timestamp()).ok();
-        let Some(again) = parse(read_from)? else {
+        let Some(again) = parse(&args, read_from)? else {
             println!("Aborted.");
             return Ok(());
         };
@@ -275,7 +280,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         if full_day {
             anchor = whole_day(&anchor)?;
         }
-        let Some(again) = parse(Some(anchor))? else {
+        let Some(again) = parse(&args, Some(anchor))? else {
             println!("Aborted.");
             return Ok(());
         };

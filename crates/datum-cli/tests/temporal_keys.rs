@@ -517,7 +517,7 @@ fn a_start_moved_past_the_calendar_is_refused() {
 // ── da_2nrtf3zb: every time form against every duration form ────────────
 //
 // Expected values come from docs/dev/cli.md («Time flags»), never from a
-// run. What it does not decide is an `undecided!` cell below, not a value.
+// run; the six cells it left open are vividn's rulings of 2026-12-28 (da_tz9b1sq2).
 
 /// Each duration column: none, plain, forward, zero.
 const ON_A_CLOCK: [&str; 4] = ["", "dur=30m", "dur=+30m", "dur=0"];
@@ -549,13 +549,8 @@ fn time_forms_the_docs_call_equal_write_the_same_row() {
     for d in ON_A_DAY {
         let day = format!("on g -t 2026-01-05 {d}");
         same(format!("on g -d 2026-01-05 {d}"), day.clone());
-        // The span alone: whether `at=<day>` is a whole day, and so
-        // what a zero does on it, is undecided, below.
-        let span = |line: &str| cell(line).ok().map(|r| (r["at"].clone(), r["dur"].clone()));
-        let keyed = format!("on g at=2026-01-05 {d}");
-        if d != "dur=0" {
-            assert_eq!(span(&keyed), span(&day), "{keyed} | {day}");
-        }
+        same(format!("on g at=2026-01-05 {d}"), day.clone());
+        same(format!("on g at=\"2026-01-05\" {d}"), day);
         same(
             format!("on g -D at=2026-01-05T18:30 {d}"),
             format!("on g -D -t 2026-01-05T18:30 {d}"),
@@ -588,7 +583,15 @@ fn time_forms_the_docs_call_equal_write_the_same_row() {
             "on g -t 2026-01-05T10:00 dur=+30m",
         ),
         (
+            "on g start_time=2026-01-05T10:00 dur=+30m",
+            "on g start_time=2026-01-05T10:00 dur=30m",
+        ),
+        (
             "on g start_time=2026-01-05T10:00 dur=0",
+            "on g -t 2026-01-05T10:00 dur=0",
+        ),
+        (
+            "on g end_time=2026-01-05T10:00 dur=0",
             "on g -t 2026-01-05T10:00 dur=0",
         ),
         (
@@ -628,7 +631,17 @@ fn each_time_form_lands_where_the_docs_say() {
             "2026-01-05T10:30",
             Some(1800),
         ),
+        (
+            "on g start_time=2026-01-05T10:00 dur=+30m",
+            "2026-01-05T10:30",
+            Some(1800),
+        ),
         ("on g -t 2026-01-05T10:00 dur=0", "2026-01-05T10:00", None),
+        (
+            "on g end_time=2026-01-05T10:00 dur=0",
+            "2026-01-05T10:00",
+            None,
+        ),
         ("off g -t 2026-01-05T10:00", "2026-01-05T10:00", None),
         ("on g -t 2026-01-05", "2026-01-05T00:00", None),
         (
@@ -656,6 +669,11 @@ fn each_time_form_lands_where_the_docs_say() {
             "2026-01-05T00:00",
             Some(3 * 86_400),
         ),
+        (
+            "on g -D -t 2026-01-05T18:30 dur=+3d",
+            "2026-01-08T00:00",
+            Some(3 * 86_400),
+        ),
     ] {
         let _g = freeze_time("2026-09-10T14:00:00");
         let db = fresh_db();
@@ -667,6 +685,16 @@ fn each_time_form_lands_where_the_docs_say() {
     }
 }
 
+/// What a length of `None` above does not tell apart: a day, and a moment.
+#[test]
+fn an_at_key_naming_a_day_is_a_whole_day_and_a_zero_at_an_end_is_a_moment() {
+    let day = cell("on g at=2026-01-05").unwrap();
+    assert_eq!(day["at_uncertainty"], "P1D");
+    let moment = cell("on g end_time=2026-01-05T10:00 dur=0").unwrap();
+    assert_eq!(moment["dur"], "MOMENT");
+    assert_eq!(moment["state"], true);
+}
+
 #[test]
 fn a_time_and_duration_the_docs_refuse_are_refused_by_name() {
     for (line, names) in [
@@ -674,6 +702,11 @@ fn a_time_and_duration_the_docs_refuse_are_refused_by_name() {
         ("on g -T dur=+30m", "-T"),
         ("on g -d 2026-01-05 dur=13h", "a duration in days"),
         ("on g -D -t 2026-01-05T18:30 dur=13h", "a duration in days"),
+        ("on g at=2026-01-05 dur=13h", "a duration in days"),
+        ("on g -T at=2026-01-05 dur=13h", "a duration in days"),
+        ("on g -d 2026-01-05 dur=0", "a duration in days"),
+        ("on g -d 2026-01-05 dur=0d", "a duration in days"),
+        ("on g -D -t 2026-01-05T18:30 dur=0", "a duration in days"),
         (
             "on g -t 2026-01-05T10:00 start_time=2026-01-05T09:00",
             "start_time=",
@@ -686,31 +719,4 @@ fn a_time_and_duration_the_docs_refuse_are_refused_by_name() {
         let said = cell(line).expect_err(line);
         assert!(said.contains(names), "{line}: {said}");
     }
-}
-
-/// The cells cli.md does not decide, each with its candidate answers. Each
-/// fails by name under `--ignored` until vividn rules; then cli.md says so
-/// and it moves into the table.
-macro_rules! undecided {
-    ($($name:ident: $reason:literal;)*) => {$(
-        #[test]
-        #[ignore = $reason]
-        fn $name() {
-            panic!($reason);
-        }
-    )*};
-}
-undecided! {
-    undecided_start_time_with_a_plus_duration:
-        "undecided: `on g start_time=2026-01-05T10:00 dur=+30m` is 10:00-10:30, or refused (start_time= runs forward already)";
-    undecided_end_time_with_a_zero:
-        "undecided: `on g end_time=2026-01-05T10:00 dur=0` is a moment at 10:00, or `off g -t` there as with no duration";
-    undecided_a_day_with_a_zero:
-        "undecided: `on g -d 2026-01-05 dur=0` is refused as no whole day, or a moment on that day";
-    undecided_an_at_key_naming_a_day:
-        "undecided: `on g at=2026-01-05` is the whole day, as `-t 2026-01-05` is, or the instant of its midnight";
-    undecided_a_whole_day_with_a_plus_duration:
-        "undecided: `on g -D -t 2026-01-05T18:30 dur=+3d` runs forward from 01-05 to 01-08, or is refused";
-    undecided_a_whole_day_with_a_zero:
-        "undecided: `on g -D -t 2026-01-05T18:30 dur=0` is refused as no whole day, or a moment on that day";
 }

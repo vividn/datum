@@ -237,9 +237,17 @@ pub(super) fn infer_typed_value(
     // midnight that day is stored as. So the two are asked as one line, the
     // key one more `-t`; quoted, it is read as one all the same.
     if let (true, Some(flags)) = (path == "at", compat.time_flags) {
-        let key = parse_time(value.trim_matches('"'), time_ctx(compat));
+        let value = value.trim_matches('"');
+        let key = parse_time(value, time_ctx(compat));
         if let (Ok(flags), Ok(key)) = (flags.builder_anchored(TimeCtx::now()), key) {
+            let names_day = key.date.is_some();
             flags.with_time_arg(key).shift_needs_clock()?;
+            // da_tz9b1sq2: a key naming a day is that whole day, as `-t` is.
+            if let (true, Some((day, _))) = (names_day, instant(value, compat, false)) {
+                let mut day = day.to_v2_json();
+                day["day"] = true.into();
+                return Ok(Some(day));
+            }
         }
     }
     // da-s6ech: a full-day time takes a duration in whole days alone, by
@@ -249,7 +257,7 @@ pub(super) fn infer_typed_value(
         let only_date = flags
             .builder(TimeCtx::now())
             .is_ok_and(|b| b.is_only_date());
-        if only_date && !flags.omit_timestamp && value != "null" && !is_whole_days(value) {
+        if only_date && value != "null" && !is_whole_days(value) {
             return Err(ParseError::InvalidTime(format!(
                 "a full-day time takes a duration in days; {value} is not"
             )));

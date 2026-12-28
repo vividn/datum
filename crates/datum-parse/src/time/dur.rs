@@ -56,15 +56,15 @@ pub fn parse_duration(s: &str) -> Result<SignedDuration> {
 }
 
 /// A duration in whole days and nothing finer (`3d`, `2days`, `P3D`): the
-/// one a full-day time takes (da-s6ech). `30m`, `13:00`, `1d2h`, `24h` and a
-/// bare number (minutes) are not.
+/// one a full-day time takes (da-s6ech). `30m`, `13:00`, `1d2h`, `24h`, a
+/// bare number (minutes) and a zero (`0d`) are not.
 pub fn is_whole_days(s: &str) -> bool {
     let s = s.strip_prefix(['+', '-']).unwrap_or(s);
     let n = match s.strip_prefix('P') {
         Some(iso) => iso.strip_suffix('D'),
         None => ["days", "day", "d"].iter().find_map(|u| s.strip_suffix(u)),
     };
-    n.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    n.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && n.bytes().any(|b| b != b'0'))
 }
 
 fn parse_unsigned_duration(s: &str) -> Result<SignedDuration> {
@@ -351,7 +351,8 @@ mod tests {
             assert!(is_whole_days(s), "{s}");
         }
         for s in [
-            "30m", "13:00", "1d2h", "24h", "1440", "1.5d", "PT72H", "P1DT2H", "d", "P",
+            "30m", "13:00", "1d2h", "24h", "1440", "1.5d", "PT72H", "P1DT2H", "d", "P", "0", "0d",
+            "P0D",
         ] {
             assert!(!is_whole_days(s), "{s}");
         }
