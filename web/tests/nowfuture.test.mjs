@@ -319,7 +319,8 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 						const k = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
 						return ((s.dataset.hi - s.dataset.lo) * k * 60_000) / (Date.parse(s.dataset.to) - Date.parse(s.dataset.from));
 					};
-					const all = [];
+					// Before the first notch: on a slow box the zoom may be over by the first frame.
+					const all = [read()];
 					for (let i = 0; i < 40; i++) {
 						if (i < 14) window.datum.cursor.point({ rel: 0, span: 27 + i, ahead: true });
 						await new Promise(requestAnimationFrame);
