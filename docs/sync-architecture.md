@@ -151,30 +151,17 @@ ops that name it (da_idd1d9vc); a non-member's stays where it came: no op names 
 its deps, and one signed before that waits for it on no copy (da_3rhgjr9b); rounds go
 on while full, so a big catch-up finishes in one session and one cut short loses a
 round (da-ymgiv).
-A round arrives whole before it applies, so a copy
+A round arrives whole before it applies, so a copy whose store yields, datum.day,
 asks for 256 ops first and then twice the last while one lands within 8 s
 (`Ask.round`, where both handshakes say `sizes`), and its chunks double only while
 one lands within 2 s (`LANDS`), never shrinking: a page open a few seconds keeps
 what it applied (da-vvwzl). Past its limit either still doubles after the first, and while twice the
 ops took under half again the time: a run that costs seconds whatever it brings held
 every chunk at 64 ops (da_1s22oxyu). A copy before it sends whole rounds.
-A copy in a session with several members at once splits what it lacks between
-them (da_vyivb6v4, `split.rs`; [what it gains](dev/relay-speed.md#several-senders-at-once)):
-where both handshakes say `splits`, a request may name a chunk (`Ask.part`), a
-place in the ops past one vector, lowest HLC first. Each session takes the next
-chunk as it ends its last, its size grown by how fast that came, so the faster
-member brings more; the last ops are shared out. One come early waits in memory, at
-most 8,192 ops, and all apply in order, each checked as any op is. A chunk whose
-session ends goes to another, and one later than an idle session would take
-itself is asked for again. Members holding not quite the same ops cut chunks a
-few ops apart: what is missing between two is asked for alone, and once nothing is
-on its way a request goes by this copy's own vector again, so a wrong cut costs
-ops sent twice, never one lost. A session with nothing to ask for waits 2 s at most, then
-asks for nothing, so copies waiting on each other never stop.
-To a copy before `splits`, two members send the same round: one that applied a
-full round it mostly held already sends `end` for its next vector, and that
-session ends there, the other carrying the catch-up (da-3l8ay, a handshake's
-`ends` says a copy reads it).
+Two members in a session with one copy at once read its vector before either
+applies, and send it the same round: a copy that applied a full round it mostly
+held already sends `end` for its next vector, and that session ends there, the
+other carrying the catch-up (da-3l8ay, a handshake's `ends` says a copy reads it).
 A copy holding seqs only provisionally (stubs a sender's `purged` word filled, their
 HLC empty, and a purge floor's seqs past what is settled) names them beside its vector in each round's request, per endpoint as runs,
 and a peer holding the signed op at one sends it whatever the vector says; one holding
@@ -293,17 +280,20 @@ da-h31wt): another waits its turn sending BUSYs, a copy applying refuses a new
 session as busy and pushes to every member once done, and neither side counts
 busy, or giving way to a write, as a failure. A `datum sync` dials on while its
 own copy applies, its apply waiting its turn, so it says each member's answer
-and an offline one reads offline (da-ahivt). datum.day dials every
-member at once and serves any beside them (da_vyivb6v4), as natively: its CLI
-runs one process at a time, so a session waiting for one sends BUSYs, in its
-handshake too. The first sync after a load, or one asked for, reaches each in 5 s, as
-`datum sync` does (da-612uv). Of two pages dialing each other the lower endpoint
-id's dial goes on, as natively, once it has reached the other: one still
-connecting gives way, since a `datum sync` with no daemon serves nothing and was
-refused at every sync (da-jr2gp). A join alone has the page to itself: what
-is served meanwhile is refused as busy, and a join refused so (two pages each
-joining refuse each other) gives up its turn and tries again, jittered, for 30 s
-(da-tqg19).
+and an offline one reads offline (da-ahivt). datum.day runs one session at a
+time, applying or not (da-dwm2y): its CLI runs one process at a time, so a
+second session's handshake waited behind the first's verify with nothing sent.
+Its dials wait their turn, the member seen or synced last first and one its last try
+never reached last (`likeliest` in `#lib/sync.ts`), and the first sync after a load, or one
+asked for, reaches each in 5 s, as `datum sync` does (da-612uv); a session served while another is open is
+refused as busy, except that a dial short of its handshake, perhaps
+connecting to a copy that is offline, gives its turn to the session served
+and is closed as busy, to go again at its next (da-gvia0); of two pages
+dialing each other the lower endpoint id's dial goes on, as natively, once it
+has reached the other: one still connecting gives way, since a `datum sync`
+with no daemon serves nothing and was refused at every sync (da-jr2gp). A join
+holds its turn, and one refused as busy (two pages each holding a turn refuse
+each other) gives up its turn and tries again, jittered, for 30 s (da-tqg19).
 A page's session refused as busy is no failure there either: the error carries `busy`, and the Sync
 logs say «busy here, will sync after» (`web/src/lib/syncLog.ts` holds their words and levels). A CLI process a page's session
 waits on gets five idle limits, five minutes, its peer hearing BUSYs meanwhile; past them the session

@@ -320,7 +320,7 @@ mod tests {
         let ask = |pad: usize| -> Runs {
             [(mine.clone(), vec![[1, 1]]), ("x".into(), padding(pad))].into()
         };
-        let round = |asked: &Runs| db.sync_ops_round(&since, asked, false, None, 0, None);
+        let round = |asked: &Runs| db.sync_ops_round(&since, asked, false, None, None);
         let served = round(&ask(MOST_ASKED - 1)).unwrap();
         assert_eq!(served.len(), 1, "the asked op is sent: {served:?}");
         assert!(served[0].contains("coffee"), "{served:?}");

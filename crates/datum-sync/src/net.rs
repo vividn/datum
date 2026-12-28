@@ -376,12 +376,11 @@ impl Store for DbStore<'_> {
         peer: &str,
         since: &Vector,
         asked: &Runs,
-        skip: usize,
         limit: usize,
     ) -> Result<Vec<String>> {
         let ops = self
             .0
-            .sync_ops_round(since, asked, false, Some(peer), skip, Some(limit))?;
+            .sync_ops_round(since, asked, false, Some(peer), Some(limit))?;
         // Test knob: a slow read, which the peer waits out between rounds.
         let delay = Duration::from_millis(env("DATUM_SYNC_TEST_SEND_DELAY_MS").unwrap_or(0));
         std::thread::sleep(delay * ops.len() as u32);

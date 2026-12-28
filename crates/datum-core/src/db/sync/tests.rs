@@ -580,7 +580,7 @@ fn rounds_of_a_limit_apply_whole_and_continue_from_the_vector() {
     loop {
         let since = b.sync_vector().unwrap();
         let round = a
-            .sync_ops_round(&since, &Default::default(), false, None, 0, Some(3))
+            .sync_ops_round(&since, &Default::default(), false, None, Some(3))
             .unwrap();
         if round.is_empty() {
             break;
@@ -595,36 +595,6 @@ fn rounds_of_a_limit_apply_whole_and_continue_from_the_vector() {
         a.sync_state_hash(None).unwrap(),
         b.sync_state_hash(None).unwrap()
     );
-}
-
-/// Chunks past one vector are its ops, each once and in order, cut alike by
-/// every copy that holds them (da_vyivb6v4).
-#[test]
-fn chunks_past_a_vector_hold_each_op_once_whoever_cuts_them() {
-    let (a, b) = (Db::open_in_memory().unwrap(), Db::open_in_memory().unwrap());
-    for f in ["a", "b", "c", "d"] {
-        apply_at(&b, 0, &log_at(&a, 0, f));
-        apply_at(&a, 0, &log_at(&b, 0, f));
-    }
-    let none = BTreeMap::new();
-    let chunk = |db: &Db, skip| {
-        db.sync_ops_round(&none, &Default::default(), false, None, skip, Some(3))
-            .unwrap()
-    };
-    let mut all = a.sync_ops_since(&none, false, None).unwrap();
-    let to = Db::open_in_memory().unwrap();
-    let mut got = Vec::new();
-    for skip in (0..=all.len()).step_by(3) {
-        let (one, other) = (chunk(&a, skip), chunk(&b, skip));
-        assert_eq!(one.len(), other.len());
-        assert!(one.iter().all(|l| other.contains(l)), "{one:?} {other:?}");
-        assert_eq!(apply_at(&to, 0, &one).held, 0);
-        got.extend(one);
-    }
-    assert!(chunk(&a, usize::MAX).is_empty());
-    all.sort();
-    got.sort();
-    assert_eq!(got, all);
 }
 
 #[test]
@@ -1319,7 +1289,7 @@ fn session(from: &Db, to: &Db, limit: usize) -> ApplySummary {
         let asked = to.sync_provisional().unwrap();
         let peer = to.sync_endpoint_id().unwrap();
         let round = from
-            .sync_ops_round(&since, &asked, false, Some(&peer), 0, Some(limit))
+            .sync_ops_round(&since, &asked, false, Some(&peer), Some(limit))
             .unwrap();
         let s = apply_at(to, 0, &round);
         if to.sync_vector().unwrap() == since {

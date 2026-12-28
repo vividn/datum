@@ -86,7 +86,7 @@ function about(ms: number): string {
 	return ms < 90 * 60_000 ? `~${Math.round(ms / 60_000)} min` : `~${(ms / 3_600_000).toFixed(1)} h`;
 }
 
-/** One database's sessions with one peer, one at a time: `begin` as a run is asked for, `end` as it answers. */
+/** One database's sessions, one at a time as a page runs them: `begin` as a run is asked for, `end` as it answers. */
 export class SyncTimes {
 	/** The ops of the session still to apply, as last heard. */
 	left = 0;

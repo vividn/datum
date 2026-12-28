@@ -31,11 +31,11 @@ let nextRun = 0;
 
 /** `datum --db <db> <argv>` in the page's database worker. */
 function runner(db: string) {
-	return (argv: string[], stdin?: string, peer?: string) =>
+	return (argv: string[], stdin?: string) =>
 		new Promise((resolve) => {
 			const run = ++nextRun;
 			waiting.set(run, resolve);
-			ctx.postMessage({ run, argv: ['--db', db, ...argv], stdin, peer });
+			ctx.postMessage({ run, argv: ['--db', db, ...argv], stdin });
 		});
 }
 

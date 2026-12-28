@@ -763,30 +763,21 @@ fn parse_pipe(rest: &mut Rest) -> Result<SyncCommand> {
         Some("ops") => {
             let o = opts(
                 rest,
-                &["since", "asked", "peer", "skip", "limit"],
+                &["since", "asked", "peer", "limit"],
                 &["no-overlap"],
                 0..=0,
             )?;
-            let count = |flag: &str| {
-                o.get(flag)
-                    .map(|n| {
-                        n.parse().map_err(|_| {
-                            ParseError::InvalidArg(format!("--{flag} is a count, not {n}"))
-                        })
-                    })
-                    .transpose()
-            };
-            if o.get("skip").is_some() && o.get("limit").is_none() {
-                let why = "--skip says where a --limit's round begins: give both";
-                return Err(ParseError::InvalidArg(why.into()));
-            }
             SyncCommand::Ops {
                 since: o.get("since"),
                 asked: o.get("asked"),
                 overlap: !o.on("no-overlap"),
                 peer: o.get("peer"),
-                skip: count("skip")?.unwrap_or(0),
-                limit: count("limit")?,
+                limit: match o.get("limit") {
+                    Some(n) => Some(n.parse().map_err(|_| {
+                        ParseError::InvalidArg(format!("--limit is a count, not {n}"))
+                    })?),
+                    None => None,
+                },
             }
         }
         Some(other) => return Err(unknown("sync pipe", other, SET)),
@@ -1462,7 +1453,6 @@ mod tests {
                 asked: None,
                 overlap: true,
                 peer: None,
-                skip: 0,
                 limit: None
             }
         );
@@ -1474,7 +1464,6 @@ mod tests {
                 "{}",
                 "--no-overlap",
                 "--peer=ab",
-                "--skip=4",
                 "--limit",
                 "9",
                 "--asked",
@@ -1485,14 +1474,9 @@ mod tests {
                 asked: Some("{\"a\":[[2,3]]}".into()),
                 overlap: false,
                 peer: Some("ab".into()),
-                skip: 4,
                 limit: Some(9)
             }
         );
-        assert!(matches!(
-            parse_sync_cmd(&["pipe", "ops", "--skip=4"]),
-            Err(ParseError::InvalidArg(_))
-        ));
         assert_eq!(
             p(&["handshake", "ab", "--label", "l", "--addr={}", "--dialed"]),
             SyncCommand::Handshake {

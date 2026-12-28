@@ -258,7 +258,7 @@ function syncWorker(): Worker {
 			const fails = data.argv.includes('verify') ? FAIL_VERIFY_KEY : data.argv.includes('apply') ? FAIL_APPLY_KEY : '';
 			const failed = __DATUM_TEST_LEVERS__ && fails && lever(fails);
 			const post = (result: { code: number; stdout: string; stderr: string }) => worker?.postMessage({ ran: data.run, result });
-			const times = led.get(dbOf(data.argv))?.timesOf(data.peer);
+			const times = led.get(dbOf(data.argv))?.times;
 			const asked = performance.now();
 			times?.begin(data.argv, asked);
 			// Its timings ride on the result (`CliResult`), unread by the rest of the page.
@@ -377,9 +377,9 @@ function failInjected(): void {
  * (da-eqjri). Whole, as the wire counts them.
  */
 /**
- * The members, the likeliest to answer first (da-612uv): the one seen or synced
- * most recently, and one whose last try never reached it last. A page dials all
- * at once; whoever redeems an invite tries its addresses in this order.
+ * The members in the order a page dials them, one session at a time
+ * (da-612uv): the one seen or synced most recently first, and one whose last
+ * try never reached it last. An always-on machine leads by this alone.
  */
 /** Where an address (iroh's `EndpointAddr` as JSON) points: its relays and direct addresses. */
 export function tried(addr: string): string {
@@ -479,8 +479,8 @@ export class Leader {
 	/** How the last session failed, with whom. */
 	failed?: string;
 	log: SyncLogLine[] = [];
-	/** Per peer: where its sessions' time goes, noted a round at a time (da_1s22oxyu). */
-	private readonly times = new Map<string, SyncTimes>();
+	/** Where its sessions' time goes, noted a round at a time (da_1s22oxyu). */
+	readonly times = new SyncTimes((text, level) => this.note(document.hidden ? `${text}\npage hidden` : text, level));
 	/** The peers whose last session failed: their next is logged, quiet or not. */
 	failedLast = new Set<string>();
 	/** The relay `sync relay` set for this copy, as last read (da-yts41); and the one its endpoint is bound through. */
@@ -633,7 +633,7 @@ export class Leader {
 			this.failedLast.add(p.endpoint);
 		} finally {
 			this.busy.delete(p.endpoint);
-			this.settled();
+			this.applying = undefined;
 			this.post();
 			if (this.again.delete(p.endpoint)) void this.push();
 			ended();
@@ -764,23 +764,11 @@ export class Leader {
 		this.note(text, failure ? 'ERROR' : 'INFO', failure ? 'session' : undefined);
 	}
 
-	/** An apply moved on, `done` over every session open; undefined once it is over. */
+	/** A session's apply moved on; undefined once it is over. */
 	progress(applying?: { done: number; of: number }): void {
 		this.applying = applying && { done: applying.done, of: applying.of };
-		for (const t of this.times.values()) t.left = applying ? applying.of - applying.done : 0;
+		this.times.left = applying ? applying.of - applying.done : 0;
 		this.post();
-	}
-
-	/** The times of the session with `peer`; one not yet known shares ''. */
-	timesOf(peer = ''): SyncTimes {
-		let times = this.times.get(peer);
-		if (!times) this.times.set(peer, (times = new SyncTimes((text, level) => this.note(document.hidden ? `${text}\npage hidden` : text, level))));
-		return times;
-	}
-
-	/** A session ended: the count of an apply goes with the last one open. */
-	settled(): void {
-		if (!this.carried.size && !this.serves.size) this.applying = undefined;
 	}
 
 	/** A session that ended well, dialed or served. */
@@ -841,7 +829,7 @@ export class Leader {
 		if ('report' in e && e.report.diffed) return;
 		if ('report' in e) {
 			this.done(e.report.id, e.report);
-			this.settled();
+			this.applying = undefined;
 		}
 		// One that failed may have admitted its peer all the same: a join
 		// whose first sync was cut short (da-idw54). It leaves another

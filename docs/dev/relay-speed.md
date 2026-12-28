@@ -35,23 +35,6 @@ Not measured: 10,000 changes through n0's (five minutes at this rate; 3,004 alre
 the phone's own round trip, which its log does not say. The added latency is a proxy in front of the relay, with no loss
 and no bandwidth cap, so a phone's own link may be slower than the local rows.
 
-### Several senders at once
-
-Measured 2026-12-28 (da_vyivb6v4), native copies, one catching up from members that hold the same history: the whole
-`datum sync`, one run each. The limit is on what each client sends, so a catch-up split between members
-([how](../sync-architecture.md#a-session-handshake-rounds-verify)) goes as many times faster, and direct it gains little:
-there the time is the applying.
-
-| way | changes | senders | time | received | changes from each |
-|---|---|---|---|---|---|
-| n0's relay | 1,000 | 1 | 31.9 s | 1.38 MB | 1,000 |
-| n0's | 1,000 | 2 | 16.7 s | 1.39 MB | 501, 500 |
-| n0's | 1,000 | 3 | 12.2 s | 1.39 MB | 320, 348, 334 |
-| direct, one machine | 10,000 | 1 | 22.2 s | 13.87 MB | 10,000 |
-| direct, one machine | 10,000 | 2 | 20.6 s | 13.87 MB | 6,080, 3,921 |
-
-Not measured: a page catching up from several through n0's, and members on real links of different speeds.
-
 ### Whose relay carries a session
 
 The dialed copy's, both ways:
@@ -134,7 +117,6 @@ export DATUM_BIN=$PWD/../target/release/datum
 node scripts/measure-relay.mjs local local+50 local+100 local+250   # a copy's round trip to the relay, in ms
 node scripts/measure-relay.mjs n0 --entries 1500                    # a minute
 node scripts/measure-relay.mjs local+100@48000 --entries 1500       # n0's limit, on ours
-node scripts/measure-peers.mjs n0 3                                 # three senders at once
 ```
 
 Each connection to the relay is delayed, so `local+100` puts 200 ms between the copies. The generated history is
