@@ -907,9 +907,8 @@ describe('the seam between the bar’s row and the log', () => {
 			await app.idle();
 
 			assert.equal((await pane.locator('.head').count()) - had, 2, 'the widget drew the wrong rows');
-			// Whatever the columns do with those two entries, the ones on
-			// the pane's first row carry no rule: there is nothing above
-			// them but the top of the pane's own body.
+			// The pane's first row carries no rule: there is nothing above
+			// it but the top of the pane's own body.
 			const firstRow = await pane.evaluate((el) => {
 				const cells = [...el.querySelectorAll('.entry')];
 				const top = (c) => Math.round(c.getBoundingClientRect().top);

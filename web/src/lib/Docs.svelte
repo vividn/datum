@@ -16,7 +16,8 @@
 	reads; the chip is narrow enough to leave that width at 320.
 
 	`all` is the CLI widget's form: no band to fit, so every document is drawn and
-	the row wraps. The modal uses it too — one rendering, three places.
+	the row wraps, as many abreast as `columnsIn` says (#lib/scrollback.ts). The
+	modal uses it too — one rendering, three places.
 
 	Every section is its entry's frame (Doc.svelte, da-hxjrk), and what this
 	file decides is how many the row's measured width holds.
@@ -26,6 +27,7 @@
 	import Doc from '#lib/Doc.svelte';
 	import Docs from '#lib/Docs.svelte';
 	import type { EchoDoc } from '#lib/echo.ts';
+	import { GAP, columnsIn } from '#lib/scrollback.ts';
 	import Sheet from '#lib/Sheet.svelte';
 
 	interface Props {
@@ -46,6 +48,8 @@
 
 	const capacity = $derived(Math.max(1, Math.floor(width / MIN)));
 	const over = $derived(!all && width > 0 && docs.length > capacity);
+	/** `all`: as many abreast as the row holds, and no emptier column than documents (da-5iyo). */
+	const columns = $derived(Math.min(docs.length, columnsIn(width)));
 	const shown = $derived(all || !over ? docs.length : Math.max(1, Math.floor((width - CHIP) / MIN)));
 
 	function measure(node: HTMLDivElement): { destroy(): void } {
@@ -55,7 +59,7 @@
 	}
 </script>
 
-<div class="docs" class:all>
+<div class="docs" class:all style:--columns={all ? columns : undefined} style:--gap={all ? `${GAP}px` : undefined}>
 	<!-- What is MEASURED is the room the row may take, not what it takes:
 	     its own width, unless a surface sizes it to its content and says how
 	     wide it may grow (the bar's strip, da-7xp82). Out of the flow, so it
@@ -106,13 +110,13 @@
 	}
 
 	.docs.all {
+		display: grid;
+		grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+		column-gap: var(--gap);
+		/* Not 100%: the undo's gutter is a margin at its left (CliEntry.svelte). */
+		width: auto;
 		height: auto;
-		flex-wrap: wrap;
 		overflow: visible;
-	}
-
-	.docs.all > :global(.doc) {
-		flex: 1 1 14rem;
 	}
 
 	.more {

@@ -154,18 +154,13 @@ laid out the same way.
 
 ### The scrollback
 
-- THE SCROLLBACK STANDS IN COLUMNS (`#lib/scrollback.ts`) in the CLI
-  widget; the bar's log is one command a line (CliScrollback's `lines`, da-0b2vy) — the aim:
-  "the output of a single entry should be narrow enough to comfortably fit
-  2 on mobile side by side". As many entries abreast as fit at the width an
-  entry's lines WANT (194px, measured), and never fewer than two wherever
-  two clear what an entry NEEDS (160px, measured against the width it
-  starts being cut at): a 390px phone gets two, a wider box more, a box
-  narrower than two columns the single column it always had. The CLI cuts
-  nothing to pay for it — it has the vertical room the bar's fixed band has
-  not, so a line too long for its column wraps (`.doc.all` in Doc.svelte);
-  a command whose answer is the CLI's own printed text — a table, a drawn
-  day, an error — takes a whole row, where its lines wrap, but a table's
+- EACH COMMAND IS A ROW of the scrollback, the full width, in the CLI widget and the bar's log alike
+  (CliScrollback's `lines` is the log's foot), and THE ENTRIES ONE COMMAND WROTE STAND SIDE BY SIDE in it
+  (`columnsIn`, `#lib/scrollback.ts`, da-5iyo, da_oiyj7dr9): as many abreast as fit at the width an entry's
+  lines WANT (180px, measured), and never fewer than two wherever two clear what an entry NEEDS (135px,
+  measured against the width it starts being cut at), so a 390px phone gets two. The CLI cuts nothing to pay for
+  it: a line too long for its column wraps (`.doc.all` in Doc.svelte), as there is the vertical room the bar's
+  fixed band has not. A command whose answer is the CLI's own printed text — a drawn day, an error — wraps, but a table's
   (`isTable`, `#lib/echo.ts`), which keeps its columns and scrolls sideways
   (da_lldual1t). Each
   command is a frame, the command on the frame's top border and the time it

@@ -41,9 +41,8 @@
 	import Pane from './Pane.svelte';
 	import CliEntry from './CliEntry.svelte';
 	import { asking, fileCommand, progress } from './dbio.js';
-	import { parseEcho, runEchoed } from './echo.js';
+	import { runEchoed } from './echo.js';
 	import { charactersIn, fitArgv, helpEnv } from './panes.js';
-	import { GAP, columnsIn, rowsOf } from './scrollback.js';
 	import { run, type RunResult } from './run.js';
 	import { shellJoin } from './shellSplit.js';
 	import { syncCommand } from './sync.js';
@@ -68,10 +67,8 @@
 		 */
 		skip = 0,
 		/**
-		 * One command a line, however wide the box: the bar's log. vividn,
-		 * 2026-10-27: «each command get's it's own line. If a command creates
-		 * multiple entires, theose entries can be horizontally next to each
-		 * other though» (da-0b2vy).
+		 * The bar's log: its last row stands at the foot, beside Close CLI and
+		 * Clear (`.lines`, below).
 		 */
 		lines = false,
 		/**
@@ -102,21 +99,6 @@
 	const ordered = $derived(reversed ? [...$cli.scrollback].reverse() : $cli.scrollback);
 	// `skip` takes from the NEWEST end whichever way the list runs.
 	const entries = $derived(skip ? (reversed ? ordered.slice(skip) : ordered.slice(0, -skip)) : ordered);
-
-	// AS MANY ENTRIES SIDE BY SIDE AS THE BOX HOLDS (da-5iyo, #lib/scrollback.ts).
-	// The same `width` a drawn command is asked for is what says how many:
-	// it is the body's CONTENT box, which is the room the columns have.
-	const columns = $derived(lines ? 1 : columnsIn(width));
-	// An entry whose command answered with its own printed text rather than
-	// an action echo — a table, a picture, an error — takes the whole row.
-	const wide = $derived(entries.map((entry) => !parseEcho(entry.result.stdout)));
-	const rows = $derived(rowsOf(wide, columns));
-	// The hairline stands on a SEAM (da-qdm7), so it is drawn above every
-	// row but the first — and above that one too when a newest-first view
-	// begins at `skip`, because then there is a row above that it does not
-	// draw. In time order the skipped rows are below the last one, where the
-	// bar's own rule is the seam.
-	const ruled = $derived(rows.map((row) => row > 0 || (reversed && skip > 0)));
 
 	/** The log's last row says how tall it is, which its place at the foot is counted from (`.lines`, below). */
 	function foot(row: HTMLElement): () => void {
@@ -163,8 +145,7 @@
 
 	/**
 	 * How many characters fit across the scrollback, in the font its output
-	 * is drawn in: a help page is asked for at that width (da-nt53d), and
-	 * takes the whole row, having no echo.
+	 * is drawn in: a help page is asked for at that width (da-nt53d).
 	 */
 	const characters = () => (body && width ? charactersIn(body, width) : null);
 
@@ -212,20 +193,18 @@
 	{#if $progress && reversed}
 		<p class="progress">{$progress}</p>
 	{/if}
-	<!-- THE SCROLLBACK IS COLUMNS, not one column of a phone's width
-	     (da-5iyo). vividn: "the output of a single entry should be narrow
-	     enough to comfortably fit 2 on mobile side by side." How many is
-	     measured — `columnsIn` over the body's own box — and the hairline
-	     that used to be `<hr>` between two entries is now the top edge of
-	     every cell on a row past the first, which is the same seam drawn
-	     where a grid can draw it.
+	<!-- EACH COMMAND IS A ROW, the full width, as a terminal's (da_oiyj7dr9).
+	     vividn, 2026-12-28: «if a command generates multiple entires, then
+	     those entries can be side by side. Individual commands should always
+	     be on a new line though». da-5iyo's columns, which had packed separate
+	     commands into one row, are a command's own entries' (Docs.svelte).
 
 	     Keyed by the entry itself, not its position: newest-first puts every
 	     new command at position 0, and a key by index rebuilt the whole
 	     scrollback on each one (review on #33). -->
-	<div class="entries selectable" class:lines data-columns={columns} style:--columns={columns} style:--gap="{GAP}px">
+	<div class="entries selectable" class:lines>
 		{#each entries as entry, i (entry)}
-			<div class="entry" class:ruled={ruled[i]} class:whole={wide[i]} data-ran={entry.ranAt} {@attach lines && i === entries.length - 1 && foot}>
+			<div class="entry" data-ran={entry.ranAt} {@attach lines && i === entries.length - 1 && foot}>
 				<!-- The row itself is `CliEntry.svelte`, which the bar's
 				     output section mounts too: one list, one shape for a row
 				     of it. -->
@@ -251,24 +230,16 @@
 		color: var(--accent);
 	}
 
+	/* A flex column, as its rows' margins don't collapse: the time on one
+	   frame's border stays clear of the command on the next one's. */
 	.entries {
-		display: grid;
-		grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
-		column-gap: var(--gap);
-		/* Entries are not the same height, and a short one stretched to its
-		   neighbour's height would put its hairline nowhere near its text. */
-		align-items: start;
-	}
-
-	/* An entry the columns cannot carry — a table, a drawn day, an error —
-	   takes the whole row, at the width the CLI printed it for. */
-	.entry.whole {
-		grid-column: 1 / -1;
+		display: flex;
+		flex-direction: column;
 	}
 
 	/* Air between two rows; the boundary between commands is their frames
 	   (CliEntry.svelte, da-hxjrk). */
-	.entry.ruled {
+	.entry + .entry {
 		margin-top: 0.5rem;
 	}
 
@@ -278,8 +249,7 @@
 	   Previous entries can than take up the full width of the screen». So it
 	   alone gives them their column, and it stays at the foot while the rows
 	   above scroll, or they would run under the buttons. An answer taller than
-	   the row keeps its lines: scrolled up, its first ones stay at the foot.
-	   A block, as a grid's row holds a sticky child to itself. */
+	   the row keeps its lines: scrolled up, its first ones stay at the foot. */
 	.lines {
 		--foot: calc(var(--output-height) - 2px);
 		display: block;

@@ -1,11 +1,9 @@
-// How many entries stand side by side, and where the seams fall, in node
-// (da-5iyo).
+// How many of a command's entries stand side by side, in node (da-5iyo).
 //
 // The widths themselves are measured against the built app
-// (`scrollback.test.mjs`); this file is about what the two numbers MEAN —
-// the rule "as many as fit at the width an entry wants, and never fewer
-// than two where two can be read", and the row each entry falls on when
-// an entry the columns cannot carry takes a whole one to itself.
+// (`scrollback.test.mjs`); this file is about what the two numbers MEAN:
+// as many as fit at the width an entry wants, and never fewer than two
+// where two can be read.
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +17,7 @@ registerHooks({
 	}
 });
 
-const { GAP, MIN, WANT, columnsIn, rowsOf } = await import('../src/lib/scrollback.ts');
+const { GAP, MIN, WANT, columnsIn } = await import('../src/lib/scrollback.ts');
 
 describe('how many columns a box holds', () => {
 	test('is one until two of them can be read', () => {
@@ -41,41 +39,5 @@ describe('how many columns a box holds', () => {
 	test('is one for a box too narrow, and for a box not measured yet', () => {
 		assert.equal(columnsIn(MIN), 1);
 		assert.equal(columnsIn(0), 1);
-		assert.equal(columnsIn(null), 1);
-	});
-});
-
-describe('the row an entry falls on', () => {
-	/** Every entry an action echo, which is what a column carries. */
-	const echoes = (n) => new Array(n).fill(false);
-
-	test('is the list read across, in one column and in several', () => {
-		assert.deepEqual(rowsOf(echoes(4), 1), [0, 1, 2, 3]);
-		assert.deepEqual(rowsOf(echoes(5), 2), [0, 0, 1, 1, 2]);
-		assert.deepEqual(rowsOf(echoes(5), 3), [0, 0, 0, 1, 1]);
-	});
-
-	test('gives a table, a picture or an error a row of its own', () => {
-		// A `tail` in the middle: it ends the row it lands in, and the
-		// entries after it start a fresh one.
-		assert.deepEqual(rowsOf([false, true, false, false], 2), [0, 1, 2, 2]);
-		// And at the head of a row it does not need to break one first.
-		assert.deepEqual(rowsOf([false, false, true, false], 2), [0, 0, 1, 2]);
-		assert.deepEqual(rowsOf([true, true], 2), [0, 1]);
-	});
-
-	test('is the seam: every entry past the first row has one above it', () => {
-		// n rows of entries have n-1 seams between them, wherever the
-		// columns divide them — which is what `CliScrollback.svelte` draws the
-		// hairline from (da-qdm7).
-		const rows = rowsOf([false, false, true, false, false], 2);
-		assert.deepEqual(
-			rows.map((row) => row > 0),
-			[false, false, true, true, true]
-		);
-	});
-
-	test('is nothing at all for an empty scrollback', () => {
-		assert.deepEqual(rowsOf([], 2), []);
 	});
 });

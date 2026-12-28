@@ -171,7 +171,7 @@ describe('a command in the scrollback', () => {
 describe('the space between commands', () => {
 	// EACH COMMAND IS A FRAME (da-hxjrk), its time on the frame's border, so a
 	// seam between two commands is their two frames' edges with air between
-	// them, beside each other or one over the other, and nothing is ruled.
+	// them, and nothing is ruled.
 	const seams = (page) =>
 		page.evaluate(() => {
 			const cells = [...document.querySelectorAll('.cli .entry')];
@@ -199,12 +199,9 @@ describe('the space between commands', () => {
 		await withApp(async ({ page, submit }) => {
 			await submit('occur coffee');
 			await submit('occur tea');
-			// A `tail` answers with a table, which takes a row of its own
-			// however many columns there are — so there is certainly a seam
-			// here, whatever the first two entries did.
 			await submit('tail');
 			const three = await seams(page);
-			assert.ok(three.rows > 1, 'a table did not start a row of its own');
+			assert.equal(three.rows, 3, 'the three commands are not one under another');
 			assert.equal(three.framed, 3, 'a command is not framed');
 			assert.equal(three.ruled, 0, 'a row is ruled as well as framed');
 			assert.ok(three.air > 0, `the rows' frames touch: ${three.air}px`);
@@ -231,9 +228,8 @@ describe('the scrollback across a reload', () => {
 			assert.deepEqual(await echoes(), before.echoes, 'the scrollback did not come back');
 			assert.deepEqual(await stamps(page), before.stamps, 'the times did not come back');
 			assert.deepEqual(await app.outputs(), outputs, 'the output did not come back');
-			// `tail`'s table takes a row of its own, so there is one seam
-			// above it whatever the pane's width (da-5iyo).
-			assert.equal(await page.locator('.cli .entry.ruled').count(), 1);
+			// Two entries, one under the other, have one seam.
+			assert.equal(await page.locator('.cli .entry + .entry').count(), 1);
 
 			// Restored, not re-run: `tail` printed one coffee before the
 			// reload and would print it again — but a second execution would
