@@ -93,7 +93,8 @@
 	--output-ground: color-mix(in srgb, var(--ground), var(--tint) 45%);
 	/* Every outline, border and separator. */
 	--rule: hsl(var(--hue) calc(27.6% * var(--sat)) calc(22.7% + var(--shift)));
-	/* The app's one colour: a pane's title, a link, the thing that is chosen. */
+	/* The app's one color: a pane's title, a link, the thing that is chosen. Another database's accent
+	   repeats this formula, so change it there too: WelcomeText.svelte (`svg.own`), DbPicker.svelte (`accentOf`). */
 	--accent: hsl(var(--hue) calc(100% * max(var(--sat), 0.6)) 74.3%);
 	/* The accent under the pointer or the keyboard. */
 	--accent-bright: hsl(var(--hue) calc(100% * max(var(--sat), 0.6)) 83.9%);
