@@ -1,10 +1,10 @@
-// The fields widget's bar (da_q28eczaw, at its foot since da_cink4b6z): a sort and its reverse, list or pills, and a
+// The fields widget's bar (da_q28eczaw, at its foot since da_cink4b6z): a sort, its reverse, list or pills, and a
 // zoom, under the unfiltered list alone, with the one button at their right; each sort orders a fixture as it is defined, in either view, and every choice survives a reload.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { PHONE } from './support/layout.mjs';
+import { DESKTOP, PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -35,7 +35,7 @@ test('the bar sorts, reverses, draws pills, zooms to its ends, and keeps each ac
 			const bar = page.locator(`${W} .bar`);
 			const sort = bar.locator('[aria-label="sort"]');
 			await sort.waitFor();
-			assert.equal(await bar.locator('button').count(), 5, 'sort, view, smaller, bigger and the one button');
+			assert.equal(await bar.locator('button').count(), 6, 'sort, reverse, view, smaller, bigger and the one button');
 			const line = page.locator(`${W} input.filter`);
 			await line.fill('a');
 			await sort.waitFor({ state: 'detached' });
@@ -49,10 +49,14 @@ test('the bar sorts, reverses, draws pills, zooms to its ends, and keeps each ac
 				await page.locator(`${W} [role="menu"] [data-sort="${k}"]`).click();
 			};
 			const reverse = async () => {
-				await sort.click();
-				await page.locator(`${W} [role="menu"] [data-sort="reverse"]`).click();
-				await sort.click();
+				const button = bar.locator('[aria-label="reverse"]');
+				const was = await button.getAttribute('aria-pressed');
+				await button.click();
+				await until(() => button.getAttribute('aria-pressed'), (p) => p !== was);
 			};
+			await sort.click();
+			assert.equal(await page.locator(`${W} [role="menu"] button`).count(), 7, 'the menu holds more than the sorts');
+			await sort.click();
 			// Frecency is the CLI's own order (`fields --sort frecency`), equals alphabetical.
 			const frecency = JSON.parse((await app.run(['fields', '--json', '--sort', 'frecency'])).stdout)
 				.map((f) => f.field)
@@ -134,5 +138,118 @@ test('on a phone the bar stays under the scrolling list, its sort menu opens abo
 			assert.deepEqual(app.errors, []);
 		},
 		{ ...PHONE, home: 'fieldlist' }
+	);
+});
+
+test('⤒ and ⤓ jump to the ends, each disabled at its own, none with nothing to scroll; the place outlives a field’s page, a tab and a reverse, not a reload (da_ywo1y38h)', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			for (let i = 10; i < 50; i++) await app.run(['setup', `field${i}`, '--kind', 'moment']);
+			await app.redraw();
+			const row = (f) => page.locator(`${W} button.row[data-field="${f}"]`);
+			await row('field49').waitFor();
+			const list = page.locator(`${W} .list`);
+			const [up, down] = ['top', 'bottom'].map((end) => page.locator(`${W} [aria-label="to the ${end}"]`));
+			const enabled = (u, d) => until(async () => [await up.isEnabled(), await down.isEnabled()].join(), (s) => s === `${u},${d}`);
+			/** The field at the list's top edge, and how far under it. */
+			const top = () =>
+				list.evaluate((el) => {
+					const edge = el.getBoundingClientRect().top;
+					const r = [...el.querySelectorAll('[data-field]')].find((b) => b.getBoundingClientRect().bottom > edge);
+					return r && `${r.dataset.field} ${Math.round(r.getBoundingClientRect().top - edge)}`;
+				});
+
+			await enabled(false, true);
+			await down.click();
+			await enabled(true, false);
+			await up.click();
+			await enabled(false, true);
+			assert.match(await top(), /^field10 /);
+
+			// A filter that leaves nothing to scroll takes both; the place is back once it goes.
+			await list.evaluate((el) => el.scrollTo(0, 700));
+			await enabled(true, true);
+			const left = await top();
+			assert.doesNotMatch(left, /^field10 /);
+			const line = page.locator(`${W} input.filter`);
+			await line.fill('field49');
+			await up.waitFor({ state: 'detached' });
+			assert.equal(await down.count(), 0);
+			await line.fill('');
+			await enabled(true, true);
+			assert.equal(await top(), left);
+
+			// Into a field and back, by its page's ‹ and by the browser's back.
+			const field = left.split(' ')[0];
+			const next = `field${Number(field.slice(5)) + 2}`;
+			for (const back of [() => page.locator(`${W} [data-field-page] .back`).click(), () => page.goBack()]) {
+				await row(next).click();
+				await page.locator(`${W} [data-field-page="${next}"]`).waitFor();
+				await back();
+				await row(next).waitFor();
+				await enabled(true, true);
+				assert.equal(await top(), left);
+			}
+
+			// Another tab and back.
+			await page.evaluate(() => window.datum.shell.open('collect'));
+			await page.locator(`section.root > .content > .tab-body.behind ${W}`).waitFor({ state: 'attached' });
+			await page.evaluate(() => window.datum.shell.open('fieldlist'));
+			await page.locator(`section.root > .content > .tab-body:not(.behind) ${W}`).waitFor({ state: 'attached' });
+			assert.equal(await top(), left);
+
+			// Reversed, the same field is at the top; unscrolled, the list stays at its top.
+			const reverse = page.locator(`${W} [aria-label="reverse"]`);
+			await reverse.click();
+			await until(() => page.locator(`${W} [data-field]`).first().getAttribute('data-field'), (f) => f === 'field49');
+			assert.equal(await top(), left);
+			await up.click();
+			await enabled(false, true);
+			await reverse.click();
+			await until(top, (t) => t.startsWith('field10 '));
+
+			await list.evaluate((el) => el.scrollTo(0, 700));
+			await enabled(true, true);
+			await app.reload();
+			await row('field49').waitFor();
+			await enabled(false, true);
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, home: 'fieldlist' }
+	);
+});
+
+test('in a desktop’s modal the place outlives a field’s page and the modal shut (da_ywo1y38h)', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			for (let i = 10; i < 60; i++) await app.run(['setup', `field${i}`, '--kind', 'moment']);
+			await app.redraw();
+			const sheet = page.locator('dialog[data-place="fieldlist"]');
+			const open = () => page.evaluate(() => window.datum.shell.openPlace('fieldlist'));
+			const list = sheet.locator('.list');
+			const at = () => list.evaluate((el) => el.scrollTop);
+			await open();
+			await sheet.locator('[data-field="field59"]').waitFor();
+			await list.evaluate((el) => el.scrollTo(0, 500));
+			await until(() => sheet.locator('[aria-label="to the top"]').isEnabled(), Boolean);
+			const left = await at();
+			assert.ok(left > 100, 'the list does not scroll');
+
+			await sheet.locator('[data-field="field25"]').click();
+			await sheet.locator('[data-field-page="field25"] .back').click();
+			await sheet.locator('[data-field="field25"]').waitFor();
+			await until(at, (t) => t === left);
+
+			await page.evaluate(() => window.datum.history.settled());
+			await page.keyboard.press('Escape');
+			await sheet.waitFor({ state: 'detached' });
+			await open();
+			await sheet.locator('[data-field="field25"]').waitFor();
+			await until(at, (t) => t === left);
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...DESKTOP, home: 'collect' }
 	);
 });

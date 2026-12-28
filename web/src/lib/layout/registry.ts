@@ -889,7 +889,7 @@ Each tap runs a command, said the shortest way the field's aliases allow: \`F\` 
 		component: FieldsWidget,
 		guide: `Every field, alphabetical: its color, its name, its kind, how many entries it has and when the last was. Tap one to open its page.
 
-Over the list, the **sort**: A–Z, recency (last entry first), frequency (entries a week since the first), frecency (recent use weighing more, halving each week), number of entries, age (oldest first) or position (top to bottom, as collect stands them), with **reverse** to flip it; **list** or **pills**, the fields as collect draws them; and **−** and **+** to make them smaller or bigger. This device keeps each.
+Under the list, the **sort**: A–Z, recency (last entry first), frequency (entries a week since the first), frecency (recent use weighing more, halving each week), number of entries, age (oldest first) or position (top to bottom, as collect stands them), **reverse** to flip it; **list** or **pills**, the fields as collect draws them; and **−** and **+** to make them smaller or bigger. This device keeps each. In a list longer than its room, **⤒** and **⤓** jump to its ends, and it opens again where you left it.
 
 ## Tracking something new
 

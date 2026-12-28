@@ -18,9 +18,11 @@
 	the one row left.
 
 	Under the list, which scrolls above it, a bar (da_cink4b6z; vividn, 2026-12-22: «move the fields list buttons
-	(sort, zoom etc) to the bottom … (+ new field) part of this line on the right»): unfiltered, a sort and its
+	(sort, zoom etc) to the bottom … (+ new field) part of this line on the right»): unfiltered, a sort, its
 	reverse, list or pills (FieldChip, as collect draws them), and a zoom, each a setting of the caller's
 	(`onchange`); at its right, or alone and as wide as the bar over a filtered list, the one button.
+	In the list's corner, while it scrolls, ⤒ and ⤓ (da_ywo1y38h). Its place is kept for the session by the widget's
+	`key`: the field at its top, which a sort, a reverse, a view or a zoom keeps there too; an unscrolled list stays at its top.
 	Frequency is entries a week since the field's first entry (a week at least); number of entries the total.
 -->
 <script lang="ts" module>
@@ -32,6 +34,9 @@
 		const r = await run(tallyArgv());
 		if (r.code === 0) return new Map((JSON.parse(r.stdout) as Reads['tallyArgv']).map((t) => [t.key, t]));
 	}
+	/** Where a list was left: its scroll, and the field at its top (none unscrolled), `y` px under the top edge. */
+	type Place = { top: number; field?: string; y: number };
+	const places = new Map<string, Place>();
 	/** «12 entries · 3 h ago», or nothing until the tally has read the field. */
 	export function counted(tallies: Tallies, field: string): string {
 		const t = tallies.get(field);
@@ -62,6 +67,7 @@
 	import { read } from './SetupHome.svelte';
 
 	let {
+		key,
 		epoch = 0,
 		settings = {},
 		onchange,
@@ -70,6 +76,8 @@
 		query,
 		onpick
 	}: {
+		/** The widget whose place in the list this is; without one, no place outlives the picker. */
+		key?: string;
 		epoch?: number;
 		settings?: Record<string, unknown>;
 		onchange?: (moved: Record<string, unknown>) => void;
@@ -96,6 +104,7 @@
 	// The bar's own drawings, on the tab bar's 24×24 box; not in `ICONS`, whose every name a layout's icon menu offers.
 	const LENS = 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.2 15.2l5.3 5.3M7.5 10.5h6';
 	const DRAWN = {
+		reverse: 'M8 19V5M4.5 8.5 8 5l3.5 3.5M16 5v14M12.5 15.5 16 19l3.5-3.5',
 		sort: 'M7 5v14M3.5 15.5 7 19l3.5-3.5M13 6h8M13 12h6M13 18h4',
 		pills: 'M6.25 4.5h7a3.25 3.25 0 0 1 0 6.5h-7a3.25 3.25 0 0 1 0-6.5zM10.75 13.5h7a3.25 3.25 0 0 1 0 6.5h-7a3.25 3.25 0 0 1 0-6.5z',
 		smaller: LENS,
@@ -150,11 +159,11 @@
 	};
 	const sorted = $derived.by(() => {
 		const by = sort === 'az' ? undefined : rank[sort];
-		const key = (f: (typeof all)[number]) => {
+		const ranked = (f: (typeof all)[number]) => {
 			const n = by!(f);
 			return Number.isNaN(n) ? -Infinity : n;
 		};
-		const out = by ? [...all].sort((a, b) => key(b) - key(a)) : [...all];
+		const out = by ? [...all].sort((a, b) => ranked(b) - ranked(a)) : [...all];
 		return reverse ? out.reverse() : out;
 	});
 	const q = $derived((query ?? typed).trim());
@@ -164,6 +173,46 @@
 	const presets = $derived(q ? examples.filter((e) => !taken.has(e.field) && e.field.toLowerCase().includes(q.toLowerCase())) : []);
 	/** The field the text names, whatever its case: its own spelling first. */
 	const exact = $derived(fieldCalled(all, q)?.field);
+
+	let list = $state<HTMLElement>();
+	/** The heights of the list's box and of its fields, which say when its ends move. */
+	let boxed = $state(0), long = $state(0);
+	let atTop = $state(true), atEnd = $state(true);
+	let place: Place = untrack(() => places.get(key ?? '')) ?? { top: 0, y: 0 };
+	/** The scroll `restore` set: its own event is no scroll of the reader's. */
+	let put = NaN;
+	const under = (el: Element) => el.getBoundingClientRect().top - list!.getBoundingClientRect().top;
+	function see(): void {
+		if (!list) return;
+		atTop = list.scrollTop <= 0;
+		atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+	}
+	function scrolled(): void {
+		see();
+		if (!list?.clientHeight || q || list.scrollTop === put) return;
+		put = NaN;
+		const row = atTop ? undefined : [...list.querySelectorAll<HTMLElement>('[data-field]')].find((el) => under(el) + el.getBoundingClientRect().height > 0);
+		place = { top: list.scrollTop, field: row?.dataset.field, y: row ? under(row) : 0 };
+		if (key) places.set(key, place);
+	}
+	function restore(): void {
+		if (!list) return;
+		const row = place.field && list.querySelector(`[data-field="${CSS.escape(place.field)}"]`);
+		list.scrollTop = row ? list.scrollTop + under(row) - place.y : place.top;
+		put = list.scrollTop;
+	}
+	/** A sheet's list has no height until the sheet is shown, and scrolls nowhere. */
+	const drawn = $derived(mine.length > 0 && boxed > 0);
+	const scored = $derived(frecency.size > 0);
+	// Not on every new order: an entry logged moves its field, never the reader.
+	$effect(() => {
+		void [sort, reverse, pills, zoom, drawn, scored];
+		if (!q) untrack(restore);
+	});
+	$effect(() => {
+		void [boxed, long, zoom, q, presets.length];
+		see();
+	});
 
 	/** «ON/OFF · 12 entries · 3 h ago»: the kind alone until the tally has read the field. */
 	const about = (field: string, kind: string) => [verbOfKind(kind)?.label ?? kind, counted(tally, field)].filter(Boolean).join(' · ');
@@ -187,9 +236,9 @@
 
 <div class="fields">
 	<div class="body">
-		<div class="list">
+		<div class="list" bind:this={list} bind:clientHeight={boxed} onscroll={scrolled}>
 			{#if q}<h4>your fields · {mine.length} of {all.length}</h4>{/if}
-			<div class="entries" class:pills style:zoom>
+			<div class="entries" class:pills style:zoom bind:offsetHeight={long}>
 				{#each mine as f (f.field)}
 					{#if pills}
 						<FieldChip button={f} look={lookOf(f)} kind="show" title={about(f.field, f.shape.kind)} onclick={() => onpick(f.field, f.color)} />
@@ -211,6 +260,12 @@
 				{/each}
 			{/if}
 		</div>
+		{#if !(atTop && atEnd)}
+			<div class="ends">
+				<button type="button" class="command" aria-label="to the top" title="to the top" disabled={atTop} onclick={() => list?.scrollTo(0, 0)}>⤒</button>
+				<button type="button" class="command" aria-label="to the bottom" title="to the bottom" disabled={atEnd} onclick={() => list?.scrollTo(0, list.scrollHeight)}>⤓</button>
+			</div>
+		{/if}
 		{#if sorting && !q}
 			<div role="menu" aria-label="sort fields">
 				{#each Object.entries(SORTS) as [k, label] (k)}
@@ -218,17 +273,17 @@
 						onclick={() => ((sorting = false), onchange?.({ sort: k }))}>{label}</button
 					>
 				{/each}
-				<button type="button" role="menuitemcheckbox" aria-checked={reverse} data-sort="reverse"
-					onclick={() => onchange?.({ reverse: !reverse })}>reverse</button
-				>
 			</div>
 		{/if}
 	</div>
 	{#if !q || !readonly}
 		<div class="bar">
 			{#if !q}
-				<button type="button" class="command round" aria-label="sort" title="sort: {SORTS[sort]}{reverse ? ', reversed' : ''}" aria-haspopup="menu" aria-expanded={sorting} onclick={() => (sorting = !sorting)}
-					>{@render face(DRAWN.sort, `${sort === 'entries' ? sort : SORTS[sort]}${reverse ? ' ↑' : ''}`, 24)}</button
+				<button type="button" class="command round" aria-label="sort" title="sort: {SORTS[sort]}" aria-haspopup="menu" aria-expanded={sorting} onclick={() => (sorting = !sorting)}
+					>{@render face(DRAWN.sort, sort === 'entries' ? sort : SORTS[sort], 24)}</button
+				>
+				<button type="button" class="command round" aria-label="reverse" title="reverse" aria-pressed={reverse} onclick={() => onchange?.({ reverse: !reverse })}
+					>{@render face(DRAWN.reverse, 'reverse', 24)}</button
 				>
 				<button type="button" class="command round" aria-label="view" title="show as {other}" aria-pressed={pills} onclick={() => onchange?.({ view: other })}
 					>{@render face(pills ? ICONS.list : DRAWN.pills, other, 24)}</button
@@ -293,7 +348,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: start;
-		gap: 0.25rem 0.4rem;
+		gap: 0.25rem;
 	}
 
 	/* The commands widget's circles (app.css) at a thumb's size, their drawings at the tab bar's size and weight. */
@@ -306,6 +361,11 @@
 		inline-size: 22px;
 		block-size: 22px;
 		stroke-width: 1.8;
+	}
+
+	.bar [aria-label='reverse'][aria-pressed='true'] {
+		border-color: var(--accent);
+		color: var(--accent);
 	}
 
 	[role='menu'] {
@@ -340,8 +400,26 @@
 		content: '✓ ';
 	}
 
-	[role='menu'] [data-sort='reverse'] {
-		border-block-start: 1px solid var(--rule);
+	.ends {
+		position: absolute;
+		inset-block-end: 0.4rem;
+		inset-inline-end: 0.6rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.3rem;
+	}
+
+	.ends button {
+		inline-size: 36px;
+		block-size: 36px;
+		padding: 0;
+		font-size: 1.1rem;
+	}
+
+	/* Its ink alone: faded whole, the row under it would show through. */
+	.ends button:disabled {
+		opacity: 1;
+		color: color-mix(in srgb, var(--ink) 35%, var(--ground));
 	}
 
 	.entries {
@@ -410,8 +488,10 @@
 		white-space: nowrap;
 	}
 
+	/* As wide as its words where there is room; on a phone beside the five circles, on two lines rather than a row of its own. */
 	.track {
-		flex: 0 1 auto;
+		flex: 1 1 4.5rem;
+		max-inline-size: max-content;
 		margin-inline-start: auto;
 		min-block-size: 44px;
 		padding-inline: 0.6rem;
@@ -421,11 +501,12 @@
 		color: var(--page);
 		font: inherit;
 		font-size: 1rem;
+		line-height: 1.1;
 		cursor: pointer;
 	}
 
 	.track:only-child {
-		flex: 1;
+		max-inline-size: none;
 	}
 
 	.filter {

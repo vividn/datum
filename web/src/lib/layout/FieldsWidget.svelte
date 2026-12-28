@@ -23,10 +23,12 @@
 	import SetupHome from './SetupHome.svelte';
 
 	let {
+		// In a desktop's modal (PlaceModal.svelte) it is handed none.
+		key = 'modal',
 		epoch = 0,
 		settings = {},
 		onchange
-	}: { epoch?: number; settings?: Record<string, unknown>; onchange?: (moved: Record<string, unknown>) => void } = $props();
+	}: { key?: string; epoch?: number; settings?: Record<string, unknown>; onchange?: (moved: Record<string, unknown>) => void } = $props();
 
 	// A field's basics a load before this held and never wrote (./basics.ts), written now.
 	if (browser) recover();
@@ -75,7 +77,7 @@
 	{:else if paged}
 		{#key paged.field}<FieldPage button={paged} about={counted(tallies, paged.field)} {epoch} onback={() => closePage(() => setFieldPill(null))} />{/key}
 	{:else}
-		<FieldPicker bind:this={picker} query={barless ? undefined : filtering ? $text : ''} {epoch} {settings} {onchange} {tallies} onpick={(field, color) => openPage(field, () => setFieldPill(field, color))} />
+		<FieldPicker bind:this={picker} {key} query={barless ? undefined : filtering ? $text : ''} {epoch} {settings} {onchange} {tallies} onpick={(field, color) => openPage(field, () => setFieldPill(field, color))} />
 	{/if}
 </Pane>
 
