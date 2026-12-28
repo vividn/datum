@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
  */
 export async function holdFile(app) {
 	// A plain text file of the site, so no app of its own boots there.
+	// Only its commit is waited for: WebKit can sit 30 s short of `load` (da_kzf9y1hm).
 	const holder = await app.page.context().newPage();
-	await holder.goto(new URL('/llms.txt', app.page.url()).href);
+	await holder.goto(new URL('/llms.txt', app.page.url()).href, { waitUntil: 'commit' });
 	const held = await holder.evaluate(async () => {
 		const source = `onmessage = async (e) => {
 			if (e.data === 'go') { self.handle.close(); return postMessage('gone'); }
