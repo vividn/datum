@@ -89,7 +89,7 @@ laid out the same way.
   `--input-height` (3.25rem) on the shell. The input is one row — the mark,
   the clock with seconds at every width, which is the time pill once a time is chosen (`TimeBubble.svelte`, `onClock`,
   da_utq2we9i), a drag of which draws an axis of notches in its row's place with the time over it
-  (`TickAxis.svelte`, `#lib/ticks.ts`, da_ml33pn1s: logarithmic, to both edges of a phone's screen and as far on a wide one, 60 notches each way by minutes and 30 by any other step) and from now, by minutes and up to 30, sets a relative time, `-t -12m`, that
+  (`TickAxis.svelte`, `#lib/ticks.ts`, da_ml33pn1s: logarithmic, to both edges of a phone's screen and as far on a wide one, 60 notches each way by minutes and 30 by any other step) and from now, or from a relative time still settling, by minutes and up to 30, sets a relative time, `-t -12m`, that
   a minute later is the instant it stood for (`since`, `SETTLE_MS`, `#lib/cursor.ts`, da_xrp4pjsc), and, plain, a tap on which opens the time picker (`TimePicker.svelte`, one for
   the page, opened by `pickTime` in `#lib/cursor.ts`, da_k9wo9i8o), the dur bubble, which is the length and `-m`
   (`DurBubble.svelte`, da_soo21fn6), dragged on an axis of its own (`lengthAxis`, da_1j47wl8w: logarithmic to the left, 20 even minutes to the right), both left out of the line (`bubbled`), and on a phone with the ISO date in a

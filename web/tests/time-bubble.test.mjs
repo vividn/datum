@@ -295,6 +295,48 @@ test('a minute after the drag with nothing run, it is the instant it stood for, 
 		assert.equal(logged, at);
 	}, { ...PHONE, clock: HELD_AT + 20 * SECOND }));
 
+// da_9m4ia9lc, vividn, 2026-12-28: «second drag should still keep relative time».
+test('a second drag within the minute stays relative, and its own minute starts at its last notch', () =>
+	withApp(async (app) => {
+		const { page, clock } = app;
+		assert.equal(await dragTo(page, 3, -12), '-t -12m');
+		await clock.forward(30 * SECOND);
+		assert.equal(await dragTo(page, 3, -1), '-t -13m');
+		// 80 s after the first drag, 50 s after the second, past the turn of the minute.
+		await clock.forward(50 * SECOND);
+		await until(() => page.evaluate(() => Date.now()), (t) => t === HELD_AT + 80 * SECOND);
+		const [line, at] = await runs(app);
+		assert.equal(line, 'moment coffee -t -13m');
+		assert.equal(Math.floor(at / MINUTE), Math.floor((HELD_AT + 80 * SECOND) / MINUTE) - 13);
+	}, { ...PHONE, clock: HELD_AT }));
+
+test('a minute after the second drag it is that drag’s instant, and a drag from there is absolute', () =>
+	withApp(async ({ page, clock }) => {
+		await dragTo(page, 3, -12);
+		await clock.forward(40 * SECOND);
+		assert.equal(await dragTo(page, 3, -1), '-t -13m');
+		await clock.forward(65 * SECOND);
+		// The second was at 15:00:50.
+		await until(async () => (await pills(page))[0]?.text, (text) => text === '-t 14:47');
+		assert.equal(await dragTo(page, 3, -1), '-t 14:46');
+	}, { ...PHONE, clock: HELD_AT + 10 * SECOND }));
+
+test('a second drag by 5m lands on its marks, forward to now is none, and past 30m, by 15m or by seconds it is the time', () =>
+	withApp(async ({ page }) => {
+		for (const [i, n, says] of [[1, -1, '-t -15m'], [1, 1, '-t -10m'], [3, -18, '-t -30m'], [3, -19, '-t 14:29'], [3, 13, '-t +1m'], [0, -1, '-t 14:45'], [7, -1, '-t 14:47:59']]) {
+			await dragTo(page, 3, -12);
+			assert.equal(await dragTo(page, i, n), says);
+			await press(page);
+			await until(() => isSet(page), (n) => n === 0);
+		}
+		await dragTo(page, 3, -12);
+		const back = await finds(page, 3);
+		await back.to(12);
+		await until(() => over(page), (t) => t === 'now');
+		await back.up();
+		assert.deepEqual(await pills(page), []);
+	}, { ...PHONE, clock: HELD_AT }));
+
 test('a drag on the seconds is the time from its first notch', () =>
 	withApp(async ({ page }) => {
 		for (const [i, says] of [[6, '-t 14:59:50'], [7, '-t 14:59:59']]) {

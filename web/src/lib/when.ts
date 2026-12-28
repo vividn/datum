@@ -142,7 +142,8 @@ const [COARSE, RELATIVE] = [900, 1800];
 /**
  * The time as the clock's drag moves it (da_ml33pn1s), by notches of `step` seconds from where it is, back under none.
  * From now it says how far, `-12m`, up to 30 minutes, and by minutes is that, a relative time that
- * settles (`since`, da_xrp4pjsc); past that, or from a time chosen, the time, on the step's own marks: 20:43 back by 5m is 20:40, then 20:35.
+ * settles (`since`, da_xrp4pjsc), as it is from one still settling (da_9m4ia9lc); past that, or from a time chosen, the time.
+ * Both are on the step's own marks: 20:43 back by 5m is 20:40, then 20:35, and `-12m` is `-15m`.
  * A whole `day` chosen, it is a time on that day: back from its end, forward from its start (da_5ysq837x).
  */
 export function timeDrag(step: number, day: Date | null): Notches {
@@ -151,30 +152,35 @@ export function timeDrag(step: number, day: Date | null): Notches {
 	/** An entry selected, a time from now or none stays a shift, as `nudge`'s does. */
 	const shift = !day && get(selected).length && (!was || was.rel !== undefined);
 	const rel = (n: number) => (was?.rel ?? 0) - (n * step) / 60;
-	const fromNow = (n: number) => !day && (!was || was.rel === 0) && step < COARSE && Math.abs(n) * step <= RELATIVE;
+	/** Minutes back from now a drag that says how far starts at; one still settling, by minutes alone. */
+	const start = day ? undefined : !was || was.rel === 0 ? 0 : was.since && step >= 60 ? was.rel : undefined;
+	/** The mark `n` notches from `from`, itself in notches. */
+	const mark = (from: number, n: number) => (n < 0 ? Math.ceil : Math.floor)(from + n);
+	const far = (n: number) => (-mark((-(start ?? 0) * 60) / step, n) * step) / 60;
+	const fromNow = (n: number) => start !== undefined && step < COARSE && Math.abs(far(n)) * 60 <= RELATIVE;
 	const at = (n: number) => {
 		const ms = step * 1000;
 		if (fromNow(n)) {
 			const to = step < 60 ? 1000 : MINUTE;
-			return new Date(Math.floor(+now / to) * to + n * ms);
+			return new Date(Math.floor(+now / to) * to - far(n) * MINUTE);
 		}
 		const from = day ? +new Date(day.getFullYear(), day.getMonth(), day.getDate() + (n < 0 ? 1 : 0)) : +(was?.at ?? now);
-		return new Date((n < 0 ? Math.ceil : Math.floor)(from / ms + n) * ms);
+		return new Date(mark(from / ms, n) * ms);
 	};
 	return {
 		step: () => lengthArg(step / 60),
-		say: (n) => (shift ? farArg(rel(n)) : fromNow(n) ? farArg((-n * step) / 60) : when(at(n).toISOString())),
+		say: (n) => (shift ? farArg(rel(n)) : fromNow(n) ? (far(n) ? farArg(far(n)) : 'now') : when(at(n).toISOString())),
 		major(n) {
 			if (shift) return onMajor(step, Math.round(rel(n) * 60));
 			const to = at(n);
-			return onMajor(step, fromNow(n) ? n * step : to.getMinutes() * 60 + to.getSeconds());
+			return onMajor(step, fromNow(n) ? Math.round(far(n) * 60) : to.getMinutes() * 60 + to.getSeconds());
 		},
 		set(n) {
 			if (!n) return back();
 			if (day) setAllday(false);
 			if (shift) pointAt({ rel: rel(n), ...lengthOf(was), from: was?.from });
 			// By seconds it is the time at once.
-			else pointAt({ ...(fromNow(n) && step >= 60 ? { rel: rel(n), since: Date.now() } : { at: at(n), step: 1 }), ...lengthOf(was), from: was ? moved(was) : undefined });
+			else pointAt({ ...(fromNow(n) && step >= 60 ? { rel: far(n), since: Date.now() } : { at: at(n), step: 1 }), ...lengthOf(was), from: was ? moved(was) : undefined });
 		}
 	};
 }
