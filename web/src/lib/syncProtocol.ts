@@ -91,8 +91,8 @@ export type SyncEvent =
 	| { id: number; ok: true; value: unknown }
 	/** `busy`: a copy was in another session, no failure. */
 	| { id: number; ok: false; error: string; busy?: boolean }
-	/** Run `datum <argv>` for a session's store, and answer `{ ran }`. */
-	| { run: number; argv: string[]; stdin?: string }
+	/** Run `datum <argv>` for a session's store, and answer `{ ran }`. `peer`: whom the session is with, once it knows. */
+	| { run: number; argv: string[]; stdin?: string; peer?: string }
 	/** A session a peer dialed, which this endpoint served. */
 	| { served: string; report: SyncReport }
 	/** `peer`: who dialed, unless it failed before it connected. */

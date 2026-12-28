@@ -51,9 +51,12 @@ async function signedOut(app, { hint = false } = {}) {
 		window.__offered = false;
 		new MutationObserver(() => (window.__offered ||= !!document.querySelector('.make-one'))).observe(document.body, { subtree: true, childList: true });
 		const previous = window.datum.setRunner(async (argv, ...rest) => {
+			// The widget draws the admins once a `sync status` begun after it read them has answered too.
+			const listed = argv.includes('status') ? window.__listed : null;
 			const r = await previous(argv, ...rest);
+			window.__read = listed ?? window.__read;
 			if (!window.__admins || !argv.includes('chain') || !argv.includes('list') || !argv.includes('--json')) return r;
-			window.__read = window.__admins.length;
+			window.__listed = window.__admins.length;
 			return { ...r, stdout: JSON.stringify({ ...JSON.parse(r.stdout), admins: window.__admins }) };
 		});
 	});
@@ -63,7 +66,7 @@ async function signedOut(app, { hint = false } = {}) {
 let wrote = 0;
 /** The chain's admins as the widget reads them from here on, read again behind a write as a sync's are, and drawn. */
 async function arrive(app, admins) {
-	await app.page.evaluate((a) => ((window.__admins = a), (window.__read = null)), admins);
+	await app.page.evaluate((a) => ((window.__admins = a), (window.__read = window.__listed = null)), admins);
 	assert.equal((await app.run(['occur', 'tea', '-y', '-t', `10:0${wrote++ % 10}`])).code, 0);
 	await until(() => app.page.evaluate(() => window.__read), (n) => n === admins.length);
 	await app.page.locator(`${WIDGET} .protect[data-db="datum"][data-protected="${admins.length ? 'yes' : 'no'}"]`).waitFor();

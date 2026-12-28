@@ -1,6 +1,6 @@
-// One session applies into a page at a time (da-dwm2y), as into a native
+// A page's join has the page to itself (da-dwm2y), as an apply has a native
 // copy (da-h31wt), and a member refused meanwhile leaves the join's count
-// shown.
+// shown. Any other sessions run side by side (da_vyivb6v4).
 //
 // The page's join is held mid-apply (`datum.syncHoldApplyAfter`: its first
 // chunk applies, the next never ends). b, a member, learns of the page from
@@ -93,11 +93,10 @@ function countSessions() {
 	};
 }
 
-// After a big join the page dialed every member at once, and its CLI runs
-// one process at a time: each session's handshake and vector waited behind
-// another's apply or verify, minutes long, with nothing sent, and every
-// member but one timed out on it. A dial waits its turn now.
-test('a page pushing to two members runs one session at a time (da-dwm2y)', async () => {
+// Its CLI runs one process at a time, so a session waits behind another's
+// apply or verify: with nothing sent meanwhile, every member but one timed
+// out, and a page then ran one session at a time. It sends BUSYs now.
+test('a page pushing to two members has a session with both at once (da_vyivb6v4)', async () => {
 	const [a, b] = [await nativeCopy(relay), await nativeCopy(relay)];
 	try {
 		const first = a.spawn(['sync', 'chain', 'invite']);
@@ -118,7 +117,7 @@ test('a page pushing to two members runs one session at a time (da-dwm2y)', asyn
 				await app.page.evaluate(() => (window.__sessions.most = window.__sessions.open.size));
 				for (const t of ['0800', '0900', '1000']) await app.run(['occur', 'tea', '-t', t]);
 				await until(async () => [await a.count('tea'), await b.count('tea')], ([x, y]) => x === 3 && y === 3, 60_000);
-				assert.equal(await app.page.evaluate(() => window.__sessions.most), 1);
+				assert.equal(await app.page.evaluate(() => window.__sessions.most), 2);
 				assert.equal(await countOf(app, 'tea'), 3);
 			},
 			{ prepare: async (context) => (await relayed(relay)(context), context.addInitScript(countSessions)), syncTimeout: 20 }
@@ -229,12 +228,10 @@ function holdMatching() {
 
 const holdOn = (app, ...patterns) => app.page.evaluate((p) => (window.__holding = p), patterns);
 
-// A join the inviter admitted as it was cut short, its Welcome late on the
-// connection kept, reads «invite already used» when it tries again, and
-// dials plainly (da-gvia0). That dial meeting the inviter in a session with
-// another member was refused as busy, and the join ended on the invite's
-// words: it is a busy member, which the join tries again (da-fs1xs).
-test('a join whose plain dial meets the inviter busy tries again, and joins (da-fs1xs)', async () => {
+// An inviter in a session with another member refused a join as busy, or admitted
+// it with its Welcome late, and the join read «invite already used» (da-fs1xs):
+// it is served beside that session, however late its Welcome.
+test('a join that meets the inviter in a session with another member joins (da_vyivb6v4)', async () => {
 	const c = await nativeCopy(relay);
 	const prepare = async (context) => (await relayed(relay)(context), context.addInitScript(holdMatching));
 	try {
@@ -244,28 +241,19 @@ test('a join whose plain dial meets the inviter busy tries again, and joins (da-
 					async (b) => {
 						await a.run(['occur', 'left', '-t', '0800']);
 						assert.equal(await join(b, await offer(a)), 'joined');
-						// Made before c joins, so it names a alone.
 						const ticket = await offer(a);
 						const joined = await c.run(['sync', 'chain', 'join', await offer(a)]);
 						assert.equal(joined.code, 0, joined.stdout + joined.stderr);
 						await quiet(a, b);
-						// a admits b and holds its Welcome past the kept connection's wait.
-						await holdOn(a, 'pipe known$');
-						await holdOn(b, 'sync --as \\S+ pending-join$');
-						const again = join(b, ticket);
-						await until(() => holding(a), (n) => n > 0);
-						await new Promise((r) => setTimeout(r, 4000));
-						await a.page.evaluate(() => window.__release());
-						// b's next try reads its invite used, and asks whether it gave way.
-						await until(() => holding(b), (n) => n > 0, 30_000);
-						// a in a session with c as b dials it plainly.
-						await holdOn(a, 'pipe verify --peer');
+						await holdOn(a, 'pipe verify --peer', 'pipe known$');
 						const synced = c.run(['sync']);
 						await until(() => holding(a), (n) => n > 0, 30_000);
-						await b.page.evaluate(() => window.__release());
-						const early = await Promise.race([again, new Promise((r) => setTimeout(() => r(null), 3000))]);
+						const again = join(b, ticket);
+						// Past the kept connection's wait, 2.5 s.
+						await until(() => holding(a), (n) => n > 1, 30_000);
+						await new Promise((r) => setTimeout(r, 4000));
 						await a.page.evaluate(() => window.__release());
-						assert.equal(early ?? (await again), 'joined');
+						assert.equal(await again, 'joined');
 						await synced;
 					},
 					{ prepare }
@@ -277,8 +265,6 @@ test('a join whose plain dial meets the inviter busy tries again, and joins (da-
 	}
 });
 
-// The inviter serves one at a time, so it refuses one join as busy, or both
-// when their handshakes cross: each tries again, at a jittered wait.
 test('two pages joining one chain at once both join (da-tqg19)', async () => {
 	const prepare = relayed(relay);
 	await withWallClock(
@@ -326,11 +312,8 @@ const inFlight = async (app, copy) =>
 	}, await endpointOf(copy));
 const steered = async (context) => (await relayed(relay)(context), context.addInitScript(steerDials));
 
-// A page's dial to a member that is offline held its one session until its
-// connect timed out, and refused every member that dialed it meanwhile as
-// busy (da-gvia0). A dial arriving is a member online with something to
-// send: it takes the turn of a dial still connecting, which dials again at
-// its next.
+// A page's dial to a member that is offline waits until its connect times
+// out, and refused every member that dialed it meanwhile as busy (da-gvia0).
 test('a member dialing a page whose own dial is still connecting syncs (da-gvia0)', async () => {
 	const [a, c] = [await nativeCopy(relay), await nativeCopy(relay)];
 	try {
@@ -362,10 +345,9 @@ test('a member dialing a page whose own dial is still connecting syncs (da-gvia0
 	}
 });
 
-// The session that takes a dial's turn is one served before the dial is
-// past its handshake: a member dialing a page whose own dial is applying is
-// refused as busy, and the dial goes on.
-test('a page dial past its handshake is not given way (da-gvia0)', async () => {
+// A member dialing a page whose own dial to another is applying is served
+// beside it, and the dial goes on.
+test('a member dialing a page whose own dial is applying is served beside it (da_vyivb6v4)', async () => {
 	const [a, b] = [await nativeCopy(relay), await nativeCopy(relay)];
 	try {
 		const first = a.spawn(['sync', 'chain', 'invite']);
@@ -387,12 +369,8 @@ test('a page dial past its handshake is not given way (da-gvia0)', async () => {
 				await until(applying, (n) => n === 64);
 				// The first hears of the page from a, the second dials it.
 				assert.ok(await syncWithin(b, 60_000), 'b synced with a');
-				const r = await syncWithin(b, 60_000);
-				assert.ok(r, 'b waited on the page');
-				// Refused, and no failure: busy (da-h31wt).
-				assert.match(r.stdout + r.stderr, /datum\.day.*refused/);
-				assert.equal(r.code, 0, r.stdout + r.stderr);
-				await new Promise((r) => setTimeout(r, 6000));
+				b.spawn(['sync']);
+				await until(() => app.page.evaluate(() => Object.values(window.datum.sync.states().datum.peers).filter((p) => p.reach === 'online').length), (n) => n === 2);
 				assert.equal(await applying(), 64);
 			},
 			{ prepare: steered }
@@ -425,7 +403,7 @@ function busyRefusals() {
 		...d,
 		set(fn) {
 			d.set.call(this, function (e) {
-				if (/runs one at a time/.test(e.data?.error ?? '')) window.__busy.push(e.data.error);
+				if (/is joining a sync chain/.test(e.data?.error ?? '')) window.__busy.push(e.data.error);
 				return fn.call(this, e);
 			});
 		}

@@ -216,7 +216,7 @@ fn two_members_catching_a_copy_up_at_once_send_it_the_catch_up_once() {
         sa + sb
     );
     // A round wasted per session at most, the one d ended it on. Measured:
-    // 7,002 in 5 sessions; with no end (DATUM_SYNC_TEST_END=0), 10,004 in 2.
+    // 5,002 in 2 sessions, split between them (da_vyivb6v4).
     let bound = needed + (na + nb) * 500;
     assert!(
         sa + sb <= bound,
@@ -408,4 +408,86 @@ fn without_keepalives_the_first_sync_after_an_import_loses_its_peer() {
         "{}",
         String::from_utf8_lossy(&out.stdout)
     );
+}
+
+/// a and b holding the same 1,500 entries, and d, in their chain, none.
+fn two_ahead_of_one() -> (Copy, Copy, Copy) {
+    let (a, b, d) = (Copy::new(), Copy::new(), Copy::new());
+    for joiner in [&b, &d] {
+        let (mut inviting, ticket) = a.invite(&[]);
+        joiner.ok(&["sync", "chain", "join", &ticket]);
+        assert!(inviting.finish().0);
+    }
+    import(&a, 1500);
+    let _a = a.serve(&["sync", "run"]);
+    b.ok(&["sync"]);
+    assert_eq!(ops(&a), ops(&b));
+    (a, b, d)
+}
+
+/// The ops `sync`'s output `said` it got from `copy`.
+fn got_from(said: &str, copy: &Copy) -> usize {
+    let label = format!("u{}@", copy.port);
+    let line = said
+        .lines()
+        .find(|l| l.starts_with(&label) && l.contains("got "));
+    let line = line.unwrap_or_else(|| panic!("no session with {label}: {said}"));
+    let got = line.split("got ").nth(1).unwrap();
+    got.split(',').next().unwrap().parse().unwrap()
+}
+
+/// A catch-up is split over the members up (da_vyivb6v4): one that takes 40 ms an op brings a chunk or two, the other
+/// the most, and each op is sent about once, where both sent them all.
+#[test]
+fn the_faster_of_two_members_brings_the_most_of_a_catch_up() {
+    let (mut a, b, d) = two_ahead_of_one();
+    a.env.push(("DATUM_SYNC_TEST_SEND_DELAY_MS", "40"));
+    let runs = [&a, &b].map(|c| logged(c, &["sync", "run"], "run.log"));
+    let needed = ops(&a) - ops(&d);
+    let said = d.ok(&["sync"]);
+    let (slow, fast) = (got_from(&said, &a), got_from(&said, &b));
+    let to = format!("u{}@", d.port);
+    let sent = || [&a, &b].map(|c| sent_in(&log(c, "run.log"), &to));
+    until("both sessions end", Duration::from_secs(10), || {
+        sent().iter().all(|n| *n > 0)
+    });
+    let sent: usize = sent().iter().sum();
+    eprintln!("d lacked {needed}: got {slow} from the slow, {fast} from the fast; was sent {sent}");
+    assert!(fast > 2 * slow, "{said}");
+    assert!(sent < needed * 5 / 4, "sent {sent} for {needed}");
+    drop(runs);
+    assert_eq!(d.hash(), a.hash());
+}
+
+/// One of two members killed as it brings its chunk costs that chunk alone (da_vyivb6v4): the other brings it too, and
+/// d ends holding every op, once.
+#[test]
+fn a_member_lost_mid_catch_up_leaves_its_chunk_to_the_other() {
+    let (mut a, mut b, mut d) = two_ahead_of_one();
+    a.env.push(("DATUM_SYNC_TEST_SEND_DELAY_MS", "20"));
+    b.env.push(("DATUM_SYNC_TEST_SEND_DELAY_MS", "1"));
+    d.env.push(("DATUM_SYNC_TIMEOUT_S", "8"));
+    let lost = a.serve(&["sync", "run"]);
+    let _b = logged(&b, &["sync", "run"], "run.log");
+    let before = ops(&d);
+    let syncs = logged(&d, &["sync", "-v"], "sync.log");
+    until("d applies some", Duration::from_secs(30), || {
+        ops(&d) > before
+    });
+    assert!(ops(&d) < ops(&b), "the catch-up is still under way");
+    drop(lost);
+    let start = Instant::now();
+    while ops(&d) < ops(&b) {
+        assert!(
+            start.elapsed() < Duration::from_secs(45),
+            "d holds {} of {}:\n{}\n{}",
+            ops(&d),
+            ops(&b),
+            log(&d, "sync.log"),
+            log(&b, "run.log")
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    drop(syncs);
+    assert_eq!(d.hash(), b.hash());
 }

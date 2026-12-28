@@ -110,7 +110,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -132,8 +132,11 @@ use n0_future::StreamExt as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub mod split;
 #[cfg(all(target_family = "wasm", target_os = "unknown"))]
 pub mod web;
+
+use split::{Next, Part, Split};
 
 pub const ALPN: &[u8] = b"datum/sync/2";
 /// `datum sync diff`: what two copies hold differently, read-only.
@@ -175,9 +178,9 @@ fn asks() -> bool {
 
 /// Ops per apply — the first, where a store [`yields`](Store::yields).
 const CHUNK: usize = 64;
-/// The first round a copy whose store [`yields`](Store::yields) asks for, a
-/// page's: what arrives before its first apply, so in seconds on a phone.
-/// Each next round is sized by the clock, up to a [`ROUND`] (da-vvwzl).
+/// The first round a copy asks for: what arrives before its first apply, so
+/// in seconds on a phone, and a slow peer's share of a split catch-up. Each
+/// next round is sized by the clock, up to a [`ROUND`] (da-vvwzl, da_vyivb6v4).
 const FIRST_ROUND: usize = 4 * CHUNK;
 /// How long a chunk that yields may take and still double: a page open a
 /// few seconds keeps what it applied (da-vvwzl). A round may take four.
@@ -213,7 +216,15 @@ pub struct Ask {
     /// [`sizes`](Hello::sizes); none, a [`ROUND`] (da-vvwzl).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub round: usize,
+    /// The chunk it takes in place of the ops past `vector`, another peer
+    /// bringing the rest, where both say they [`splits`](Hello::splits).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<Part>,
 }
+
+/// A [`Part`] past every op: a session that waits on another's asks for
+/// nothing, and is not over. `u32`: a page's `usize`.
+const NOTHING: usize = u32::MAX as usize;
 
 fn is_zero(n: &usize) -> bool {
     *n == 0
@@ -258,12 +269,14 @@ pub trait Store {
     /// it is a filtered reader, the lines pass (da-u81u1) — and every
     /// signed op at a seq in `asked`, which it holds only provisionally.
     /// At most `limit` of them, the lowest by HLC (da-ymgiv), a round that
-    /// applies whole: each op's deps sort before it.
+    /// applies whole: each op's deps sort before it. The `skip` lowest stay
+    /// out: another peer brings them (da_vyivb6v4).
     async fn ops_since(
         &self,
         peer: &str,
         since: &Vector,
         asked: &Runs,
+        skip: usize,
         limit: usize,
     ) -> Result<Vec<String>>;
     /// Sign at most `n` of the entries no op covers as this copy's
@@ -761,6 +774,11 @@ struct Hello {
     /// ([`lead`], da_baqj2fba); a copy before it is sent none.
     #[serde(default)]
     leads: bool,
+    /// The dialer reads an [`Ask`]'s [`Part`], and a [`BUSY`] ahead of the
+    /// reply: a page in several sessions runs one process at a time
+    /// (da_vyivb6v4). A copy before it reads neither, and is sent neither.
+    #[serde(default)]
+    splits: bool,
     #[serde(flatten)]
     version: Version,
 }
@@ -806,6 +824,9 @@ enum Reply {
         /// As [`Hello`]'s.
         #[serde(default)]
         leads: bool,
+        /// As [`Hello`]'s.
+        #[serde(default)]
+        splits: bool,
         #[serde(flatten)]
         version: Version,
     },
@@ -976,6 +997,9 @@ pub struct Report {
     /// The peer reads an [`Ask`]'s `round`, as both handshakes said.
     #[serde(skip)]
     sizes: bool,
+    /// The peer reads an [`Ask`]'s [`Part`], as both handshakes said.
+    #[serde(skip)]
+    splits: bool,
     /// Ops received that this copy held already.
     #[serde(skip)]
     already_had: usize,
@@ -1028,6 +1052,7 @@ impl Report {
             sums: false,
             asks: false,
             sizes: false,
+            splits: false,
             already_had: 0,
             floor: None,
         }
@@ -1269,21 +1294,28 @@ async fn held<T>(
 /// twice the last ([`pace`]) — never over [`MAX_CHUNK`]. `size`
 /// is the session's: a round goes on at the size the last ended at, where
 /// each began at its first again, and a big catch-up paid a process a chunk
-/// eight times a round (da-dwm2y). Its [`progress`](Store::progress) is the session's too:
-/// `before` applied in its earlier rounds, of `of` in all.
+/// eight times a round (da-dwm2y). Its [`progress`](Store::progress) is the
+/// copy's, over every session open: `split`'s.
 async fn apply(
     store: &impl Store,
     s: &mut SendStream,
     ops: &[String],
     rep: &mut Report,
     (size, last): (&mut usize, &mut Option<Duration>),
-    (before, of): (usize, usize),
+    (split, by): (&Splitting, u64),
 ) -> Result<()> {
     if ops.is_empty() {
         return Ok(());
     }
     // Applying from the first chunk, which may be the whole round.
-    store.progress(before, of);
+    let progress = |n| {
+        let (done, of) = split.with(|s, _| {
+            s.done += n;
+            (s.done.min(s.of), s.of)
+        });
+        store.progress(done, of);
+    };
+    progress(0);
     // Test knob: the keepalives off (the mutation control).
     let keepalive = env::<u8>("DATUM_SYNC_TEST_KEEPALIVE") != Some(0);
     // The peer has read this round's last frame, and skips a BUSY: one as
@@ -1319,7 +1351,7 @@ async fn apply(
             false => pace(*size, took),
         };
         done += chunk.len();
-        store.progress(before + done, of);
+        progress(chunk.len());
         for why in &applied.refused {
             eprintln!("refused from {}: {why}", rep.label);
         }
@@ -1328,7 +1360,12 @@ async fn apply(
             rep.refused_why = applied.refused.into_iter().next();
         }
         (rep.held, rep.held_why) = (applied.held, applied.held_why);
-        rep.got += applied.applied;
+        // Counted for the session that brought it.
+        rep.got += split.with(|p, id| {
+            p.holds = applied.held;
+            p.brought(by, applied.applied);
+            p.credit(id)
+        });
         rep.already_had += applied.already_had;
         rep.conflicts += applied.conflicts;
     }
@@ -1393,6 +1430,32 @@ async fn sign(store: &impl Store, s: &mut SendStream, since: &Vector, n: usize) 
     }
 }
 
+/// A session's place in its copy's [`Split`], left as it ends.
+struct Splitting(String, u64);
+
+impl Splitting {
+    fn new(ep: &Endpoint) -> Self {
+        let ep = ep.id().to_string();
+        let id = keeper(&ep, |k| k.split.open());
+        Splitting(ep, id)
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Split, u64) -> T) -> T {
+        static START: LazyLock<n0_future::time::Instant> =
+            LazyLock::new(n0_future::time::Instant::now);
+        keeper(&self.0, |k| {
+            k.split.now = START.elapsed();
+            f(&mut k.split, self.1)
+        })
+    }
+}
+
+impl Drop for Splitting {
+    fn drop(&mut self) {
+        self.with(|s, id| s.close(id));
+    }
+}
+
 /// Swap ops until neither side's vector moves, then compare state hashes.
 async fn exchange(
     store: &impl Store,
@@ -1400,30 +1463,69 @@ async fn exchange(
     r: &mut RecvStream,
     dialer: bool,
     rep: &mut Report,
+    ep: &Endpoint,
 ) -> Result<()> {
+    let split = Splitting::new(ep);
     let size = if store.yields() { CHUNK } else { FIRST };
-    let (mut last, mut quiet, mut before, mut size, mut ends) = (None, 0, 0, size, false);
+    let (mut last, mut quiet, mut size, mut ends) = (None, 0, size, false);
     let mut n = 0;
-    // A copy that yields, a page, asks for a round it lands in seconds, and
-    // twice the last while one lands within four [`LANDS`] (da-vvwzl): a ROUND came whole before its first apply began, and a
-    // page closed meanwhile kept none of it.
-    let sizes = rep.sizes && store.yields();
+    // A copy asks for a round it lands in seconds, and twice the last while
+    // one lands within four [`LANDS`] (da-vvwzl): a ROUND came whole before its first apply began, and a
+    // page closed meanwhile kept none of it. A slow peer's stays small, and
+    // a fast one brings the rest. A native join has one peer, and a ROUND.
+    let sizes = rep.sizes && (store.yields() || !rep.redeemed);
     let mut asking = FIRST_ROUND.min(self::round());
     // How long the chunk and the round that last grew took.
     let (mut chunk_took, mut round_took) = (None, None);
     while quiet < MAX_ROUNDS {
         let began = n0_future::time::Instant::now();
-        // A peer before it is sent no `Ask`: no stub is read for it.
-        let mine = match rep.asks {
-            true => Ask {
-                round: if sizes { asking } else { 0 },
-                ..store.ask().await?
-            },
-            false => Ask {
-                vector: store.vector().await?,
-                ..Ask::default()
-            },
+        let most = match sizes {
+            true => asking.min(rep.round),
+            false => self::round(),
         };
+        let heard = last.as_ref().map(|(_, t): &(Ask, Ask)| &t.vector);
+        let mine = loop {
+            // A peer before it is sent no `Ask`: no stub is read for it.
+            let read = async {
+                match rep.asks {
+                    true => store.ask().await,
+                    false => Ok(Ask {
+                        vector: store.vector().await?,
+                        ..Ask::default()
+                    }),
+                }
+            };
+            let mut mine = match rep.waits {
+                true => busy(s, read).await?,
+                false => read.await?,
+            };
+            if ends {
+                break mine;
+            }
+            let (next, freed) = split.with(|p, id| {
+                let next = p.next(id, &mine.vector, heard, most, rep.splits && sizes);
+                (next, p.freed)
+            });
+            let round;
+            (mine.part, round) = match next {
+                Next::Ask(part, n) => (part, n),
+                // Nothing to ask for in a while: a round for nothing. Copies
+                // each waiting on the next would wait for good.
+                Next::Wait if began.elapsed() > LANDS => {
+                    let (base, skip) = (Vector::new(), NOTHING);
+                    (Some(Part { base, skip }), most)
+                }
+                Next::Wait => {
+                    while split.with(|p, _| p.freed) == freed && began.elapsed() <= LANDS {
+                        sleep(Duration::from_millis(50)).await;
+                    }
+                    continue;
+                }
+            };
+            mine.round = if sizes { round } else { 0 };
+            break mine;
+        };
+        let began = n0_future::time::Instant::now();
         match ends {
             true => put(s, END).await?,
             false if rep.asks => put_json(s, &mine).await?,
@@ -1448,11 +1550,18 @@ async fn exchange(
         };
         rep.vector = theirs.vector.clone();
         let round = (mine, theirs);
-        // Neither vector moved: the rounds asked may differ.
-        let held = |a: &Ask, b: &Ask| a.vector == b.vector && a.provisional == b.provisional;
-        if last
-            .as_ref()
-            .is_some_and(|(m, t): &(Ask, Ask)| held(m, &round.0) && held(t, &round.1))
+        // Neither vector moved: the rounds asked may differ. The chunks too
+        // where the copies hold the same, and nowhere else.
+        let same = round.0.vector == round.1.vector;
+        let held = |a: &Ask, b: &Ask| {
+            a.vector == b.vector && a.provisional == b.provisional && (same || a.part == b.part)
+        };
+        let nothing = |a: &Ask| a.part.as_ref().is_some_and(|p| p.skip == NOTHING);
+        let waiting = !same && (nothing(&round.0) || nothing(&round.1));
+        if !waiting
+            && last
+                .as_ref()
+                .is_some_and(|(m, t): &(Ask, Ask)| held(m, &round.0) && held(t, &round.1))
         {
             break;
         }
@@ -1470,10 +1579,14 @@ async fn exchange(
         // Counted as each goes, so a session cut short says what it cost.
         let (id, waits) = (&rep.id, rep.waits);
         let (sent, specs, records) = (&mut rep.sent, &mut rep.sent_specs, &mut rep.sent_records);
-        let theirs = &round.1;
+        let (theirs, none) = (&round.1, Runs::new());
         let send = async {
             store.preparing(n, 0);
-            let ops_since = store.ops_since(id, &theirs.vector, &theirs.provisional, out);
+            // A chunk is counted from its base, so no seq asked for apart shifts it.
+            let ops_since = match &theirs.part {
+                Some(p) => store.ops_since(id, &p.base, &none, p.skip, out),
+                None => store.ops_since(id, &theirs.vector, &theirs.provisional, 0, out),
+            };
             // To a peer that waits, the round's baselines are signed first,
             // a BUSY between their chunks, as the peer's ops are read.
             let ops = match waits {
@@ -1523,22 +1636,31 @@ async fn exchange(
         let full = rep.round > 0 && (ops >= out || lines.len() >= into);
         // A round the peer filled has more behind it, as many as its vector
         // holds past this copy's (da-dwm2y): a big catch-up says how far it
-        // is in all, not in this round. Never fewer than the round brought:
-        // a peer signing an import's baselines as the rounds go sends ops
-        // its vector did not yet hold.
+        // is in all, not in this round, nor in this session ([`Split::came`]).
         let more = rep.round > 0 && lines.len() >= into;
-        let left = match more {
-            true => lines
-                .len()
-                .max(ahead(&round.1.vector, &round.0.vector) as usize),
-            false => lines.len(),
-        };
+        let got = lines.len();
+        let now = split.with(|p, id| p.came(id, lines, &round.1.vector));
         if more {
             store.more();
         }
         let had = rep.already_had;
-        let sized = (&mut size, &mut chunk_took);
-        apply(store, s, &lines, rep, sized, (before, before + left)).await?;
+        // How long it took to come, and to apply where its turn is now.
+        let mut took = began.elapsed();
+        if let Some(lines) = now {
+            let sized = (&mut size, &mut chunk_took);
+            apply(store, s, &lines, rep, sized, (&split, split.1)).await?;
+            took = began.elapsed();
+        }
+        split.with(|p, id| p.filled(id, got));
+        while let Some((by, lines)) = split.with(|p, id| p.turn(id)) {
+            let sized = (&mut size, &mut chunk_took);
+            apply(store, s, &lines, rep, sized, (&split, by)).await?;
+            split.with(|p, _| p.applied());
+            if by == split.1 {
+                took = began.elapsed();
+            }
+        }
+        rep.got += split.with(|p, id| p.credit(id));
         // Test knob: no end (the mutation control).
         let end = env::<u8>("DATUM_SYNC_TEST_END") != Some(0);
         // The peer filled its round, and over half of it this copy held
@@ -1546,15 +1668,20 @@ async fn exchange(
         // op it lacks, which ended a round that held all it brought as though
         // it held it already, and the next session brought the same round
         // (da-vvwzl).
-        ends = end && rep.ends && more && 2 * (rep.already_had - had) > lines.len();
-        before += lines.len();
-        quiet += usize::from(!full);
+        ends = end && rep.ends && !rep.splits && more && 2 * (rep.already_had - had) > got;
+        quiet += usize::from(!full && !waiting);
         last = Some(round);
         if sizes {
-            let took = (began.elapsed(), more);
+            let took = (took, more);
             asking = grown(asking, took, &mut round_took, 4 * LANDS, self::round());
         }
     }
+    rep.got += split.with(|p, id| p.credit(id));
+    // What waited may have applied in another session since.
+    if split.with(|p, _| p.holds) == 0 {
+        (rep.held, rep.held_why) = (0, None);
+    }
+    drop(split);
     // A big history hashes for minutes on each side at once (da-0mwws).
     store.verifying();
     let (hash, now) = busy(s, async {
@@ -1978,6 +2105,7 @@ async fn session(
         boot: boot().into(),
         sizes: true,
         leads: true,
+        splits: true,
         version: store.version(),
     };
     // The connection kept from an earlier session with the peer, while it
@@ -2016,8 +2144,8 @@ async fn session(
         let opened = async {
             let (mut s, mut r) = conn.open_bi().await?;
             put_json(&mut s, &hello).await?;
-            let reply: Reply = get_json(&mut r, MAX_FRAME).await?;
-            Ok::<_, anyhow::Error>((s, r, reply))
+            let first = get(&mut r, MAX_FRAME).await?;
+            Ok::<_, anyhow::Error>((s, r, first))
         };
         // A kept connection's first reply is how the peer is reached: one
         // gone since waits the dial's limit, not the session's (da-c6v27);
@@ -2028,6 +2156,19 @@ async fn session(
                 within_of(limit, opened).await
             }
             None => opened.await,
+        };
+        // Reached, a peer that is busy says so before its reply: that takes
+        // as long as it takes, and an invite given up on was used (da_vyivb6v4).
+        // `get_json` skips every BUSY after the first.
+        let opened = match opened {
+            Ok((s, mut r, first)) if first == BUSY => {
+                let reply = get_json(&mut r, MAX_FRAME).await;
+                reply.map(|reply: Reply| (s, r, reply))
+            }
+            Ok((s, r, first)) => serde_json::from_slice(&first)
+                .map(|reply| (s, r, reply))
+                .map_err(Into::into),
+            Err(e) => Err(e),
         };
         match opened {
             Ok((s, r, reply)) => break (conn, using, s, r, reply),
@@ -2071,7 +2212,7 @@ async fn session(
         )
         .into());
     }
-    let (carried, _running, leads);
+    let (carried, _running, leads, splitting);
     let (label, added, met, round, waits, ends, sums, asks, keeps, crossing, sizes) = match reply {
         Reply::Welcome {
             label,
@@ -2088,9 +2229,10 @@ async fn session(
             boot: theirs,
             sizes,
             leads: led,
+            splits,
             version,
         } => {
-            leads = led;
+            (leads, splitting) = (led, splits);
             // Across a sync floor no entry op moves either way (da-ryhmi),
             // and membership does (da-52vdj): this copy's handshake records
             // the peer, a redeemer as joining through it, and then the two
@@ -2134,19 +2276,22 @@ async fn session(
             // admitted, so a join cut short before any op applies resumes
             // there (da-38eye).
             let admitted = async {
-                let added = store
-                    .handshake(
-                        &id,
-                        &label,
-                        &addr,
-                        invite.map(|r| r.secret),
-                        None,
-                        0,
-                        &version,
-                        None,
-                        true,
-                    )
-                    .await?;
+                let handshake = store.handshake(
+                    &id,
+                    &label,
+                    &addr,
+                    invite.map(|r| r.secret),
+                    None,
+                    0,
+                    &version,
+                    None,
+                    true,
+                );
+                // The acceptor skips a BUSY ahead of the first round's request.
+                let added = match crossing.is_none() && waits {
+                    true => busy(&mut s, handshake).await?,
+                    false => handshake.await?,
+                };
                 if left.is_some() {
                     store.leave(false).await?;
                 }
@@ -2198,6 +2343,7 @@ async fn session(
     rep.sums = sums;
     rep.asks = asks && self::asks();
     rep.sizes = sizes && rep.asks;
+    rep.splits = splitting && rep.sizes;
     // The floor's words, and whether the acceptor takes the records alone.
     if let Some((why, crosses)) = crossing {
         let done = match crosses {
@@ -2224,7 +2370,7 @@ async fn session(
         if invite.is_some() && leads {
             lead(store, &mut s, &mut r, true).await?;
         }
-        exchange(store, &mut s, &mut r, true, &mut rep).await
+        exchange(store, &mut s, &mut r, true, &mut rep, ep).await
     }
     .await;
     let gave = done.as_ref().is_err_and(|e| store.gives_way(e));
@@ -2293,6 +2439,8 @@ struct Keeper {
     relayed: bool,
     /// Each home relay whose last attempt failed, until it connects.
     relay_failed: BTreeSet<String>,
+    /// What its sessions share of a catch-up.
+    split: Split,
 }
 
 /// Every endpoint's [`Keeper`], by its id. One is never removed: a running
@@ -2495,6 +2643,7 @@ pub async fn diff(store: &impl Store, ep: &Endpoint, addr: EndpointAddr) -> Resu
         boot: String::new(),
         sizes: false,
         leads: false,
+        splits: false,
         version: store.version(),
     };
     put_json(&mut s, &hello).await?;
@@ -2677,6 +2826,9 @@ async fn answer(
         None => carried,
     };
     let _running = Running::new(ep, &id, &hello.boot, conn);
+    if hello.splits {
+        put(&mut s, BUSY).await?;
+    }
     // A diff admits no one: it answers a member this copy holds, redeems
     // no invite, and asks for no records to admit one it has not heard of.
     let diff = conn.alpn() == DIFF;
@@ -2730,8 +2882,8 @@ async fn answer(
             // dial to that peer, which carries both ways (da-gvia0).
             false if !diff && carried && hello.busy => Err((Why::Busy, anyhow!(CARRIED_WHY))),
             false if !diff && store.applying() => Err((Why::Busy, anyhow!(store.busy_why()))),
-            false => store
-                .handshake(
+            false => {
+                let handshake = store.handshake(
                     &id,
                     &hello.label,
                     &hello.addr,
@@ -2741,9 +2893,13 @@ async fn answer(
                     &hello.version,
                     records.as_deref(),
                     false,
-                )
-                .await
-                .map_err(|e| (e.downcast_ref::<Refusal>().map_or(Why::Other, |r| r.0), e)),
+                );
+                match hello.splits {
+                    true => busy(&mut s, handshake).await,
+                    false => handshake.await,
+                }
+                .map_err(|e| (e.downcast_ref::<Refusal>().map_or(Why::Other, |r| r.0), e))
+            }
         };
         // A member this copy has not heard of shows that it is one, once.
         match verdict {
@@ -2792,7 +2948,11 @@ async fn answer(
             return Err(e.context(Failed(Failure::Refused(kind), why)));
         }
     };
-    let (addrs, presence) = self::known(store).await;
+    let known_now = async { Ok(self::known(store).await) };
+    let (addrs, presence) = match hello.splits {
+        true => busy(&mut s, known_now).await?,
+        false => known_now.await?,
+    };
     let welcome = Reply::Welcome {
         label: store.label(),
         addr: ep.addr(),
@@ -2808,6 +2968,7 @@ async fn answer(
         boot: boot().into(),
         sizes: true,
         leads: true,
+        splits: true,
         version: store.version(),
     };
     put_json(&mut s, &welcome).await?;
@@ -2820,6 +2981,7 @@ async fn answer(
     rep.sums = hello.sums;
     rep.asks = hello.asks && asks();
     rep.sizes = hello.sizes && rep.asks;
+    rep.splits = hello.splits && rep.sizes;
     rep.kept = using.is_some();
     rep.rtt_ms = route(conn).map(|(_, ms)| ms);
     if diff {
@@ -2852,7 +3014,7 @@ async fn answer(
         if redeemed && hello.leads {
             lead(store, &mut s, &mut r, false).await?;
         }
-        exchange(store, &mut s, &mut r, false, &mut rep).await
+        exchange(store, &mut s, &mut r, false, &mut rep, ep).await
     };
     let done = match led.await {
         Ok(()) => {

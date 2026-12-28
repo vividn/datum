@@ -34,7 +34,7 @@ test('a pending join says it waits for its first sync, or why it was refused and
 	assert.match(refused, /^Could not join laptop’s sync chain: invite expired\. Ask laptop for a new link\.$/);
 });
 
-test('a page dials the member seen or synced last first, and one its last try never reached last (da-612uv)', async () => {
+test('the likeliest member to answer is the one seen or synced last first, and one its last try never reached last (da-612uv)', async () => {
 	const { likeliest } = await import('../src/lib/sync.ts');
 	const m = (endpoint, state, last_synced, last_seen) => ({ endpoint, state, last_synced, last_seen });
 	const order = (ms) => likeliest(ms).map((x) => x.endpoint);

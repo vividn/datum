@@ -92,6 +92,7 @@ pub mod account;
 mod admitting;
 mod carried;
 pub mod chain;
+mod cut;
 mod debug;
 mod diagnose;
 mod join;
@@ -3120,7 +3121,7 @@ impl Db {
         overlap: bool,
         peer: Option<&str>,
     ) -> Result<Vec<String>> {
-        self.sync_ops_round(since, &Runs::new(), overlap, peer, None)
+        self.sync_ops_round(since, &Runs::new(), overlap, peer, 0, None)
     }
 
     /// [`Db::sync_ops_since`], and with a `limit` only the `limit` of them
@@ -3130,13 +3131,17 @@ impl Db {
     /// `asked`, which the peer holds only provisionally
     /// ([`Db::sync_provisional`]), goes too, whatever `since` says; a stub
     /// held here goes nowhere (da-x5k3x). A request naming more than
-    /// [`provisional::MOST_ASKED`] runs is refused whole (da-f3ee1).
+    /// [`provisional::MOST_ASKED`] runs is refused whole (da-f3ee1). The
+    /// `skip` lowest stay out, another peer bringing them (da_vyivb6v4): copies
+    /// holding the same ops cut one `since` into the same chunks. A filtered
+    /// reader's lines are cut into none, so past the first there are none.
     pub fn sync_ops_round(
         &self,
         since: &BTreeMap<String, i64>,
         asked: &Runs,
         overlap: bool,
         peer: Option<&str>,
+        skip: usize,
         limit: Option<usize>,
     ) -> Result<Vec<String>> {
         // Refused whole, before anything is read, where it names too many.
@@ -3157,6 +3162,9 @@ impl Db {
             // `asked` goes unread here: a filtered reader is sent no `purged`
             // word, so it fills no stub to ask about, and waits on no gap.
             if let Some(filter) = peer.and_then(|p| served.filter(p)).filter(|_| !dissolved) {
+                if skip > 0 {
+                    return Ok(Vec::new());
+                }
                 let (lines, _) =
                     filtered_lines(tx, since, filter, &chain, own_only.then_some(&mine))?;
                 return Ok(lines);
@@ -3169,34 +3177,19 @@ impl Db {
             };
             let lacks = |e: &str, seq: i64| seq > since.get(e).copied().unwrap_or(0);
             let asks = |e: &str, seq: i64| merged.get(e).is_some_and(|r| holds(r, seq));
-            // The round's last HLC, read without the bodies: the value of the
-            // nth lowest, which no order of equal HLCs changes, and the round is
-            // every op at or below it, so ops that share it go together.
             // Each endpoint's ops from `since` on alone, by the primary key:
             // a small catch-up reads no other op (da-9ln3s).
             let endpoints = op_endpoints(tx)?;
             let from = |e: &str| since.get(e).copied().unwrap_or(0);
-            let cut = match limit {
-                Some(n) => {
-                    let mut stmt = tx.prepare(
-                        "SELECT seq, applied, hid, hlc FROM ops
-                         WHERE endpoint = ?1 AND seq BETWEEN ?2 AND ?3 AND applied IN (1, 2)",
-                    )?;
-                    let mut hlcs = Vec::new();
-                    for e in &endpoints {
-                        for [a, b] in spans(asked.get(e), from(e).saturating_add(1)) {
-                            let mut rows = stmt.query(params![e, a, b])?;
-                            while let Some(r) = rows.next()? {
-                                let (applied, hid): (i64, String) = (r.get(1)?, r.get(2)?);
-                                if serves(e, applied) && (hid == CHAIN_HID || !dissolved) {
-                                    hlcs.push(r.get::<_, String>(3)?);
-                                }
-                            }
-                        }
-                    }
-                    (n > 0 && hlcs.len() > n).then(|| hlcs.select_nth_unstable(n - 1).1.clone())
-                }
-                None => None,
+            let past = endpoints.iter().flat_map(|e| {
+                let spans = spans(asked.get(e), from(e).saturating_add(1));
+                spans.into_iter().map(move |s| (e.as_str(), s))
+            });
+            let goes = |e: &str, applied, hid: &str| {
+                serves(e, applied) && (hid == CHAIN_HID || !dissolved)
+            };
+            let Some((floor, cut)) = cut::cut(tx, past, goes, skip, limit)? else {
+                return Ok(Vec::new());
             };
             let (mut lines, mut purged, mut after) = (Vec::new(), Map::new(), 0);
             let mut dormant = Vec::new();
@@ -3223,6 +3216,9 @@ impl Db {
                 for row in more {
                     rows.push(row?);
                 }
+            }
+            if let Some(floor) = &floor {
+                rows.retain(|r| !matches!(r.3, 1 | 2) || r.5 > *floor);
             }
             let named = provisional::named_past(&rows, cut.as_deref())?;
             for (e, seq, body, applied, hid, hlc) in rows {

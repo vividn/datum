@@ -1,10 +1,8 @@
 // A page's first sync after a load reaches the live member in seconds
-// (da-612uv). It runs one session at a time (da-dwm2y), so the order and the
-// limit of each dial decide the wait: it dialed in join order, the first
-// admitted first, and gave each the idle limit, so one offline member that
-// joined first cost a minute before the live one. Now the member seen last
-// goes first, one its last try never reached goes last, and a dial a person
-// waits on reaches its member in 5 s, as `datum sync`'s (da-75rbi).
+// (da-612uv). It ran one session at a time, in join order, and gave each the
+// idle limit, so one offline member that joined first cost a minute before the
+// live one. Now it dials all at once (da_vyivb6v4), and a dial a person waits
+// on reaches its member in 5 s, as `datum sync`'s (da-75rbi).
 //
 // `syncTimeout: 30` is the idle limit here, the minute production waits, so
 // the old order would wait 30 s for a, offline, before it dialed b.
