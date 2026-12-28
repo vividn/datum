@@ -731,7 +731,7 @@ export interface Reads {
 	aliasesArgv: Alias[];
 	conflictsArgv: Conflicted[];
 	refsArgv: Refs;
-	entryDocsArgv: { docs: Pick<EntryDoc, 'hid' | 'shape' | 'field' | 'field_color' | 'time' | 'dur_seconds' | 'previous_state' | 'previous_state_color'>[] };
+	entryDocsArgv: { docs: Pick<EntryDoc, 'hid' | 'shape' | 'field' | 'field_color' | 'time' | 'dur_seconds' | 'previous_state' | 'previous_state_color' | 'following_state' | 'following_state_color'>[] };
 	tailArgv: TailListing;
 	geometryArgv: DayviewJson;
 	/** Each day's data layer, or its digest, by days back. */

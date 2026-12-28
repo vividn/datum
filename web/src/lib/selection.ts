@@ -12,7 +12,7 @@
 import type { Pill, PillSection } from './bar.js';
 import { argumentsOf, fits, logs, pillWord, type Grammar, type Takes } from './commands.js';
 import type { EchoDoc } from './echo.js';
-import { isStatusState, stateLabel } from './fields.js';
+import { isStatusState, stateLabel, stripes } from './fields.js';
 import { formatDur } from './stats.js';
 import { shellSplit } from './shellSplit.js';
 
@@ -84,7 +84,7 @@ const drawn = (hids: string[], refs: Refs): PillSection[] =>
 export const hidPill = (hids: string[], locked = false, refs: Refs = {}): Pill | null =>
 	hids.length ? { id: 'hid', kind: 'hid', text: hids.join(','), locked, sections: drawn(hids, refs) } : null;
 
-/** An entry as `get --show json` says it: its echo, and its time, length and state before it (da_z5tzbnl4). */
+/** An entry as `get --show json` says it: its echo, and its time, length and the states around it (da_z5tzbnl4). */
 export interface EntryDoc extends EchoDoc {
 	/** RFC 3339 at the offset it was logged at; null for an untimed one. */
 	time: string | null;
@@ -92,26 +92,33 @@ export interface EntryDoc extends EchoDoc {
 	/** `"IGNORED"` where the field was not tracked, null for an untimed entry. */
 	previous_state: unknown;
 	previous_state_color: string | null;
+	/** What goes on past the entry, on the same rules. */
+	following_state: unknown;
+	following_state_color: string | null;
 }
 
 const stateWord = (s: unknown): string =>
 	s === null || s === undefined ? '' : s === true ? 'on' : s === false ? 'off' : Array.isArray(s) ? s.map(stateWord).join(',') : (stateLabel(s) ?? '');
 
-/** Whether the field was in a state before the entry: tracked, and not off. */
-const wasIn = (d: EntryDoc): boolean => !!d.previous_state && !isStatusState(d.previous_state);
+/** A state's colors, a multi-state's one each (`states` is the field's `stateColors`), or null where the field is in none: off, or not tracked. */
+function colorsOf(state: unknown, color: string | null | undefined, field: string, states: Record<string, string>): string[] | null {
+	if (!state || isStatusState(state)) return null;
+	return Array.isArray(state) ? state.map((s) => (s === false ? 'transparent' : (states[stateWord(s)] ?? field))) : [color ?? field];
+}
 
 const clockOf = (d: EntryDoc): string => (d.shape === 'ALLDAY' ? (d.info_time ?? '') : (d.time?.slice(11, 16) ?? ''));
 
 /** Minutes under 100 of them (vividn's `<-90m`), else as the CLI spells a length. */
 const lengthOf = (secs: number): string => (secs % 60 || secs >= 6000 ? formatDur(secs) : `${secs / 60}m`);
 
-/** The entry pill's words: the field, the state after it, and the line under them. */
+/** The entry pill's two lines: the field and the state after it, and the time; a change's state stands before its time (da_klr7u6jb). */
 export function entryWords(docs: EntryDoc[]): { field: string; state: string; when: string } {
 	const [d] = docs;
 	if (docs.length === 1) {
-		const from = d.shape === 'CHANGE' && wasIn(d) ? `from ${stateWord(d.previous_state)} · ` : '';
-		const dur = d.shape === 'PERIOD' && d.dur_seconds ? `  ←${lengthOf(d.dur_seconds)}` : '';
-		return { field: d.field ?? '', state: stateWord(d.state), when: from + clockOf(d) + dur };
+		const [field, state] = [d.field ?? '', stateWord(d.state)];
+		if (d.shape === 'CHANGE') return { field, state: '', when: [state, clockOf(d)].filter(Boolean).join(' ') };
+		const dur = d.shape === 'PERIOD' && d.dur_seconds ? ` ←${lengthOf(d.dur_seconds)}` : '';
+		return { field, state, when: clockOf(d) + dur };
 	}
 	const fields = [...new Set(docs.map((e) => e.field))];
 	const times = docs.filter((e) => e.time).sort((a, b) => Date.parse(a.time!) - Date.parse(b.time!)).map(clockOf);
@@ -120,18 +127,31 @@ export function entryWords(docs: EntryDoc[]): { field: string; state: string; wh
 		: { field: fields.join(', '), state: '', when: [...new Set([times[0], times.at(-1)])].filter(Boolean).join(' – ') };
 }
 
+/** The colors a change's state fills the pill with, inside a rim of its field's; null for any other entry. */
+export const entryFill = (d: EntryDoc, states: Record<string, string>): string[] | null =>
+	d.shape === 'CHANGE' ? colorsOf(d.state, d.state_color, d.field_color ?? 'var(--accent)', states) : null;
+
 /**
- * The entry pill's picture: a dot, a period's block, or what stands before and after the entry's
- * instant, null where that is the bare baseline. No picture (null) where the entry has none to draw.
+ * The entry pill's picture: a dot, or its blocks from left to right, each a CSS background (a multi-state's its stripes),
+ * null where that is the bare baseline. A period's stands between what is before and after it; any other entry's two are
+ * before and after its instant, which is the last one's left edge in both. No picture (null) where the entry has none to draw.
  */
-export type EntryPicture = { dot: string } | { period: string } | { before: string | null; after: string | null };
-export function entryPicture(d: EntryDoc): EntryPicture | null {
+export type EntryPicture = { dot: string } | { blocks: (string | null)[] };
+export function entryPicture(d: EntryDoc, states: Record<string, string>): EntryPicture | null {
 	const field = d.field_color ?? 'var(--accent)';
-	const before = wasIn(d) ? (d.previous_state_color ?? field) : null;
+	const block = (state: unknown, color: string | null | undefined) => {
+		const colors = colorsOf(state, color, field, states);
+		return colors && stripes(colors);
+	};
+	const [before, during, after] = [
+		block(d.previous_state, d.previous_state_color),
+		block(d.state, d.state_color),
+		block(d.following_state, d.following_state_color)
+	];
 	if (d.shape === 'MOMENT') return { dot: field };
-	if (d.shape === 'PERIOD') return d.state === false ? null : { period: d.state_color ?? field };
-	if (d.shape === 'ON/OFF') return d.state ? { before: null, after: d.state_color ?? field } : { before: before ?? field, after: null };
-	if (d.shape === 'CHANGE') return { before, after: d.state_color ?? null };
+	if (d.shape === 'PERIOD') return d.state === false ? null : { blocks: [before, during ?? field, after] };
+	if (d.shape === 'ON/OFF') return { blocks: d.state ? [null, during] : [before ?? field, null] };
+	if (d.shape === 'CHANGE') return { blocks: [before, during] };
 	return null;
 }
 

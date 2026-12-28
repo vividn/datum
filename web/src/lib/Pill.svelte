@@ -32,7 +32,13 @@
 	is not necessary». So: the ref on a dark stub, a picture of the entry in
 	its states' colors, and its field, state and time (`entryWords` and
 	`entryPicture`, #lib/selection.ts); several entries are one pill with no
-	picture. What goes on the line is still the hid. Until datum has said the
+	picture. Then, 2026-12-28 (da_klr7u6jb): «their height is fine, but much
+	too wide»; «condense the text better, so that it utilizes the vertical
+	space of the pill more»; for a change with a state, «show field in the
+	upper line, and have the pill have an outer layer that is the color of the
+	field and then the main part of the fill shows the state color» (`--rim`
+	and `--fill`); «the actual ref (e.g. _3) is very difficult to see
+	currently». What goes on the line is still the hid. Until datum has said the
 	entries (`entries`, #lib/bar.ts) it is the stub alone.
 
 	POINTED, it is no pill but a section of the prompt (da_ljl0j4av): a chosen
@@ -54,12 +60,14 @@
 	somewhere else sets that number for itself.
 -->
 <script lang="ts">
+	import { fieldInk } from './ansi.js';
 	import { dropSection, entries, fieldPill, pills, removePill, sectionsOf, toggleLockPill, type Pill } from './bar.js';
 	import { hidsOf, isLength, saysKey } from './commands.js';
+	import { inkOver, stripes } from './fields.js';
 	import { holds } from './hold.js';
 	import { fields } from './layout/engine.js';
 	import LengthArrow from './LengthArrow.svelte';
-	import { entryPicture, entryWords, same } from './selection.js';
+	import { entryFill, entryPicture, entryWords, same } from './selection.js';
 	import { shellSplit } from './shellSplit.js';
 	import StateParts from './StateParts.svelte';
 
@@ -94,9 +102,17 @@
 		return all.filter((d) => !!d).length === all.length ? all.map((d) => d!) : [];
 	});
 	const words = $derived(docs.length ? entryWords(docs) : null);
-	const drawn = $derived(docs.length === 1 ? entryPicture(docs[0]) : null);
+	/** One entry's field's states, each in its color. */
+	const stateColors = $derived($fields.find((b) => b.field === docs[0]?.field)?.stateColors ?? {});
+	const drawn = $derived(docs.length === 1 ? entryPicture(docs[0], stateColors) : null);
+	const fill = $derived(docs.length === 1 ? entryFill(docs[0], stateColors) : null);
 	/** An entry's is its field's, and the ink's where they are several fields'. */
 	const entryColor = $derived(docs.length ? (docs.every((d) => d.field === docs[0].field) ? docs[0].field_color : 'var(--ink)') : undefined);
+	/** Read against what the words stand on: a change's state, or the field. */
+	const entryInk = $derived.by(() => {
+		const under = (fill ?? [entryColor]).filter((c) => c?.startsWith('#')) as string[];
+		return under.length ? inkOver(...under) : undefined;
+	});
 	/** A field's is its listing's now (da_vv2pt60n), read here: a write spends the very pill it took, so none is replaced to recolor it. */
 	const button = $derived($fields.find((b) => b.field === (pill.kind === 'field' ? pill.text : $fieldPill)));
 	/** A pointed state's name, and its states where it is several, each a listed one. */
@@ -128,6 +144,9 @@
 	style:--last={parts?.at(-1)?.color}
 	style:--chars={pointed ? [...pill.text].length : undefined}
 	style:--pill={color}
+	style:--fill={fill && stripes(fill)}
+	style:--rim={fill && color}
+	style:--over={entryInk}
 	data-pill={pill.id}
 	title={context ? `narrowed to ${pill.text}` : undefined}
 	use:holds={{ run: closes ? undefined : () => toggleLockPill(pill.id), still: true }}
@@ -141,12 +160,10 @@
 			>{#if context}<svg class="glyph funnel" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
 					><path d="M2 3h12l-4.5 5.5V13l-3-1.5v-3z" /></svg
 				>{/if}{#if isLength(pill) && !keyed}<LengthArrow ahead={pill.text.startsWith('+')} />{/if}<span class="label"
-				style:color={docs.length > 1 ? docs[i]?.field_color : undefined}>{#if parts}<StateParts {parts} />{:else}{keyed ? 'dur=' : ''}{section.text}{/if}</span
-			>{#if !section.rest}{#if drawn}<svg class="window" viewBox="0 0 64 40" aria-hidden="true" focusable="false"
-						><path class="base" d="M0 20H64" />{#if 'dot' in drawn}<circle cx="32" cy="20" r="8" fill={drawn.dot} />{:else if 'period' in drawn}<rect
-								x="14" y="8" width="34" height="24" fill={drawn.period} /><path class="tick" d="M49 4V36" />{:else}{#if drawn.before}<rect
-									x="0" y="8" width="31" height="24" fill={drawn.before} />{/if}{#if drawn.after}<rect x="33" y="8" width="31" height="24" fill={drawn.after} />{/if}<path
-								class="tick" d="M32 4V36" />{/if}</svg
+				style:color={docs.length > 1 && docs[i].field_color ? fieldInk(docs[i].field_color!) : undefined}>{#if parts}<StateParts {parts} />{:else}{keyed ? 'dur=' : ''}{section.text}{/if}</span
+			>{#if !section.rest}{#if drawn}<span class="window" aria-hidden="true"
+						>{#if 'dot' in drawn}<i class="dot" style:background={drawn.dot}></i>{:else}{#each drawn.blocks as block}<i style:background={block}
+								></i>{/each}{/if}</span
 					>{/if}{@render saying()}{#if closes}<span class="x" aria-hidden="true">×</span>{:else if locked}{@render lock()}{/if}{/if}</button
 		>{/each}{#if docs.length > 1}<button
 			type="button"
@@ -364,13 +381,15 @@
 		background: color-mix(in srgb, var(--page) 20%, transparent);
 	}
 
-	/* THE ENTRY PILL: 48px, its picture 40 of them, so the pill is a thin rim
+	/* THE ENTRY PILL: 48px, its picture 36 of them, so the pill is a thin rim
 	   round it, in the input's 52px row (`--input-height`, routes/+layout.svelte). */
 	.pill.entry {
 		position: relative;
 		align-items: stretch;
 		max-inline-size: 100%;
 		block-size: 48px;
+		color: var(--over, var(--page));
+		background: var(--fill, var(--pill));
 	}
 
 	.pill.entry button {
@@ -390,22 +409,22 @@
 		display: flex;
 		align-items: center;
 		align-self: stretch;
-		padding-inline: 14px 9px;
+		padding-inline: 10px 5px;
 		border-right: 2px dashed var(--pill);
-		font-size: 13px;
 	}
 
+	/* The page's own ink on its own ground, which reads whatever the field's color. */
 	.pill.entry .label,
 	.pill.entry .comma {
-		background: color-mix(in srgb, var(--page) 82%, transparent);
-		color: var(--pill);
+		background: var(--page);
+		color: var(--ink-bright);
+		font-size: 16px;
+		font-weight: 700;
 	}
 
 	.pill.entry .comma {
 		display: flex;
 		align-items: center;
-		color: var(--ink);
-		font-size: 13px;
 		white-space: pre;
 	}
 
@@ -418,35 +437,50 @@
 		border-right: none;
 	}
 
+	/* Framed, as a block may be the pill's own color; the baseline shows where one is null. */
 	.window {
+		box-sizing: border-box;
+		display: flex;
 		flex: none;
-		inline-size: 64px;
-		block-size: 40px;
-		margin-inline-start: 4px;
-		border-radius: 9px;
-		background: var(--page);
+		border: 2px solid var(--page);
+		inline-size: 40px;
+		block-size: 36px;
+		margin-inline-start: 5px;
+		border-radius: 8px;
+		overflow: hidden;
+		background: linear-gradient(color-mix(in srgb, var(--ink) 35%, transparent) 0 0) center / 100% 1.5px no-repeat var(--page);
 	}
 
-	.window path {
-		stroke: var(--ink);
-		stroke-opacity: 0.35;
-		stroke-width: 1.5;
+	.window i {
+		flex: 1;
 	}
 
-	.window .tick {
-		stroke: #fff;
-		stroke-opacity: 1;
-		stroke-width: 2;
+	/* A period's own block, between the two states around it. */
+	.window i:nth-child(2):not(:last-child) {
+		flex: 2;
+	}
+
+	/* The entry's instant. */
+	.window i:last-child:not(.dot) {
+		border-inline-start: 2px solid #fff;
+	}
+
+	.window .dot {
+		flex: none;
+		margin: auto;
+		inline-size: 16px;
+		block-size: 16px;
+		border-radius: 50%;
 	}
 
 	/* Cut short where the pill has less room than it wants (collect's card), so the × stays in view. */
 	.said {
 		display: grid;
 		min-inline-size: 0;
-		gap: 3px;
-		padding-inline: 9px 16px;
+		padding-inline: 6px 11px;
 		text-align: start;
-		font-size: 19px;
+		font-size: 15px;
+		line-height: 19px;
 	}
 
 	.said > span {
@@ -456,8 +490,6 @@
 
 	.said .when {
 		font-size: 14px;
-		opacity: 0.78;
-		white-space: pre;
 	}
 
 	.pill.entry .glyph,
@@ -466,20 +498,27 @@
 		margin-inline-end: 14px;
 	}
 
-	/* The locked ring goes over the stub and the picture. */
+	/* A rim in the field's color, wider round a change's state, and the locked ring outside it, go over the stub and the picture. */
 	.pill.entry.locked {
 		box-shadow: none;
 	}
 
-	.pill.entry.locked::after {
+	.pill.entry::after {
 		content: '';
 		position: absolute;
 		inset: 0;
 		border-radius: inherit;
 		box-shadow:
-			inset 0 0 0 2px var(--ink-bright),
-			inset 0 0 0 4px var(--page);
+			inset 0 0 0 2px var(--pill),
+			inset 0 0 0 4px var(--rim, transparent);
 		pointer-events: none;
+	}
+
+	.pill.entry.locked::after {
+		box-shadow:
+			inset 0 0 0 2px var(--ink-bright),
+			inset 0 0 0 4px var(--page),
+			inset 0 0 0 6px var(--rim, transparent);
 	}
 
 	/* The whole of a section, its point too. */

@@ -110,7 +110,7 @@ fn print_entries(
             // document, whatever else it shows: that is the one annotated.
             if output.show == crate::render::Show::Json {
                 crate::render::json_echo::annotate_last("author", serde_json::json!(author()?));
-                // Its time, length and state before it, as `tail --json` says
+                // Its time, length and the states around it, as `tail --json` says
                 // them: what datum.day draws an entry's pill from (da_z5tzbnl4).
                 let one = std::slice::from_ref(entry);
                 let ctx = ctxs.get(i..=i);
@@ -122,6 +122,11 @@ fn print_entries(
                     annotate_last(
                         "previous_state_color",
                         serde_json::json!(row.previous_state_color),
+                    );
+                    annotate_last("following_state", row.following_state);
+                    annotate_last(
+                        "following_state_color",
+                        serde_json::json!(row.following_state_color),
                     );
                 }
             }

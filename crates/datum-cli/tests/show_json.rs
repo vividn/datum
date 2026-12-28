@@ -691,9 +691,9 @@ fn a_dry_run_is_a_dryrun_doc_with_its_time_and_length() {
 }
 
 /// da_z5tzbnl4: `get`'s document says the entry's time, its length and the
-/// state before it as `tail --json` does, which datum.day draws its pill from.
+/// states around it as `tail --json` does, which datum.day draws its pill from.
 #[test]
-fn get_says_the_time_the_length_and_the_state_before() {
+fn get_says_the_time_the_length_and_the_states_around() {
     let env = Env::new();
     env.run(&["change", "activity", "work", "-t", "2026-03-16T09:00:00Z"]);
     env.run(&["change", "activity", "lunch", "-t", "2026-03-16T12:30:00Z"]);
@@ -708,7 +708,13 @@ fn get_says_the_time_the_length_and_the_state_before() {
     for field in ["activity", "run", "book"] {
         let row = row(field);
         let doc = &env.docs(&["get", row["hid"].as_str().unwrap(), "--show", "json"])[0];
-        for key in ["dur_seconds", "previous_state", "previous_state_color"] {
+        for key in [
+            "dur_seconds",
+            "previous_state",
+            "previous_state_color",
+            "following_state",
+            "following_state_color",
+        ] {
             assert_eq!(doc[key], row[key], "{field} {key}");
         }
         // An untimed row's `time` there is the one it was made at.
@@ -716,5 +722,6 @@ fn get_says_the_time_the_length_and_the_state_before() {
         assert_eq!(&doc["time"], time.unwrap_or(&Value::Null), "{field}");
     }
     assert_eq!(row("activity")["previous_state"], "work");
+    assert_eq!(row("activity")["following_state"], "lunch");
     assert_eq!(row("run")["dur_seconds"], 5400);
 }
