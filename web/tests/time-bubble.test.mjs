@@ -3,6 +3,7 @@
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { axisAt, spot } from '../src/lib/ticks.ts';
 import { HELD_AT, ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
 import { finger } from './support/press.mjs';
 import { until } from './support/until.mjs';
@@ -78,12 +79,10 @@ test('a drag starts a time from now and nudges one chosen, by a step set by the 
 		const moved = [];
 		for (const i of [0, 1, 3, 4, 6, 7]) {
 			await setTime(page, '12:00');
-			await drag(page, i, 30);
+			await drag(page, i, 24);
 			moved.push(await page.evaluate(() => +window.datum.cursor.at() - new Date().setHours(12, 0, 0, 0)));
 		}
-		const steps = moved[2] / MINUTE;
-		assert.ok(steps > 1, `${steps} steps`);
-		assert.deepEqual(moved.map((ms) => ms / steps), [15 * MINUTE, 5 * MINUTE, MINUTE, MINUTE, 10 * SECOND, SECOND]);
+		assert.deepEqual(moved, [15 * MINUTE, 5 * MINUTE, MINUTE, MINUTE, 10 * SECOND, SECOND]);
 	}, { ...PHONE, clock: HELD_AT }));
 
 test('a tap dismisses it; a still hold locks it, a run keeps it, a drag moves it locked, and a tap unlocks it', () =>
@@ -160,6 +159,120 @@ test('what -t cannot say as a time stays on the line: a whole day, no time at al
 		}
 	}, { ...PHONE, clock: HELD_AT }));
 
+// da_ml33pn1s, vividn, 2026-12-28: a drag is on an axis of notches, the time being set over it in the rough patch.
+const AXIS = '.time-row [data-tick-axis]';
+const OVER = '.time-row [data-time-over]';
+/** A finger put down on character `i`: `to(n)` takes it to notch `n`, `by(dx)` px from where it landed, `up()` lifts it. */
+async function finds(page, i) {
+	const at = await on(page, i);
+	const { left, width, wide } = await page.locator(`${TIME} .clock`).evaluate((el) => ({ left: el.getBoundingClientRect().left, width: el.getBoundingClientRect().width, wide: innerWidth }));
+	const axis = axisAt(at.x, { left, width }, wide);
+	const cdp = await page.context().newCDPSession(page);
+	const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+	await send('touchStart', [at]);
+	const by = (dx) => send('touchMove', [{ x: at.x + dx, y: at.y }]);
+	return { axis, by, to: (n) => by(spot(axis.scale, n)), up: () => send('touchEnd', []) };
+}
+const over = (page) => page.locator(OVER).textContent();
+const vibrations = (page) => page.evaluate(() => (Object.defineProperty(navigator, 'vibrate', { value: (ms) => window.buzzed.push(ms) }), (window.buzzed = [])));
+
+test('a drag from now reads how far, to 30 minutes, then the time, over an axis that hides the date and dur until the lift', () =>
+	withApp(async ({ page }) => {
+		await vibrations(page);
+		/** Which bubbles a finger finds. */
+		const shown = () =>
+			page.evaluate(() => ['[data-date-bubble]', '[data-dur-bubble]'].map((s) => {
+				const el = document.querySelector(`.time-row ${s}`);
+				const r = el.getBoundingClientRect();
+				// The axis hears no pointer, so it is asked for by what covers.
+				const axis = document.querySelector('.time-row [data-tick-axis]')?.getBoundingClientRect();
+				return !(axis && axis.left <= r.left && axis.right >= r.right);
+			}));
+		const plain = await page.locator(TIME).boundingBox();
+		const five = await finds(page, 1);
+		await five.by(-8);
+		await page.locator(AXIS).waitFor();
+		assert.deepEqual(await pills(page), [], 'a notch before the thumb had travelled');
+		assert.deepEqual(await shown(), [false, false]);
+		assert.deepEqual(await page.locator(`${AXIS} [data-label="-1"], ${AXIS} [data-label="1"]`).allTextContents(), ['5m', '5m']);
+		const read = [];
+		for (const n of [-1, -3, -6, -7, -30, 2, 0]) {
+			await five.to(n);
+			await until(() => page.locator(`${AXIS} .on`).evaluate((el) => el.style.left), (x) => Math.abs(parseFloat(x) - five.axis.zero - spot(five.axis.scale, n)) < 1);
+			read.push(await over(page));
+		}
+		assert.deepEqual(read, ['-5m', '-15m', '-30m', '14:25', '12:30', '+10m', '15:00:00']);
+		assert.deepEqual(await page.evaluate(() => window.buzzed), [8, 25, 25, 8, 25, 8, 8]);
+		assert.deepEqual(await pills(page), [], 'back at 0 a time is chosen');
+		const box = await page.locator(OVER).boundingBox();
+		assert.ok(box.y + box.height <= plain.y + 4 && box.y > 0, `not over the control: ${JSON.stringify(box)}`);
+		await five.to(-3);
+		await five.up();
+		await page.locator(AXIS).waitFor({ state: 'detached' });
+		assert.equal(await page.locator(OVER).count(), 0);
+		assert.deepEqual(await shown(), [true, true]);
+		assert.deepEqual(await pills(page), [{ text: '-t 14:45', locked: false }]);
+	}, { ...PHONE, clock: HELD_AT }));
+
+test('a time lands on its unit’s marks, whose full hours and quarters are the majors, and 15m is the time from the first notch', () =>
+	withApp(async ({ page }) => {
+		const reads = async (i, notches) => {
+			const finger = await finds(page, i);
+			const read = [];
+			for (const n of notches) {
+				await finger.to(n);
+				read.push(await until(() => over(page), (t) => t !== read.at(-1)));
+			}
+			const majors = await page.locator(`${AXIS} i.major`).evaluateAll((all) => all.map((el) => +el.dataset.notch));
+			await finger.to(0);
+			await finger.up();
+			return [read, majors.filter((n) => Math.abs(n) <= 8)];
+		};
+		assert.deepEqual((await reads(0, [-1, 1]))[0], ['14:45', '15:15'], 'from now');
+		await setTime(page, '20:43');
+		assert.deepEqual(await reads(1, [-1, -2, 1]), [['20:40', '20:35', '20:45'], [-6, -3, 1, 4, 7]]);
+		assert.deepEqual(await reads(0, [-1, -2, -3, 1]), [['20:30', '20:15', '20:00', '20:45'], [-7, -3, 2, 6]]);
+	}, { ...PHONE, clock: HELD_AT }));
+
+test('a mouse’s drag let go before a notch, or back at 0, chooses nothing and opens no picker', () =>
+	withApp(async ({ page }) => {
+		const { x, y } = await on(page, 3);
+		for (const moves of [[8], [40, 0]]) {
+			await page.mouse.move(x, y);
+			await page.mouse.down();
+			for (const dx of moves) await page.mouse.move(x + dx, y);
+			await page.locator(AXIS).waitFor();
+			await page.mouse.up();
+			await page.locator(AXIS).waitFor({ state: 'detached' });
+			assert.equal(await page.locator('[data-time-picker]').count(), 0);
+			assert.deepEqual(await pills(page), []);
+		}
+	}, { ...PHONE, clock: HELD_AT }));
+
+test('a press held flashes its unit and no axis, a quick tap opens the picker with no flash', () =>
+	withApp(async ({ page }) => {
+		await page.evaluate(() => {
+			window.flashed = 0;
+			new MutationObserver(() => document.querySelector('[data-time-over]') && window.flashed++).observe(document.querySelector('.time-row'), { childList: true, subtree: true });
+		});
+		for (const [i, unit] of [[0, '15m'], [1, '5m'], [3, '1m'], [6, '10s'], [7, '1s']]) {
+			const finger = await finds(page, i);
+			await page.locator(`${OVER}.flash`).waitFor({ state: 'attached' });
+			assert.equal(await over(page), unit);
+			assert.equal(await page.locator(AXIS).count(), 0);
+			await finger.by(30);
+			await page.locator(AXIS).waitFor();
+			assert.equal(await page.locator(`${OVER}.flash`).count(), 0, 'the flash outlived the drag');
+			await finger.by(0);
+			await finger.up();
+			await page.locator(OVER).waitFor({ state: 'detached' });
+		}
+		const before = await page.evaluate(() => window.flashed);
+		await page.locator(TIME).tap();
+		await page.locator('[data-time-picker]').waitFor();
+		assert.equal(await page.evaluate(() => window.flashed), before);
+	}, { ...PHONE, clock: HELD_AT }));
+
 // da_5ysq837x, vividn, 2026-12-22: «if you tap on the date bubble it automatically changes the time bubble to say (full
 // day), but then you can drag the full day bubble to then manually select a time».
 const DATE = '.time-row [data-date-bubble]';
@@ -198,7 +311,7 @@ test('a tap on the date is the whole day, run as --full-day; a tap on the clock 
 test('«full day» drags left from the end of its day and right from its start, and is then a time on it', () =>
 	withApp(async ({ page }) => {
 		for (const back of [0, 1]) {
-			for (const [dx, near] of [[-12, /^23:5\d:00$/], [12, /^00:0\d:00$/]]) {
+			for (const [dx, near] of [[-30, /^23:5\d:00$/], [30, /^00:0\d:00$/]]) {
 				if (back) {
 					await page.evaluate(() => window.datum.cursor.set(new Date(Date.now() - 86_400_000)));
 					await page.locator(`${DATE}.set`).waitFor();
@@ -222,7 +335,7 @@ test('a hold locks «full day», and a time dragged from it stays locked', () =>
 		await press(page, HOLD);
 		await page.locator(`${TIME}.locked .lock`).waitFor();
 		assert.deepEqual(await pills(page), [{ text: '-D', locked: true }]);
-		await drag(page, 3, 12);
+		await drag(page, 3, 30);
 		const [dragged] = await pills(page);
 		assert.ok(dragged.locked && dragged.text.startsWith('-t 00:0'), JSON.stringify(dragged));
 	}, { ...PHONE, clock: HELD_AT }));
@@ -265,7 +378,7 @@ test('the date drags left a day a notch and right again, no further than today, 
 test('from «yesterday» the clock drags back from its end, a tap clears it, and a locked day dragged stays locked', () =>
 	withApp(async ({ page }) => {
 		await dragDate(page, -1);
-		await drag(page, 3, -12);
+		await drag(page, 3, -30);
 		assert.match(await reads(page), /^23:5\d:00$/);
 		assert.equal(await page.locator(DATE).textContent(), await isoDay(page, 1));
 		await dragDate(page, -1);

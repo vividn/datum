@@ -1,7 +1,7 @@
 <!--
 	A BUBBLE ON THE BAR'S LINE THAT IS A PILL (da_utq2we9i, da_soo21fn6): the time's (TimeBubble.svelte) and the length's
 	(DurBubble.svelte). With its pill chosen it is ringed: a tap dismisses it, a still hold or a right click locks it, a
-	tap on it locked unlocks it. A drag nudges it, as Collect's nudgers do (`jog`).
+	tap on it locked unlocks it. A drag nudges it (`jog`), the time's by notches (`drags`).
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -16,10 +16,8 @@
 		pill?: Pill | null;
 		/** What it says of its pill, where that is more than its text. */
 		says?: string;
-		/** Minutes a step of a drag is, by where it starts. */
-		step?: (x: number) => number;
-		/** The whole day chosen, which a drag makes a time on (`jog`). */
-		day?: Date | null;
+		/** A press begun: what its drag does by the px so far, with none its nudge (`jog`), and what its end does. */
+		drags?: (e: PointerEvent) => { drag: (dx: number) => void; done: () => void };
 		/** Locks its pill, or unlocks it. */
 		lock?: () => void;
 		/** A tap, its pill not locked. */
@@ -28,7 +26,7 @@
 		opens?: () => void;
 		children: Snippet;
 	}
-	let { which, pill, says, step, day, lock = () => pill && toggleLockPill(pill.id), tap, opens, children, 'aria-label': label, ...rest }: Props = $props();
+	let { which, pill, says, drags, lock = () => pill && toggleLockPill(pill.id), tap, opens, children, 'aria-label': label, ...rest }: Props = $props();
 
 	const held = () => pill && lock();
 	const tapped = () => (pill?.locked ? lock() : tap());
@@ -37,7 +35,11 @@
 	function press(e: PointerEvent) {
 		plain = !pill;
 		// A disabled button's own box still hears a pointer, where a child of it does not.
-		if (e.button === 0 && !rest.disabled) jog(which, e, { tapped, held: pill ? held : undefined, step: step?.(e.clientX), day });
+		if (e.button !== 0 || rest.disabled) return;
+		const own = drags?.(e);
+		// Dragged, though to no time or back to none, a mouse's click is no tap.
+		const drag = own && ((dx: number) => ((plain = false), own.drag(dx)));
+		jog(which, e, { tapped, held: pill ? held : undefined, drag, done: own?.done });
 	}
 	function click(e: MouseEvent) {
 		if (opens && !pill) (plain || e.detail === 0) && opens();

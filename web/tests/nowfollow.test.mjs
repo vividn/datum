@@ -67,11 +67,11 @@ async function oneOn(app) {
 	await app.redraw();
 }
 
-/** The clock dragged `dx` px sideways from its minutes: the instant it then points at. */
-async function dragTime(app, dx) {
+/** The clock dragged `dx` px sideways from its minutes, or from `part` of the way across it: the instant it then points at. */
+async function dragTime(app, dx, part = 0.5) {
 	const { page } = app;
 	const r = await page.locator('[data-time-bubble] .clock').boundingBox();
-	const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+	const [x, y] = [r.x + r.width * part, r.y + r.height / 2];
 	await page.mouse.move(x, y);
 	await page.mouse.down();
 	for (let d = 4; d <= Math.abs(dx); d += 4) await page.mouse.move(x + Math.sign(dx) * d, y);
@@ -210,7 +210,7 @@ describe('the nowview follows the bar’s pills', () => {
 			await oneOn(app);
 			await ready(app);
 			const was = await shown(page);
-			const at = await dragTime(app, -24);
+			const at = await dragTime(app, -60);
 			assert.ok(at > was.from + MINUTE && at < NOW - MINUTE, `in view: ${new Date(at).toISOString()}`);
 			const after = await landed(app);
 			// The same left edge at the same scale is the same window, on now: a time pill hides the flow `to` is read off, so it is not compared.
@@ -226,7 +226,7 @@ describe('the nowview follows the bar’s pills', () => {
 			await oneOn(app);
 			await ready(app);
 			const was = await shown(page);
-			const at = await dragTime(app, -150);
+			const at = await dragTime(app, -100, 0.05);
 			assert.ok(at < was.from - MINUTE, `out of view: ${new Date(at).toISOString()}`);
 			await showing(page, at, at);
 		});

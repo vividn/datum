@@ -88,7 +88,8 @@ laid out the same way.
   da-7xp82) and
   `--input-height` (3.25rem) on the shell. The input is one row — the mark,
   the clock with seconds at every width, which is the time pill once a time is chosen (`TimeBubble.svelte`, `onClock`,
-  da_utq2we9i) and, plain, a tap on which opens the time picker (`TimePicker.svelte`, one for
+  da_utq2we9i), a drag of which draws an axis of notches in its row's place with the time over it
+  (`TickAxis.svelte`, `#lib/ticks.ts`, da_ml33pn1s), and, plain, a tap on which opens the time picker (`TimePicker.svelte`, one for
   the page, opened by `pickTime` in `#lib/cursor.ts`, da_k9wo9i8o), the dur bubble, which is the length and `-m`
   (`DurBubble.svelte`, da_soo21fn6), both left out of the line (`bubbled`), and on a phone with the ISO date in a
   section of their own over the input (`TimeRow.svelte`, da_wf1dkjjt), where a tap on the date chooses its whole day,

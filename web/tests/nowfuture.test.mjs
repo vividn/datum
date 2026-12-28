@@ -181,7 +181,8 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				const was = await shown(page);
 				assert.ok(Math.abs(was.to - NOW) < MINUTE, `the window was not on now: it ends at ${new Date(was.to).toISOString()}`);
 
-				const p = await jogTo(page, NOW + 120 * MINUTE);
+				// Within the one press's 30 notches of now, so it goes back past now too.
+				const p = await jogTo(page, NOW + 20 * MINUTE);
 				await holding(page, await cursorAt(page));
 				await jogBack(page, p, NOW - 10 * MINUTE);
 				await home(page, was);
@@ -243,17 +244,17 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 					await page.mouse.move(x, y);
 					await page.mouse.down();
 					mark = await still();
-					await page.mouse.move(x + 8, y);
+					await page.mouse.move(x + 16, y);
 					const end = await still();
 					if ((await cursorAt(page)) !== null) {
-						moves.push({ d: 8, xs: await slice(mark, end) });
+						moves.push({ d: 16, xs: await slice(mark, end) });
 						mark = end;
 						break;
 					}
 					await page.mouse.up();
 					assert.ok(tries < 8, `no press on the clock's time took: heard ${await page.evaluate(() => window.__jogSaid())}`);
 				}
-				for (let d = 16; d <= 80; d += 8) {
+				for (let d = 24; d <= 80; d += 8) {
 					await page.mouse.move(x + d, y);
 					const end = await still();
 					moves.push({ d, xs: await slice(mark, end) });
@@ -300,7 +301,7 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 			});
 		});
 
-		for (const [how, moves, by] of [['a move', 1, 40], ['a fling', 6, 25]])
+		for (const [how, moves, by] of [['a move', 1, 130], ['a fling', 6, 25]])
 			test(`${how} of the clock’s time past now draws the axes there from its first frame, and they stay as datum’s picture lands`, async () => {
 				// da_1ut3ql37, vividn, 2026-12-24: «prerender the axes and future so that there isn't a time where just
 				// nothing appears before filling in when you scroll into the future».
