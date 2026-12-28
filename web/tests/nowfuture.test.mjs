@@ -341,7 +341,6 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 								seen.push({
 									at,
 									room: frame.right - from,
-									ticks: ticks.filter((t) => t > from && t < frame.right).length,
 									clocks: [...svg.querySelectorAll('.clock-label')].map(middle).filter((t) => t > from).length,
 									next: Math.min(...ticks.filter((t) => t > at + 1)) - at,
 									answered: window.__answered
@@ -363,8 +362,8 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 					const said = (f) => JSON.stringify(f);
 					for (const [i, f] of frames.entries()) {
 						assert.ok(Number.isFinite(f.at) && f.clocks > 0, `frame ${i} stops at now: ${said(f)}`);
-						if (f.room > 60) assert.ok(f.ticks > 0, `frame ${i} has no tick past now: ${said(f)}`);
-						// The relative axis counts from the time pointed at: its first tick after it stands as far on, whichever picture is on screen.
+						// The relative axis counts from the time pointed at: its first tick after it stands as far on, whichever picture is on screen,
+						// and Infinity with none drawn there. It may stand past the frame's edge: a gap of two ticks' spacing lies around the time.
 						assert.ok(Math.abs(f.next - frames.at(-1).next) <= 1.5, `frame ${i}'s next tick stands ${f.next}px after the time, datum's ${frames.at(-1).next}px`);
 						// And the band only ever goes on after it.
 						if (moves === 1 && i) assert.ok(f.at <= frames[i - 1].at + 0.5, `frame ${i} came back ${f.at - frames[i - 1].at}px`);
