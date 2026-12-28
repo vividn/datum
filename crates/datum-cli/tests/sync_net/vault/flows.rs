@@ -692,3 +692,196 @@ fn s3_says_to_delete_the_key() {
         );
     }
 }
+
+/// A device of @bob's in `a`'s chain, by an invite for them that asks one Allow
+/// (on S3, a key that only reads) where `asks`, else nothing.
+fn bobs(on: &On, a: &Copy, asks: bool) -> Copy {
+    let mut bob = Copy::new();
+    on.reach(&mut bob);
+    let mut inviting = a.serve(&["sync", "chain", "invite", "--for", "@bob"]);
+    let mut typed = inviting.child.stdin.take().unwrap();
+    match on {
+        On::Dropbox(f) if asks => {
+            let (code, scope) = clicked(f, &inviting.lines_until("/oauth2/authorize?"));
+            assert!(!scope.contains("write"), "{scope}");
+            writeln!(typed, "{code}").unwrap();
+        }
+        On::S3(f) if asks => writeln!(typed, "{}", f.read_key().join("\n")).unwrap(),
+        _ => {}
+    }
+    drop(typed);
+    if matches!(on, On::S3(_)) && asks {
+        let said = inviting.lines_until("datum can't check the key's policy");
+        assert!(
+            said.contains("did not try the vault's `keys/` folder"),
+            "{said}"
+        );
+    }
+    let line = inviting.lines_until("datum sync chain join ");
+    let ticket = line.trim().rsplit(' ').next().unwrap().trim_matches('\'');
+    bob.ok(&["sync", "chain", "join", ticket]);
+    assert!(inviting.finish().0);
+    exchanges(a);
+    meet(a, &bob);
+    bob
+}
+
+/// Another person's devices read through a grant of their own, one Allow for
+/// them all; unshared, it ends alone, and none of yours connects again.
+fn another_person(on: &On) {
+    let p = person(on);
+    let (phone, laptop) = (bobs(on, &p.a, true), bobs(on, &p.a, false));
+    on.asked(2);
+    let theirs = |c: &Copy| match on {
+        On::S3(f) => grant(c)["access_key_id"] == f.read_key()[0],
+        _ => share(c, &phone) && !share(c, &p.a),
+    };
+    assert!(theirs(&phone) && theirs(&laptop));
+    assert!([&p.a, &p.b, &p.x, &p.w].iter().all(|c| !theirs(c)));
+    let reads = |c: &Copy, field: &str| {
+        p.a.ok(&["occur", field, "-y"]);
+        exchanges(&p.a);
+        vault_sync(c);
+        c.has(field)
+    };
+    assert!(reads(&phone, "snow") && reads(&laptop, "hail"));
+    let writes = on.hand(&phone).put_new("c/planted", b"x").is_ok();
+    assert_eq!(writes, matches!(on, On::OneDrive(_)));
+
+    let expel = |c: &Copy| p.a.ok(&["sync", "chain", "expel", &c.id()]);
+    expel(&phone);
+    assert!(reads(&laptop, "sun") && !reads(&phone, "fog"));
+    let said = expel(&laptop);
+    match on {
+        On::Dropbox(f) => assert_eq!((f.allows(), f.alive()), (2, 1), "{said}"),
+        On::S3(f) => {
+            let key = format!(
+                "{}, works until you delete it at the provider",
+                f.read_key()[0]
+            );
+            assert!(said.contains(&key), "{said}");
+            assert!(!said.contains("AKIDFAKE"), "{said}");
+            f.end_read_key();
+        }
+        On::OneDrive(_) => assert!(said.contains("disconnect --everywhere"), "{said}"),
+    }
+    let ended = on.hand(&laptop).list(None).is_err();
+    assert_eq!(ended, !matches!(on, On::OneDrive(_)));
+    assert!(!reads(&laptop, "wind"));
+    go_on(&[&p.a, &p.b, &p.x, &p.w], "after");
+}
+on!(another_person: dropbox dropbox_fake(), onedrive on_onedrive(), s3 s3_fake());
+
+/// An S3 key said to be read-only is tried where the vault writes: one that
+/// puts, or deletes, in any one folder there is sealed to no one. A marker a
+/// crash left stops no copy, and is gone after.
+#[test]
+fn a_key_that_writes_is_not_shared() {
+    let on = s3_fake();
+    let On::S3(f) = &on else { unreachable!() };
+    let p = person(&on);
+    // A bundle of `a`'s own, whose key it is that puts each marker.
+    let before = f.keys();
+    p.a.ok(&["occur", "own", "-y"]);
+    exchanges(&p.a);
+    let new = |k: &String| k.ends_with(".dmb") && !before.contains(k);
+    let bundle = f.keys().into_iter().find(new).unwrap();
+    let parts: Vec<&str> = bundle.split('/').collect();
+    let (chain, audience) = (parts[0], parts[1]);
+    let scopes = [
+        String::new(),
+        "doors/".into(),
+        format!("{chain}/snap/"),
+        format!("{chain}/{audience}/"),
+    ];
+    for left in [
+        &scopes[0],
+        &scopes[1],
+        &scopes[2],
+        &format!("{}/", parts[..3].join("/")),
+    ] {
+        f.hold_raw(&format!("{left}read-only-check"), b"datum");
+    }
+    let everyone = [&p.a, &p.b, &p.x, &p.w];
+    go_on(&everyone, "left");
+
+    let sealed =
+        "SELECT COUNT(*) FROM ops WHERE json_extract(body, '$.effect.type') = 'vault_grant'";
+    let refused = |id: &str, why: &str| {
+        let typed = format!("{id}\n{}\n", f.read_key()[1]);
+        let said =
+            p.a.fails(&["sync", "chain", "invite", "--for", "bob"], &typed);
+        assert!(said.contains(why), "{id}: {said}");
+        assert_eq!(p.a.query(sealed), "0", "{id}");
+    };
+    for scope in &scopes {
+        f.writing_under(scope);
+        for id in f.writing_keys() {
+            refused(id, "can write");
+        }
+    }
+    let own = f.grant("").to_json();
+    refused(
+        own["access_key_id"].as_str().unwrap(),
+        "this device's own key",
+    );
+
+    bobs(&on, &p.a, true);
+    assert!(f.keys().iter().all(|k| !k.contains("read-only-check")));
+    go_on(&everyone, "after");
+}
+
+/// OneDrive ends no one grant alone: unshared and disconnected with it, their
+/// token is dead, and one connect on one device brings yours back.
+#[test]
+fn another_person_on_onedrive_is_cut_by_a_disconnect() {
+    let on = on_onedrive();
+    let p = person(&on);
+    let bob = bobs(&on, &p.a, true);
+    let said =
+        p.a.ok(&["sync", "chain", "expel", &bob.id(), "--disconnect-vault"]);
+    disconnected(&on, &p.a, &said);
+    assert!(on.hand(&bob).list(None).is_err());
+    back_by_p2p(&on, &p.a, &[&p.b, &p.x, &p.w]);
+}
+
+/// Shared again after an unshare, a person is Allowed anew; and their grant is
+/// ended by name with their devices still in the chain.
+#[test]
+fn a_person_shared_again_has_a_new_grant() {
+    let on = dropbox_fake();
+    let On::Dropbox(f) = &on else { unreachable!() };
+    let p = person(&on);
+    let bob = bobs(&on, &p.a, true);
+    p.a.ok(&["sync", "chain", "expel", &bob.id()]);
+    let bob = bobs(&on, &p.a, true);
+    assert_eq!((f.allows(), f.alive()), (3, 2));
+    assert!(on.hand(&bob).list(None).is_ok());
+    p.a.ok(&["sync", "vault", "disconnect", "@bob"]);
+    assert!(on.hand(&bob).list(None).is_err());
+    go_on(&[&p.a, &p.b, &p.x, &p.w], "after");
+}
+
+/// Their device raised to writer takes the shared grant through the vault, by
+/// their own, which goes on until it is expelled: then theirs ends, and datum
+/// says to disconnect for the one it shared.
+#[test]
+fn a_person_raised_to_writer_keeps_their_grant_until_expelled() {
+    let on = dropbox_fake();
+    let On::Dropbox(f) = &on else { unreachable!() };
+    let p = person(&on);
+    let bob = bobs(&on, &p.a, true);
+    let theirs = on.hand(&bob);
+    let said = p.a.ok(&["sync", "chain", "role", &bob.id(), "writer"]);
+    assert!(said.contains("@bob's own one goes on"), "{said}");
+    exchanges(&p.a);
+    vault_sync(&bob);
+    assert!(share(&p.a, &bob), "the shared grant, with no session");
+    reaches(&bob, &p.a, "walk");
+    assert!(theirs.list(None).is_ok());
+    let said = p.a.ok(&["sync", "chain", "expel", &bob.id()]);
+    assert!(said.contains("disconnect --everywhere"), "{said}");
+    assert!(matches!(theirs.list(None), Err(VaultError::Revoked)));
+    assert_eq!((f.allows(), f.alive()), (2, 1));
+    go_on(&[&p.a, &p.b, &p.x, &p.w], "after");
+}

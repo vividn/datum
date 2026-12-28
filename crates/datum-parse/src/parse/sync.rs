@@ -206,14 +206,16 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
             }
         }
         "new-invite" => {
-            let o = opts(
+            let mut o = opts(
                 &mut rest,
-                &["expires", "admin-key", "fields", "kit", "window"],
+                &["expires", "admin-key", "fields", "kit", "window", "for"],
                 &["reader", "writer", "specs"],
                 0..=0,
             )?;
+            let person = o.person()?;
             let (role, filter) = o.role()?;
             SyncCommand::NewInvite {
+                person,
                 role,
                 filter,
                 expires_secs: o.expires()?,
@@ -366,6 +368,7 @@ fn parse_chain(rest: &mut Rest) -> Result<SyncCommand> {
                 "window",
                 "label",
                 "user",
+                "for",
                 "as",
                 "like",
                 "devices",
@@ -388,7 +391,9 @@ fn parse_chain(rest: &mut Rest) -> Result<SyncCommand> {
             }
             if device.is_some() || like.is_some() {
                 let why = "goes with a bare `sync chain invite`, which prints a link";
-                let only = ["qr", "label", "user", "fields", "kit", "window", "specs"];
+                let only = [
+                    "qr", "label", "user", "for", "fields", "kit", "window", "specs",
+                ];
                 refuse(&o, &only, why)?;
             }
             // The role and the expiry: a device may be off for days.
@@ -430,8 +435,10 @@ fn parse_chain(rest: &mut Rest) -> Result<SyncCommand> {
                     },
                 });
             }
+            let person = o.person()?;
             let (role, filter) = o.role()?;
             SyncCommand::Invite {
+                person,
                 role,
                 filter,
                 qr: o.on("qr"),
@@ -814,6 +821,25 @@ impl Opts {
 
     fn on(&self, name: &str) -> bool {
         self.switches.iter().any(|s| s == name)
+    }
+
+    /// `--for @bob`: the other person whose device an invite admits, always as
+    /// a reader (da_31jt4m03).
+    fn person(&mut self) -> Result<Option<String>> {
+        let Some(p) = self.get("for") else {
+            return Ok(None);
+        };
+        let p = p.trim().trim_start_matches('@').to_string();
+        if p.is_empty() {
+            return Err(ParseError::InvalidArg("--for names no person".into()));
+        }
+        refuse(
+            self,
+            &["writer"],
+            "does not go with --for: it admits a reader",
+        )?;
+        self.switches.push("reader".into());
+        Ok(Some(p))
     }
 
     /// A reader's or writer's filter (da-u81u1): `--fields a,b` or `--kit
@@ -1519,6 +1545,7 @@ mod tests {
         assert_eq!(
             p(&["new-invite", "--expires", "1m"]),
             SyncCommand::NewInvite {
+                person: None,
                 role: SyncRole::Member,
                 filter: None,
                 expires_secs: 60,
@@ -1546,6 +1573,7 @@ mod tests {
                 "laptop"
             ]),
             SyncCommand::Invite {
+                person: None,
                 role: SyncRole::Reader,
                 filter: None,
                 qr: true,
@@ -1781,6 +1809,7 @@ mod tests {
         assert_eq!(
             p(&["chain", "invite", "--kit", "health"]),
             SyncCommand::Invite {
+                person: None,
                 role: SyncRole::Reader,
                 filter: Some(SyncFilter {
                     fields: Some(SyncFields::Kit("health".into())),
@@ -1799,6 +1828,7 @@ mod tests {
         assert_eq!(
             p(&["chain", "invite", "--writer", "--fields", ""]),
             SyncCommand::Invite {
+                person: None,
                 role: SyncRole::Writer,
                 filter: Some(named(&[])),
                 qr: false,
@@ -1809,6 +1839,19 @@ mod tests {
             }
         );
         assert!(parse_sync_cmd(&["chain", "invite", "--reader", "--writer"]).is_err());
+        match p(&["chain", "invite", "--for", "@bob"]) {
+            SyncCommand::Invite { person, role, .. } => {
+                assert_eq!((person.as_deref(), role), (Some("bob"), SyncRole::Reader))
+            }
+            other => panic!("{other:?}"),
+        }
+        for bad in [
+            &["--for", "@"][..],
+            &["--for", "bob", "--writer"],
+            &["9ae6", "--for", "bob"],
+        ] {
+            assert!(parse_sync_cmd(&[&["chain", "invite"], bad].concat()).is_err());
+        }
         assert!(parse_sync_cmd(&["chain", "invite", "--reader", "--fields", ""]).is_err());
         assert_eq!(
             p(&["chain", "role", "b", "writer"]),
@@ -1827,6 +1870,7 @@ mod tests {
         assert_eq!(
             p(&["new-invite", "--writer"]),
             SyncCommand::NewInvite {
+                person: None,
                 role: SyncRole::Writer,
                 filter: None,
                 expires_secs: WEEK,
@@ -2089,6 +2133,7 @@ mod tests {
         assert_eq!(
             p(&["chain", "invite", "--qr", "--label", "x", "--user", "ann"]),
             SyncCommand::Invite {
+                person: None,
                 role: SyncRole::Member,
                 filter: None,
                 qr: true,

@@ -287,6 +287,16 @@ export async function alsoDisconnect(label: string, dbs: string[]): Promise<stri
 	return picked === null ? null : picked === also ? shared : [];
 }
 
+/**
+ * What an expel's `stdout` says of the vault grant of a person the chain was shared with (da_31jt4m03): it goes on, or
+ * what ends it. Where their vault is `cut` for every device, only a key that its provider alone ends is left to say.
+ */
+export const theirGrant = (stdout: string, cut = false): string =>
+	stdout
+		.split('\n')
+		.filter((l) => (cut ? /^@.*'s own S3 key, / : /^@.*'s own /).test(l))
+		.join('\n');
+
 /** Disconnect the vault of each of `dbs` for every device: what to do then. */
 export async function disconnectAll(dbs: string[]): Promise<string> {
 	const stores = [];

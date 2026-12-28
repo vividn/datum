@@ -635,14 +635,9 @@ fn clicks(a: &Copy, fake: &Fake, args: &[&str]) -> (String, String) {
     for line in BufReader::new(child.stdout.take().unwrap()).lines() {
         let line = line.unwrap();
         if line.contains("/oauth2/authorize?") {
-            let q = |k: &str| {
-                let v = line.split(&format!("{k}=")).nth(1).unwrap();
-                let v = v.split('&').next().unwrap();
-                v.replace("%20", " ").replace('+', " ")
-            };
-            let code = fake.allow_for(&q("code_challenge"), &q("scope"));
+            let (code, scope) = clicked(fake, &line);
             writeln!(typed, "{code}").unwrap();
-            scopes.push(q("scope"));
+            scopes.push(scope);
         }
         said.push_str(&line);
         said.push('\n');
@@ -650,6 +645,20 @@ fn clicks(a: &Copy, fake: &Fake, args: &[&str]) -> (String, String) {
     assert!(child.wait().unwrap().success(), "{said}");
     assert!(!scopes.is_empty(), "no Allow link: {said}");
     (said, scopes.join("\n"))
+}
+
+/// Allow clicked on `line`'s link: the code Dropbox shows, and the scopes the
+/// link asked for.
+fn clicked(fake: &Fake, line: &str) -> (String, String) {
+    let q = |k: &str| {
+        let v = line.split(&format!("{k}=")).nth(1).unwrap();
+        let v = v.split('&').next().unwrap();
+        v.trim().replace("%20", " ").replace('+', " ")
+    };
+    (
+        fake.allow_for(&q("code_challenge"), &q("scope")),
+        q("scope"),
+    )
 }
 
 /// A fresh sandbox restored from `code` alone, no grant kept first.

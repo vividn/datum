@@ -275,6 +275,37 @@ impl VaultStore for S3Store {
 }
 
 impl S3Store {
+    /// Whether this key, which lists, is refused each write tried: a 403 to
+    /// overwriting and to deleting a marker `owner`'s key put in each of
+    /// `folders` (`channel::probed`). Probed, not proven: its policy may allow
+    /// what no marker tried. Any other failure says neither, and is an error.
+    /// The markers' one name lets the next probe remove one a crash left.
+    pub fn only_reads(&self, owner: &S3Store, folders: &[String]) -> Result<bool, VaultError> {
+        for folder in folders {
+            let marker = format!("{folder}read-only-check");
+            match owner.put_new(&marker, b"datum") {
+                Ok(()) | Err(VaultError::Exists(_)) => {}
+                Err(e) => return Err(e),
+            }
+            let refused =
+                |method, bytes| match self.call(method, &self.path(&marker)?, &[], &[], bytes)? {
+                    (403, _) => Ok(true),
+                    (200 | 204, _) => Ok(false),
+                    (code, body) => Err(failed(code, &body, &marker)),
+                };
+            let put = refused("PUT", Some(&b"datum"[..]));
+            let only = put.and_then(|put| Ok(put && refused("DELETE", None)?));
+            match owner.delete(&marker) {
+                Ok(()) | Err(VaultError::NotFound(_)) => {}
+                Err(e) => return only.and(Err(e)),
+            }
+            if !only? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// The PUT of `bytes` at `path` unless a key is there (`If-None-Match`).
     fn put_if_none(&self, path: &str, name: &str, bytes: &[u8]) -> Result<(), VaultError> {
         // 409 is S3's word for a conditional write racing another: try again,

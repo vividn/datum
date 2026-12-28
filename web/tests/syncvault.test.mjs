@@ -381,6 +381,30 @@ describe('the sync vault on datum.day', () => {
 		);
 	});
 
+	for (const locked of [false, true])
+		test(`an expel of another person’s last device says their own grant goes on${locked ? ', approved by a passkey too' : ''} (da_31jt4m03)`, async () => {
+			const box = dropbox();
+			const grant = { store: 'dropbox', client_id: 'k', refresh_token: 'one', account_id: 'dbid:vault-test', scope: 's' };
+			const keep = (app, g) => cli(app, ['--db', 'home', 'sync', 'vault', 'keep'], JSON.stringify(g));
+			await withWallClock(
+				async (app) => {
+					const { page } = app;
+					if (locked) await authenticator(page);
+					await openChain(app, 'bobs', ['--for', '@bob']);
+					await keep(app, grant);
+					await keep(app, { ...grant, refresh_token: 'two', access: 'person', person: 'bob' });
+					await app.goto('/sync?db=home');
+					if (locked) await addAdmin(page);
+					await cellAct(page, 'bobs', 'home', 'expel');
+					await page.locator('dialog.confirm').getByRole('button', { name: 'expel' }).click();
+					await page.getByRole('dialog').getByRole('button', { name: 'keep it connected' }).click();
+					await page.locator(`${WIDGET} .vault-said`, { hasText: 'datum sync vault disconnect @bob' }).waitFor();
+					assert.equal(box.seen.revoked, 0);
+				},
+				{ ...AT_DATUM_DAY, prepare: box.prepare }
+			);
+		});
+
 	test('a browser signed in by passkey, its member offline, reads the vault through the account’s door: after OAuth Login one touch, said why (da_qq995hf3)', async () => {
 		// The PRF output whose account key `chain.rs`'s derivation test names; the page's passkey answers it, each ask noted.
 		const PRF = '07'.repeat(32);

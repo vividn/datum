@@ -413,7 +413,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             let mut first = vec![];
             // Whether an expel disconnects the vault too, asked before anything is written.
             let mut cut = None;
-            let expels = matches!(act, SyncAdminAct::Expel { .. });
+            let mut expelled = None;
             // A record that demotes or expels stands to the subject's ops this
             // copy holds (da-l0as8): its ops past them are judged by it,
             // whatever HLC they carry.
@@ -430,8 +430,13 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     // An agent's expel is one record naming each of its
                     // sessions to its head here (docs/sync-vault.md §4.2).
                     if let Some(device) = agent_named(&chain, &who).filter(|_| !unjoin && !wipe) {
-                        let cut =
-                            super::sync_vault::asks_disconnect(db, &who, yes, disconnect_vault)?;
+                        let cut = super::sync_vault::asks_disconnect(
+                            db,
+                            &who,
+                            None,
+                            yes,
+                            disconnect_vault,
+                        )?;
                         let sessions = sessions_of(db, &chain, &device)?;
                         let n = sessions.as_object().map_or(0, |s| s.len());
                         let r = json!({"type": "revoke_standing", "chain": chain.id,
@@ -442,7 +447,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                             "expelled {who}: its code admits no new session, and its {n} \
                              session(s) sync no more; what they wrote stays"
                         );
-                        super::sync_vault::after_expel(db, &who, cut)?;
+                        super::sync_vault::after_expel(db, &who, None, cut)?;
                         return Ok(());
                     }
                     let m = match (member(&chain, &who), agent_named(&chain, &who)) {
@@ -453,6 +458,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                         ),
                         (Err(e), None) => return Err(e),
                     };
+                    expelled = Some(m.clone());
                     let it = chain.member(&m);
                     let mut taken = None;
                     if unjoin {
@@ -520,7 +526,13 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                         }
                     }
                     if m != db.sync_endpoint_id()? {
-                        cut = super::sync_vault::asks_disconnect(db, &who, yes, disconnect_vault)?;
+                        cut = super::sync_vault::asks_disconnect(
+                            db,
+                            &who,
+                            Some(&m),
+                            yes,
+                            disconnect_vault,
+                        )?;
                     }
                     let record = match (unjoin, wipe) {
                         (false, false) => "revoke",
@@ -597,6 +609,14 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                              `datum sync vault disconnect --everywhere`, then connect once"
                         ),
                         false => said,
+                    };
+                    let raised = role != "reader" && !db.vault_stores()?.is_empty();
+                    let said = match chain.vault_person(&m).filter(|_| raised) {
+                        Some(p) => format!(
+                            "{said}. It takes the vault grant your own devices share; @{p}'s own one goes on, and \
+                             ends as you expel their last device"
+                        ),
+                        None => said,
                     };
                     (r, said)
                 }
@@ -694,8 +714,8 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 .collect();
             sign_all(db, records, &chain, admin_key.as_deref())?;
             println!("{said}");
-            if expels {
-                super::sync_vault::after_expel(db, &who, cut)?;
+            if let Some(m) = expelled {
+                super::sync_vault::after_expel(db, &who, Some(&m), cut)?;
             }
         }
         SyncCommand::Purge {
@@ -891,13 +911,17 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             println!("{}", if added { "added" } else { "known" });
         }
         SyncCommand::NewInvite {
+            person,
             role,
             filter,
             expires_secs,
             admin_key,
         } => {
             let expires = std::time::Duration::from_secs(expires_secs);
-            let caps = caps(db, role, filter)?;
+            let mut caps = caps(db, role, filter)?;
+            if let Some(person) = person.map(checked).transpose()? {
+                caps["person"] = person.into();
+            }
             invite(db, expires, admin_key.as_deref(), caps, None, true)?;
         }
         SyncCommand::Approve { link } => {
@@ -940,6 +964,9 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             if starts && chain.dissolved().is_some() {
                 db.sync_chain_leave()?;
             }
+            let gone = |r: &Value| matches!(r["type"].as_str(), Some("revoke" | "purge" | "erase"));
+            let gone = records.iter().find(|r| gone(r));
+            let gone = gone.and_then(|r| r["endpoint"].as_str().map(String::from));
             for r in records {
                 if let Err(e) = db.sync_chain_write(r, true) {
                     if let Some(Some(to)) = &backup {
@@ -956,6 +983,10 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             match backup {
                 Some(backup) => println!("approved: wipe; backup: {}", backup_words(backup)),
                 None => println!("approved: {what}"),
+            }
+            // datum.day's expel in a locked chain ends here, not in `expel`.
+            if let Some(m) = gone {
+                super::sync_vault::end_own_after(db, &m)?;
             }
         }
         SyncCommand::Account {
@@ -1110,6 +1141,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
         },
         #[cfg(feature = "net")]
         SyncCommand::Invite {
+            person,
             role,
             filter,
             qr,
@@ -1134,7 +1166,11 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             // The daemon leaves the copy to the invite: a joiner it admitted
             // would never be seen here, which waits out the expiry (da-apd52).
             let _held = super::sync_daemon::first_sync(db)?;
-            let caps = caps(db, role, filter)?;
+            let mut caps = caps(db, role, filter)?;
+            if let Some(person) = person.map(checked).transpose()? {
+                super::sync_vault::share_for(db, &person)?;
+                caps["person"] = person.into();
+            }
             match (caps.get("fields"), chain::Filter::from_json(&caps)) {
                 (Some(f), Some(c)) if f.as_array().is_some_and(Vec::is_empty) && !c.specs => {
                     eprintln!("the redeemer is a writer sent only the chain's records")

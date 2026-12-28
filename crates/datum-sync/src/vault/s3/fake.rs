@@ -13,6 +13,11 @@ use super::{authorization, hex, Grant};
 
 const BUCKET: &str = "bucket";
 const KEY_ID: &str = "AKIDFAKE";
+/// Another person's key, which lists and reads alone; and two that also put,
+/// or also delete.
+const READ_KEY_ID: &str = "AKIDREAD";
+const PUT_KEY_ID: &str = "AKIDPUT";
+const DELETE_KEY_ID: &str = "AKIDDELETE";
 const SECRET: &str = "fake/secret+key";
 
 #[derive(Default)]
@@ -21,6 +26,9 @@ struct State {
     /// The bucket's versioning on: every key ever deleted.
     versions: Option<BTreeSet<String>>,
     rotated: bool,
+    read_ended: bool,
+    /// The prefix the writing keys' policy allows their writes under.
+    scope: String,
 }
 
 pub struct Server {
@@ -50,6 +58,26 @@ impl Server {
     /// A grant on the bucket under `prefix`.
     pub fn grant(&self, prefix: &str) -> Grant {
         Grant::new(&self.endpoint, "auto", BUCKET, prefix, KEY_ID, SECRET).unwrap()
+    }
+
+    /// The id and secret of a key that only reads.
+    pub fn read_key(&self) -> [&'static str; 2] {
+        [READ_KEY_ID, SECRET]
+    }
+
+    /// The ids of keys that read and put, and read and delete, under its secret.
+    pub fn writing_keys(&self) -> [&'static str; 2] {
+        [PUT_KEY_ID, DELETE_KEY_ID]
+    }
+
+    /// Their policy, from now: they write under `prefix`, and only read elsewhere.
+    pub fn writing_under(&self, prefix: &str) {
+        self.state.lock().unwrap().scope = prefix.to_owned();
+    }
+
+    /// That key alone is deleted at the provider.
+    pub fn end_read_key(&self) {
+        self.state.lock().unwrap().read_ended = true;
     }
 
     /// The key is rotated at the provider: it is known no more.
@@ -147,8 +175,20 @@ fn signed(req: &Request, state: &State) -> Result<(), (u16, Vec<u8>)> {
             .unwrap_or_default()
     };
     let credential: Vec<&str> = field("Credential=").split('/').collect();
-    if credential[0] != KEY_ID || state.rotated {
+    let known = match credential[0] {
+        KEY_ID => !state.rotated,
+        READ_KEY_ID => !state.read_ended,
+        PUT_KEY_ID | DELETE_KEY_ID => true,
+        _ => false,
+    };
+    if !known {
         return Err(error(403, "InvalidAccessKeyId"));
+    }
+    let scoped = req.path.starts_with(&format!("/{BUCKET}/{}", state.scope));
+    match (req.method.as_str(), credential[0]) {
+        ("GET" | "HEAD", _) | (_, KEY_ID) => {}
+        ("PUT", PUT_KEY_ID) | ("DELETE", DELETE_KEY_ID) if scoped => {}
+        _ => return Err(error(403, "AccessDenied")),
     }
     let payload = header(&req.headers, "x-amz-content-sha256").unwrap_or_default();
     if payload != hex(&Sha256::digest(&req.body)) {
@@ -170,7 +210,7 @@ fn signed(req: &Request, state: &State) -> Result<(), (u16, Vec<u8>)> {
         region: credential.get(2).unwrap_or(&"").to_string(),
         bucket: BUCKET.into(),
         prefix: String::new(),
-        access_key_id: KEY_ID.into(),
+        access_key_id: credential[0].into(),
         secret_access_key: SECRET.into(),
     };
     let now = header(&req.headers, "x-amz-date").unwrap_or_default();

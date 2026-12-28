@@ -156,7 +156,7 @@
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
 	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey } from '#lib/account.ts';
-	import { APP_KEY, SIGNING, UNSIGNED, alsoDisconnect, approvePin, connectDropbox, disconnectAll, disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
+	import { APP_KEY, SIGNING, UNSIGNED, alsoDisconnect, approvePin, connectDropbox, disconnectAll, disconnectStore, finishDropbox, theirGrant, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
 	import { ask, askDeviceName, choose, confirm } from '#lib/confirm.ts';
 	import { ENDED } from '#lib/vaultSync.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
@@ -752,20 +752,23 @@
 			edit = null;
 		});
 
-	/** `act`, an expel of `label` from `dbs`, and their vaults disconnected after it where the person says so (da_7qwl86wl). */
-	async function expelling(label: string, dbs: string[], act: () => Promise<void>): Promise<void> {
+	/**
+	 * `act`, an expel of `label` from `dbs`, and their vaults disconnected after it where the person says so
+	 * (da_7qwl86wl). What `act` returns, the CLI's words, says where another person's own grant goes on (da_31jt4m03).
+	 */
+	async function expelling(label: string, dbs: string[], act: () => Promise<string>): Promise<void> {
 		const cut = await alsoDisconnect(label, dbs);
 		if (!cut) return;
-		await act();
-		if (!cut.length) return;
-		vaultSaid = await disconnectAll(cut);
+		const theirs = theirGrant(await act(), cut.length > 0);
+		if (!cut.length && !theirs) return;
+		vaultSaid = [await disconnectAll(cut), theirs].filter(Boolean).join(' ');
 		readVaultHere();
 	}
 
 	const expel = (label: string, endpoint: string, d = db) =>
 		doing(async () => {
 			if (!(await confirm(expelWords(label, [d]), 'expel'))) return;
-			await expelling(label, [d], async () => void ok(await syncAct(d, expelArgv(endpoint))));
+			await expelling(label, [d], async () => ok(await syncAct(d, expelArgv(endpoint))).stdout);
 		});
 
 	/** The device menu's acts (da-jlyyr): each the chain's own record, so it syncs as any membership change. */
@@ -782,7 +785,9 @@
 			const dbs = ins.map((x) => x.db);
 			if (!(await confirm(expelWords(label, dbs), 'remove'))) return;
 			await expelling(label, dbs, async () => {
-				for (const x of ins) ok(await syncAct(x.db, expelArgv(x.endpoint)));
+				const said: string[] = [];
+				for (const x of ins) said.push(ok(await syncAct(x.db, expelArgv(x.endpoint))).stdout);
+				return said.join('\n');
 			});
 			open = null;
 		});
@@ -806,14 +811,18 @@
 		doing(async () => {
 			const preview = JSON.parse(ok(await syncAct(d, unjoinArgv(endpoint))).stdout) as PurgePreview;
 			if (!(await confirm(unjoinWords(label, d, preview), 'unjoin', label))) return;
-			await expelling(label, [d], async () => void ok(await syncAct(d, unjoinArgv(endpoint, true))));
+			await expelling(label, [d], async () => ok(await syncAct(d, unjoinArgv(endpoint, true))).stdout);
 		});
 
 	/** A wipe takes typing the device's name, as an unjoin does. */
 	const wipe = (label: string, endpoint: string, d: string) =>
 		doing(async () => {
 			if (!(await confirm(wipeWords(label, d), 'wipe', label))) return;
-			await expelling(label, [d], async () => void (said = ok(await syncAct(d, wipeArgv(endpoint))).stdout.trim()));
+			await expelling(label, [d], async () => {
+				const { stdout } = ok(await syncAct(d, wipeArgv(endpoint)));
+				said = stdout.split('\n').filter((l) => !theirGrant(l)).join('\n').trim();
+				return stdout;
+			});
 		});
 
 	/**

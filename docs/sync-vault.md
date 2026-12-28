@@ -686,7 +686,7 @@ one (§3.8).
 - **An expel makes no call to the provider and costs no Allow**: the keys rotate, so the expelled reads nothing new
   (§2.4). Its token goes on opening the folder until the vault is disconnected (§3.5). So does an agent's whose code
   ran out.
-- **Two grants at most.** `write`, for the full members and writers, and `read`, for readers and agents that do not write,
+- **Two grants at most**, beside another person's own (§3.5). `write`, for the full members and writers, and `read`, for readers and agents that do not write,
   so sharing widens no one's reach. The second is Allowed once a reader exists: `sync vault connect dropbox` and the
   page's «Allow readers» ask it. The full members hold `read` too, to seal it to a new reader. Only Dropbox narrows a
   grant to reading; on OneDrive everyone holds the one.
@@ -723,6 +723,8 @@ nothing. A build from before the key reads a describe by its named keys alone an
   own. `store` is the vault's commitment, `access` is `write` or `read`. A full member writes it; the fold refuses one
   by anyone else, to no live holder, to a store none of the chain's vaults is in, or giving one id two stores or two
   accesses. The newest grant of an access is the last the fold took.
+  Another person's own (§3.5, da_31jt4m03) is one more access, `person`, with their name as `person`: the fold takes it
+  sealed to a full member or to a reader an invite for that person admitted, and to no other.
   It takes a `write` grant sealed to a reader too: `store` is a commitment, so the fold cannot tell whether that store
   narrows a grant to reading. The member that seals and the copy that opens each keep to the holder's access, since both
   hold the store itself (`vault_access`).
@@ -745,11 +747,16 @@ An access token lives in memory for the length of a command (natively) or a page
 is kept, in the database.
 
 **An S3 key is not shared**: each device connects with one of its own, sealed to no one («an S3 key is never escrowed»,
-ístina, 12-07), and an agent's code carries the key of the device that made it.
+ístina, 12-07), and an agent's code carries the key of the device that made it. The one exception is
+another person's own key (§3.5), sealed to their devices and to the full members, who seal it to their next one: ruled by
+ístina (2026-12-27), on the condition that «read-only» is checked and never assumed, since a key's reach is its policy at
+the provider and datum can't end it. It is **probed, not proven**: datum tries the key where the vault writes (§3.5) and
+can't read its policy. So datum says so, names `keys/` as the folder it did not try, and the person sees to it that the key
+only lists and reads. A key that writes in `keys/` alone reads and forges nothing by it, but can stop every copy's writes.
 
 ### 3.5 Who leaves
 
-**Agreed with vividn, 2026-12-23. Built (da_7qwl86wl)**, but for the two «another person» rows. An expel replaces the keys (§2.4) and
+**Agreed with vividn, 2026-12-23. Built (da_7qwl86wl)**, the two «another person» rows by da_31jt4m03. An expel replaces the keys (§2.4) and
 touches no provider. Disconnecting ends the token for everyone, and then one device connects once.
 
 | who leaves | expel | token | reconnect |
@@ -774,9 +781,26 @@ from before this build, sealed to no one, is ended only by Disconnect in Dropbox
 A plain `sync vault disconnect` forgets the grant on that copy alone, which takes none from the chain again until it
 connects; where no other holder has the grant it is ended at Dropbox too.
 
-**Another person** (those two rows) is not built: a grant of their own, made by one Allow on your device as you share,
-sealed for them, is an issue of its own. Until then a person you share with as a reader has the readers' grant on
-Dropbox, and the one grant on OneDrive.
+**Another person. Built (da_31jt4m03)** in the CLI; datum.day's page does not ask it yet. `datum sync chain invite --for
+@bob`, on a full member, admits a device of theirs as a reader, and asks for a grant of their own to each vault:
+
+- **Dropbox**: one Allow, read-only. **OneDrive**: one sign-in, whose grant can also delete and fill. **S3**: the id and
+  secret of a key you made that only reads. datum tries it: this device's key puts a marker at the root and in the folder of
+  the doors, of the snapshots, and of its bundles for each audience, and theirs must be answered 403 both to overwriting
+  and to deleting each. No reader takes a marker, and the next try removes one a crash left. `keys/` is not tried: a name
+  there stops every copy's writes, even deleted (§2.3). A key that can do either is refused, and so is one datum can't
+  tell of, and this device's own.
+- **It waits, sealed** to the full members, until their device joins. The next exchange of any full member seals it to
+  that device. Their later devices, invited `--for @bob` too, take the same one with nothing asked.
+- **Whose a device is, the invite says**: the name you gave, signed as the invite is, never the username the device gives
+  itself. So a reader that renames itself reaches no other grant.
+- **An unshare is the expel** of each of their devices. With the last one datum ends their grant at Dropbox, or names the
+  S3 key to delete. None of yours reconnects. `datum sync vault disconnect @bob` ends it by itself, or again where Dropbox could
+  not be reached. An expel on datum.day ends none at Dropbox yet (da_yv54ww2n): the page says it goes on, and that command.
+- **Raised by `role`** to writer or full member, their device holds the shared `write` grant too, which it takes through
+  the vault by their own. Theirs goes on, and ends with their last device. Expelling a raised one also asks to disconnect,
+  as for a device of yours, since the shared grant it had works on. So does expelling one that an older full member sealed the readers' grant to: a build
+  from before refuses the `person` record and seals them the shared grant.
 
 **The flows, each held by a test** (`crates/datum-cli/tests/sync_net/vault/flows.rs`, or the file named), on the fake of
 each store it applies to. Google Drive's come with #2676.
@@ -803,6 +827,12 @@ each store it applies to. Google Drive's come with #2676.
 | an agent's code that may have leaked | the same | `leaked` | Dropbox, OneDrive |
 | either, on S3 | datum says to delete the key at the provider | `s3_says_to_delete_the_key` | S3 |
 | the person removes datum at the provider | as stolen, from the disconnect on | `provider_ends` | Dropbox, OneDrive |
+| you share with another person, then unshare | their devices read by a grant of their own, one Allow for all of them, which writes nothing (on OneDrive it can). Expelled, it ends alone (OneDrive: goes on, and reads nothing new), and none of your devices or agents reconnects | `another_person` | Dropbox, OneDrive, S3 |
+| the S3 key you made for them can put or delete, in one of the vault's folders alone too | it is sealed to no one; a marker a crash left stops no copy, and the next try removes it | `a_key_that_writes_is_not_shared` | S3 |
+| you unshare on OneDrive and disconnect | their token is dead, and one connect on one device brings yours back | `another_person_on_onedrive_is_cut_by_a_disconnect` | OneDrive |
+| their device is raised to writer, then expelled | it takes the shared grant with no session; expelled, their own ends, and datum says to disconnect for the shared one | `a_person_raised_to_writer_keeps_their_grant_until_expelled` | Dropbox |
+| you expel them on datum.day | the page says their own grant goes on, and what ends it | «an expel of another person’s last device says their own grant goes on» (`web/tests/syncvault.test.mjs`) | Dropbox |
+| you share again after an unshare | one new Allow; `disconnect @bob` ends it alone | `a_person_shared_again_has_a_new_grant` | Dropbox |
 | a connect while the shared grant works | takes it, and ends the one just allowed | `a_connect_takes_the_persons_grant_and_keeps_no_other` (`sync_net/vault.rs`) | Dropbox |
 | one device disconnects itself | the others go on | `a_disconnect_ends_the_grant_for_no_other_copy` (`sync_net/vault.rs`) | Dropbox |
 
@@ -1254,7 +1284,8 @@ is the only way back); datum.day's «Back up to my Dropbox» switch.
 6. **Who the chain counts as the account holder's devices**: no longer asked for grants (§3.5). §5's move still needs
    it, and is not built.
 7. **For ístina: a pause that never lapses, on a name alone** (§2.3), and the way back from it by a connect.
-8. **A grant of another person's own**, made as you share (§3.5): agreed, an issue of its own.
+8. **Settled: a grant of another person's own**, made as you share (§3.5, da_31jt4m03). Their S3 key is sealed
+   through the chain once it is checked to only read (ístina, §3.4).
 
 ## Not in this design
 

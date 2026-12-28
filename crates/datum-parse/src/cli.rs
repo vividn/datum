@@ -1220,7 +1220,10 @@ pub enum SyncCommand {
     /// only those fields (da-u81u1).
     /// `--label` names this copy (da-ey3hz), `--user` the person using it
     /// (da-xza37); a first invite on a terminal asks for either not given.
+    /// `--for` names another person whose device it admits, as a reader, with
+    /// a vault grant of their own (da_31jt4m03).
     Invite {
+        person: Option<String>,
         role: SyncRole,
         filter: Option<SyncFilter>,
         qr: bool,
@@ -1526,8 +1529,9 @@ pub enum SyncCommand {
     /// Hidden: `datum sync new-invite [--reader | --writer] [--expires <DUR>]
     /// [--admin-key <FILE>]` — write `invite`'s record and print its
     /// secret, expiry and id (its redeemer's `via`), for datum.day's
-    /// transport to serve.
+    /// transport to serve. `--for` as `Invite`'s, its vault grant not asked.
     NewInvite {
+        person: Option<String>,
         role: SyncRole,
         filter: Option<SyncFilter>,
         expires_secs: u64,
@@ -1608,9 +1612,10 @@ pub enum SyncVaultAct {
     Status { show: Show },
     /// `datum sync vault connect <STORE> …`: a grant, kept on this device.
     Connect(VaultConnect),
-    /// `datum sync vault disconnect [<STORE>] [--everywhere]`: end the grant
+    /// `datum sync vault disconnect [<STORE> | @<PERSON>] [--everywhere]`: end the grant
     /// at the store, then forget it. `STORE` names one of several vaults
-    /// (da_o0iyrnwl); `--everywhere` ends every device's (da_7qwl86wl).
+    /// (da_o0iyrnwl), or the other person whose own grant ends (da_31jt4m03);
+    /// `--everywhere` ends every device's (da_7qwl86wl).
     Disconnect {
         store: Option<String>,
         everywhere: bool,

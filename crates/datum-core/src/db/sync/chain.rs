@@ -29,7 +29,8 @@
 //!     One per chain.
 //!   - `invite {invite_id, secret_hash, expires, caps}`: pre-authorised, so
 //!     any member admits its redeemer; one-time, until `expires`. `caps`
-//!     holds the role it grants: `{"role": "reader"}` or `"writer"`, or `{}` for a member.
+//!     holds the role it grants: `{"role": "reader"}` or `"writer"`, or `{}` for a member;
+//!     and `person`, whose device it admits where another's (da_31jt4m03).
 //!     An account's join invite names its `redeemer`, the one endpoint it
 //!     admits (da-3bkpl): see `chain/redeemer.rs`.
 //!   - `admit {endpoint, label, via, secret}`: unsigned, written by the
@@ -983,6 +984,12 @@ pub struct Grant {
     pub own: Option<(String, String)>,
 }
 
+/// The person `r` names, if it names one a terminal may show.
+fn person_of(r: &Value) -> Option<&str> {
+    let named = |p: &&str| !p.is_empty() && label_problem(p).is_none();
+    r["person"].as_str().filter(named)
+}
+
 /// Whether `expires`, RFC 3339, is before the wall time of `hlc`.
 fn expired(hlc: &str, expires: &str) -> bool {
     let wall = parse_hlc(hlc).map(|(ms, _)| ms).unwrap_or(i64::MAX);
@@ -999,6 +1006,8 @@ struct Invite {
     filter: Option<Filter>,
     /// The one endpoint it admits, where it names one (da-3bkpl).
     redeemer: Option<String>,
+    /// The other person whose device it admits, as its inviter named them (da_31jt4m03).
+    person: Option<String>,
 }
 
 /// Membership: the fold of the chain's records.
@@ -1515,6 +1524,7 @@ impl Chain {
                         role,
                         filter,
                         redeemer: r["redeemer"].as_str().map(Into::into),
+                        person: person_of(&r["caps"]).map(Into::into),
                     },
                 );
                 Ok(())

@@ -30,9 +30,9 @@ export async function cli(app, argv, stdin) {
 	return r.stdout;
 }
 
-/** `home` in an open chain with a member `label` beside this copy, admitted as a session admits one; its endpoint. */
-export async function openChain(app, label = 'phone') {
-	const { secret } = JSON.parse(await cli(app, ['--db', 'home', 'sync', 'new-invite', '--expires', '1d']));
+/** `home` in an open chain with a member `label` beside this copy, admitted as a session admits one, by an invite of `more`; its endpoint. */
+export async function openChain(app, label = 'phone', more = []) {
+	const { secret } = JSON.parse(await cli(app, ['--db', 'home', 'sync', 'new-invite', '--expires', '1d', ...more]));
 	const phone = endpointId();
 	await cli(app, ['--db', 'home', 'sync', 'handshake', phone, '--label', label, '--addr', '{}', '--invite', secret, '--chain', '']);
 	return phone;

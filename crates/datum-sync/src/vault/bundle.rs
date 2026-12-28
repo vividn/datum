@@ -263,6 +263,20 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         format!("{}/keys/", self.n(&self.chain))
     }
 
+    /// Each folder a key said to be read-only is tried in: the store's root,
+    /// the doors', the snapshots', and `me`'s bundles' in each audience. No
+    /// reader takes a name there that is no door or `.dmb`. Never `keys/`:
+    /// every copy, of every build, stops writing at a name there it never
+    /// received, and a versioned bucket names it still once it is deleted.
+    #[cfg(feature = "net")]
+    pub(crate) fn probed(&self, me: &str, audiences: &[String]) -> Vec<String> {
+        let me = self.n(me);
+        let bundles = audiences.iter().map(|a| format!("{}{me}/", self.folder(a)));
+        let snapshots = format!("{}/snap/", self.n(&self.chain));
+        let shared = [String::new(), "doors/".into(), snapshots];
+        shared.into_iter().chain(bundles).collect()
+    }
+
     /// A bundle's name split into its audience's folder, its writer's
     /// `N(endpoint)` and its ULID, if `name` is one.
     fn parts<'n>(&self, name: &'n str) -> Option<(&'n str, &'n str, &'n str)> {

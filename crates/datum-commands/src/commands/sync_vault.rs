@@ -109,8 +109,19 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             let take = |g: &mut Value, k| g.as_object_mut().and_then(|g| g.remove(k));
             // The readers' Allow (docs/sync-vault.md §3.3), beside the grant
             // kept to the same account.
-            if take(&mut grant, "access").is_some_and(|a| a == "read") {
-                let kept = share_read(db, &mut grant)?;
+            // Or another person's (§3.5).
+            let person = take(&mut grant, "person");
+            let person = person.as_ref().and_then(Value::as_str);
+            let access = match (
+                take(&mut grant, "access").as_ref().and_then(Value::as_str),
+                person,
+            ) {
+                (Some("read"), _) => Some(Access::Read),
+                (Some("person"), Some(p)) => Some(Access::Person(p.into())),
+                _ => None,
+            };
+            if let Some(access) = access {
+                let kept = share_as(db, &mut grant, &access)?;
                 println!("{}", shown(db, Some(&kept))?);
                 return Ok(());
             }
@@ -245,19 +256,28 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
         SyncVaultAct::Disconnect {
             store,
             everywhere: all,
-        } => match which(db, store.as_deref())? {
-            None => println!("no vault connected"),
-            Some(kept) if all => everywhere(db, &kept)?,
-            Some(kept) if kept["store"] == "s3" => s3::disconnect(db, &kept)?,
-            Some(kept) if kept["store"] == "dropbox" => dropbox::disconnect(db, &kept)?,
-            Some(kept) if kept["store"] == "onedrive" => {
-                db.vault_store_forget_one(&kept)?;
-                println!("disconnected: the grant is forgotten here, and the vault's files stay in the app folder. Microsoft ends it once unused for 90 days, or at once when the app is removed from the account's apps (account.live.com/consent/Manage), every device's grant with it");
+        } => match store.as_deref().and_then(|s| s.strip_prefix('@')) {
+            Some(person) => {
+                let mut ended = false;
+                for kept in db.vault_stores()? {
+                    ended |= end_own(db, &kept, person)?;
+                }
+                ensure!(ended, "no vault grant of @{person}'s own is here to end");
             }
-            Some(kept) => {
-                db.vault_store_forget_one(&kept)?;
-                println!("disconnected: {} is forgotten here", handle(&kept));
-            }
+            None => match which(db, store.as_deref())? {
+                None => println!("no vault connected"),
+                Some(kept) if all => everywhere(db, &kept)?,
+                Some(kept) if kept["store"] == "s3" => s3::disconnect(db, &kept)?,
+                Some(kept) if kept["store"] == "dropbox" => dropbox::disconnect(db, &kept)?,
+                Some(kept) if kept["store"] == "onedrive" => {
+                    db.vault_store_forget_one(&kept)?;
+                    println!("disconnected: the grant is forgotten here, and the vault's files stay in the app folder. Microsoft ends it once unused for 90 days, or at once when the app is removed from the account's apps (account.live.com/consent/Manage), every device's grant with it");
+                }
+                Some(kept) => {
+                    db.vault_store_forget_one(&kept)?;
+                    println!("disconnected: {} is forgotten here", handle(&kept));
+                }
+            },
         },
         #[cfg(not(feature = "net"))]
         SyncVaultAct::Connect(_) | SyncVaultAct::Disconnect { .. } => {
@@ -280,27 +300,120 @@ pub(super) fn agent_grant(db: &Db, writes: bool, asks: bool) -> Result<Option<Va
     channel::names_key(db, &mut kept)?;
     db.vault_store_keep(&kept)?;
     if kept["store"] == "dropbox" && !writes {
-        if let Some(read) = db.vault_grant_read(&kept)? {
-            return Ok(Some(read));
-        }
         #[cfg(feature = "net")]
-        if asks {
-            return dropbox::allow_read(db, &kept);
+        if asks && db.vault_grant_live(&kept, &Access::Read)?.is_none() {
+            dropbox::allow_shared(db, &kept, &Access::Read)?;
         }
         let _ = asks;
-        return Ok(None);
+        return Ok(db.vault_grant_live(&kept, &Access::Read)?);
     }
     Ok(Some(kept))
 }
 
-/// Shares `read`, the person's read-only grant just allowed, beside the grant
+/// Shares `grant`, just allowed for the holders of `access`, beside the grant
 /// kept to the same account: that one.
-fn share_read(db: &Db, read: &mut Value) -> Result<Value> {
-    let kept = same(db, read)?
-        .ok_or_else(|| anyhow!("that is another Dropbox account than the vault's: refused"))?;
-    db.vault_grant_fresh(read)?;
-    db.vault_grant_new(read, Access::Read)?;
+fn share_as(db: &Db, grant: &mut Value, access: &Access) -> Result<Value> {
+    let kept = same(db, grant)?
+        .ok_or_else(|| anyhow!("that is another account than the vault's: refused"))?;
+    db.vault_grant_fresh(grant)?;
+    db.vault_grant_new(grant, access)?;
     Ok(kept)
+}
+
+/// Another person's own grant to each vault kept (docs/sync-vault.md §3.5),
+/// asked before their invite is made where none of theirs works: it waits,
+/// sealed to the full members, for their device to join.
+#[cfg(feature = "net")]
+pub(super) fn share_for(db: &Db, person: &str) -> Result<()> {
+    if !db.sync_chain()?.vault_member(&db.sync_endpoint_id()?) {
+        return Ok(());
+    }
+    let access = Access::Person(person.into());
+    for mut kept in db.vault_stores()? {
+        let names = channel::names_key(db, &mut kept)?;
+        db.vault_store_keep(&kept)?;
+        let live = db.vault_grant_live(&kept, &access)?;
+        if matches!(names, channel::Names::Key(_)) && !live.is_some_and(|g| works(&g)) {
+            ask(db, &kept, &access)?;
+        }
+    }
+    Ok(())
+}
+
+/// Asks the person for the grant of `access` to `kept`'s vault: one Allow, or
+/// a key they made at the provider.
+#[cfg(feature = "net")]
+fn ask(db: &Db, kept: &Value, access: &Access) -> Result<()> {
+    match kept["store"].as_str() {
+        Some("dropbox") => dropbox::allow_shared(db, kept, access),
+        Some("onedrive") => onedrive::allow_shared(db, kept, access),
+        Some("s3") => s3::allow_shared(db, kept, access),
+        _ => Ok(()),
+    }
+}
+
+/// Asks for each grant the vault `new` reaches waits for.
+#[cfg(feature = "net")]
+fn wanted(db: &Db, new: &Value) -> Result<()> {
+    let Some(kept) = same(db, new)? else {
+        return Ok(());
+    };
+    for access in db.vault_grants_wanted(&kept)? {
+        ask(db, &kept, &access)?;
+    }
+    Ok(())
+}
+
+/// Ends `person`'s own grant to `kept`'s vault, which no other device uses, or
+/// says how it is ended: false where there is none. datum.day shows each line
+/// that opens with `@…'s own`.
+fn end_own(db: &Db, kept: &Value, person: &str) -> Result<bool> {
+    let Some(own) = db.vault_grant_live(kept, &Access::Person(person.into()))? else {
+        return Ok(false);
+    };
+    match kept["store"].as_str() {
+        #[cfg(feature = "net")]
+        Some("dropbox") => {
+            dropbox::end_all(&[own])?;
+            println!("@{person}'s own grant to the vault is ended at Dropbox. Your devices go on with yours");
+        }
+        #[cfg(not(feature = "net"))]
+        Some("dropbox") => println!(
+            "@{person}'s own read-only grant to the vault goes on, and reads nothing new. To end it, in a terminal: \
+             `datum sync vault disconnect @{person}`"
+        ),
+        Some("s3") => println!(
+            "@{person}'s own S3 key, {}, works until you delete it at the provider: do that there, for the bucket {}. \
+             Your devices go on with theirs",
+            own["access_key_id"].as_str().unwrap_or_default(),
+            kept["bucket"].as_str().unwrap_or_default()
+        ),
+        _ => println!(
+            "@{person}'s own grant to the vault goes on: Microsoft ends no one grant alone. To end every device's: \
+             `datum sync vault disconnect --everywhere`"
+        ),
+    }
+    Ok(true)
+}
+
+/// After the expel of `member`: ends another person's own grant with the last
+/// of their devices, whatever became of the vault's.
+pub(super) fn end_own_after(db: &Db, member: &str) -> Result<()> {
+    let chain = db.sync_chain()?;
+    let Some(p) = chain.vault_person(member) else {
+        return Ok(());
+    };
+    let left = chain.vault_names_holders();
+    if left.iter().any(|k| chain.vault_person(k) == Some(p)) {
+        return Ok(());
+    }
+    for kept in db.vault_stores()? {
+        // The expel stands whatever the store says.
+        if let Err(e) = end_own(db, &kept, p) {
+            eprintln!("⚠ @{p}'s own grant to the vault goes on ({e:#}): `datum sync vault disconnect @{p}` ends it");
+        }
+    }
+    Ok(())
 }
 
 /// Every grant the chain shares to `kept`'s vault, and `kept` itself: what a
@@ -324,10 +437,15 @@ fn all_of(db: &Db, kept: &Value) -> Result<Vec<Value>> {
 pub(super) fn asks_disconnect(
     db: &Db,
     who: &str,
+    member: Option<&str>,
     yes: bool,
     flag: Option<bool>,
 ) -> Result<Option<bool>> {
-    let shares = |k: &Value| matches!(k["store"].as_str(), Some("dropbox" | "onedrive"));
+    // Another person's own Dropbox grant is ended alone, after the expel.
+    let shares = |k: &Value| match (k["store"].as_str(), member) {
+        (Some("dropbox"), Some(m)) => Ok(db.vault_grant_own(k, m)?.is_none()),
+        (store, _) => anyhow::Ok(matches!(store, Some("dropbox" | "onedrive"))),
+    };
     if flag == Some(false) {
         return Ok(None);
     }
@@ -342,9 +460,11 @@ pub(super) fn asks_disconnect(
         );
         return Ok(Some(true));
     }
-    if !db.vault_stores()?.iter().any(shares)
-        || !db.sync_chain()?.vault_member(&db.sync_endpoint_id()?)
-    {
+    let mut any = false;
+    for k in db.vault_stores()? {
+        any |= shares(&k)?;
+    }
+    if !any || !db.sync_chain()?.vault_member(&db.sync_endpoint_id()?) {
         return Ok(None);
     }
     if yes || cfg!(not(feature = "net")) {
@@ -361,9 +481,15 @@ pub(super) fn asks_disconnect(
     Ok(Some(is_yes(&answer)))
 }
 
-/// After the expel of `who`: disconnects every vault kept for every device,
-/// where `asked` says so, else says how.
-pub(super) fn after_expel(db: &Db, who: &str, asked: Option<bool>) -> Result<()> {
+/// After the expel of `who`, the endpoint `member` where it is no agent:
+/// disconnects every vault kept for every device, where `asked` says so, else
+/// says how; and ends another person's own grant with their last device.
+pub(super) fn after_expel(
+    db: &Db,
+    who: &str,
+    member: Option<&str>,
+    asked: Option<bool>,
+) -> Result<()> {
     #[cfg(feature = "net")]
     if asked == Some(true) {
         for kept in db.vault_stores()? {
@@ -379,9 +505,12 @@ pub(super) fn after_expel(db: &Db, who: &str, asked: Option<bool>) -> Result<()>
         );
     }
     for kept in db.vault_stores()?.iter().filter(|k| k["store"] == "s3") {
-        println!("{}", s3_key_words(kept));
+        let own = member.map(|m| db.vault_grant_own(kept, m)).transpose()?;
+        if own.flatten().is_none() {
+            println!("{}", s3_key_words(kept));
+        }
     }
-    Ok(())
+    member.map_or(Ok(()), |m| end_own_after(db, m))
 }
 
 /// What the person does about an S3 key, which nothing here can end (§3.7).
@@ -400,7 +529,10 @@ fn everywhere(db: &Db, kept: &Value) -> Result<()> {
     const THEN: &str = "Then connect it once, `datum sync vault connect";
     match kept["store"].as_str() {
         Some("dropbox") => {
-            dropbox::end_all(&all_of(db, kept)?)?;
+            dropbox::end_all(&all_of(db, kept)?).context(
+                "Dropbox was not told of every grant, so this one is kept: try again, \
+                 `datum sync vault disconnect --everywhere`",
+            )?;
             db.vault_store_forget_one(kept)?;
             println!(
                 "The vault is disconnected for every device and agent: its grants are ended at Dropbox. \
@@ -713,7 +845,7 @@ fn shown(db: &Db, kept: Option<&Value>) -> Result<Value> {
         // Whether it can disconnect the vault for every device.
         let chain = db.sync_chain()?;
         v["full"] = chain.vault_member(&db.sync_endpoint_id()?).into();
-        v["read_wanted"] = db.vault_read_wanted(k)?.into();
+        v["read_wanted"] = db.vault_grants_wanted(k)?.contains(&Access::Read).into();
     }
     Ok(v)
 }
@@ -753,6 +885,7 @@ mod dropbox {
     use std::io::{BufRead, IsTerminal};
 
     use anyhow::{bail, Context, Result};
+    use datum_core::db::chain::Access;
     use datum_core::db::Db;
     use datum_sync::vault::channel;
     use datum_sync::vault::dropbox::{self, DropboxStore, Grant, Hosts, Pkce};
@@ -816,7 +949,7 @@ mod dropbox {
         if super::shared(db, &kept)?.is_some() {
             let _ = store.revoke();
             println!("{}", super::GOES_ON);
-            return wanted(db, &kept);
+            return super::wanted(db, &kept);
         }
         db.vault_grant_fresh(&mut kept)?;
         let before = super::same(db, &kept)?;
@@ -836,18 +969,8 @@ mod dropbox {
         db.vault_store_keep(&kept)?;
         println!("{}", channel::connected(&kept, names));
         super::checked(db, &kept, names);
-        wanted(db, &kept)?;
+        super::wanted(db, &kept)?;
         end_replaced(before.as_ref(), &kept)
-    }
-
-    /// Asks the readers' Allow of the vault `new` is a grant to, where it waits for one.
-    fn wanted(db: &Db, new: &Value) -> Result<()> {
-        if let Some(kept) = super::same(db, new)? {
-            if db.vault_read_wanted(&kept)? {
-                allow_read(db, &kept)?;
-            }
-        }
-        Ok(())
     }
 
     /// One Allow for `scopes`: its link, the code Dropbox shows pasted, and
@@ -876,22 +999,26 @@ mod dropbox {
         )?))
     }
 
-    /// The person's read-only grant beside `kept` (docs/sync-vault.md §3.3):
-    /// one Allow for every reader and every agent that does not write, now
-    /// and later, sealed to each. None where nothing is pasted.
-    pub(super) fn allow_read(db: &Db, kept: &Value) -> Result<Option<Value>> {
-        println!("The readers of this chain reach the vault by a read-only grant of their own, one Allow for all of them.");
+    /// A read-only grant beside `kept` (docs/sync-vault.md §3.3), one Allow
+    /// sealed to each holder of `access`, now and later: every reader and
+    /// every agent that does not write, or another person's devices. None is
+    /// made where nothing is pasted.
+    pub(super) fn allow_shared(db: &Db, kept: &Value, access: &Access) -> Result<()> {
+        match access {
+            Access::Person(p) => println!("@{p} reaches the vault by a read-only grant of their own, one Allow for all their devices."),
+            _ => println!("The readers of this chain reach the vault by a read-only grant of their own, one Allow for all of them."),
+        }
         let client_id = kept["client_id"].as_str().unwrap_or_default();
         let hosts = Hosts::from_env()?;
         let Some(grant) = allow(client_id, dropbox::READ_SCOPES, &hosts)? else {
             println!("No code pasted: a reader with no read-only grant reaches the vault's data only with a member online");
-            return Ok(None);
+            return Ok(());
         };
-        if let Err(e) = super::share_read(db, &mut grant.to_json()) {
+        if let Err(e) = super::share_as(db, &mut grant.to_json(), access) {
             let _ = DropboxStore::new(grant, hosts).revoke();
             return Err(e.context("refused, and the read-only grant Dropbox just gave is ended"));
         }
-        Ok(db.vault_grant_read(kept)?)
+        Ok(())
     }
 
     /// Ends each of `grants` at Dropbox: one ended already is done.
@@ -899,12 +1026,7 @@ mod dropbox {
         for g in grants.iter().filter_map(Grant::from_json) {
             match DropboxStore::new(g, Hosts::from_env()?).revoke() {
                 Ok(()) | Err(VaultError::Revoked) => {}
-                Err(e) => {
-                    return Err(anyhow::Error::from(e).context(
-                        "Dropbox was not told of every grant, so this one is kept: try again, \
-                         `datum sync vault disconnect --everywhere`",
-                    ))
-                }
+                Err(e) => return Err(e.into()),
             }
         }
         Ok(())
@@ -967,10 +1089,12 @@ mod dropbox {
 #[cfg(feature = "net")]
 mod onedrive {
     use anyhow::{bail, Context, Result};
+    use datum_core::db::chain::Access;
     use datum_core::db::Db;
     use datum_parse::time::{system_timestamp, TimestampExt};
     use datum_sync::vault::channel;
-    use datum_sync::vault::onedrive::{self, Hosts};
+    use datum_sync::vault::onedrive::{self, Grant, Hosts};
+    use serde_json::Value;
 
     /// Where the client id comes from when `--client-id` does not say: the
     /// app registration's, configuration and never code's.
@@ -988,17 +1112,10 @@ mod onedrive {
         let Some(client_id) = super::dropbox::key_of(client_id, env, BUILT_IN) else {
             bail!("no OneDrive client id: --client-id <ID>, or {CLIENT_ID} (the app's Application (client) ID in Microsoft Entra)");
         };
-        let hosts = Hosts::from_env()?;
-        let device = onedrive::device_start(&hosts, &client_id)?;
-        println!(
-            "{}\nSign in to the OneDrive that keeps the vault; this waits until you have.",
-            device.message
-        );
-        let grant = onedrive::device_wait(&hosts, &client_id, &device)?;
-        let mut kept = grant.to_json();
+        let mut kept = sign_in(&client_id)?.to_json();
         if super::shared(db, &kept)?.is_some() {
             println!("{}", super::GOES_ON);
-            return Ok(());
+            return super::wanted(db, &kept);
         }
         db.vault_grant_fresh(&mut kept)?;
         let names = super::approve_pin(db, &mut kept, None)
@@ -1008,6 +1125,26 @@ mod onedrive {
         db.vault_store_keep(&kept)?;
         println!("{}", channel::connected(&kept, names));
         super::checked(db, &kept, names);
+        super::wanted(db, &kept)
+    }
+
+    fn sign_in(client_id: &str) -> Result<Grant> {
+        let hosts = Hosts::from_env()?;
+        let device = onedrive::device_start(&hosts, client_id)?;
+        println!(
+            "{}\nSign in to the OneDrive that keeps the vault; this waits until you have.",
+            device.message
+        );
+        Ok(onedrive::device_wait(&hosts, client_id, &device)?)
+    }
+
+    /// Another person's grant beside `kept`: OneDrive narrows none to reading.
+    pub(super) fn allow_shared(db: &Db, kept: &Value, access: &Access) -> Result<()> {
+        if let Access::Person(p) = access {
+            println!("@{p} reaches the vault by a grant of their own, which can also delete and fill its files: OneDrive has none that only reads.");
+        }
+        let grant = sign_in(kept["client_id"].as_str().unwrap_or_default())?;
+        super::share_as(db, &mut grant.to_json(), access)?;
         Ok(())
     }
 }
@@ -1016,7 +1153,8 @@ mod onedrive {
 pub(crate) mod s3 {
     use std::io::{BufRead, IsTerminal, Write};
 
-    use anyhow::{bail, Context, Result};
+    use anyhow::{bail, ensure, Context, Result};
+    use datum_core::db::chain::Access;
     use datum_core::db::Db;
     use datum_parse::time::{system_timestamp, TimestampExt};
     use datum_sync::vault::channel;
@@ -1053,7 +1191,58 @@ pub(crate) mod s3 {
             .with_context(|| format!("{bucket} with the key {id} is not kept"))?;
         println!("{}", channel::connected(&kept, names));
         super::checked(db, &kept, names);
+        super::wanted(db, &kept)?;
         super::dropbox::end_replaced(before.as_ref(), &kept)
+    }
+
+    /// Another person's own key to `kept`'s bucket, made at the provider and
+    /// typed here: one that only reads, and none of this device's.
+    pub(super) fn allow_shared(db: &Db, kept: &Value, access: &Access) -> Result<()> {
+        let Access::Person(p) = access else {
+            return Ok(());
+        };
+        let s = |k: &str| kept[k].as_str().unwrap_or_default();
+        println!("@{p} reaches the vault by an S3 key of their own: make one at the provider that only lists and reads the bucket {}.", s("bucket"));
+        eprint!("Its access key id (Enter for none): ");
+        let mut id = String::new();
+        std::io::stdin().lock().read_line(&mut id)?;
+        let id = id.trim();
+        if id.is_empty() {
+            println!("No key typed: @{p} reaches the vault's data only with a member online");
+            return Ok(());
+        }
+        ensure!(id != s("access_key_id"), "{id} is this device's own key: @{p} needs one of their own, which an unshare can end alone");
+        let grant = Grant::new(
+            s("endpoint"),
+            s("region"),
+            s("bucket"),
+            s("prefix"),
+            id,
+            &typed()?,
+        )
+        .map_err(anyhow::Error::msg)?;
+        let store = S3Store::new(grant.clone());
+        store
+            .list(None)
+            .context("the key does not list the bucket")?;
+        // Asked of the bucket, where the vault writes: a key's reach is its
+        // policy at the provider, which datum can neither read nor end.
+        let own = S3Store::new(Grant::from_json(kept).map_err(anyhow::Error::msg)?);
+        let channel::Names::Key(names) = channel::names_key(db, &mut kept.clone())? else {
+            bail!("the vault's folder is not known here yet, so {id} is not shared");
+        };
+        let only = store.only_reads(&own, &channel::probed(db, &own, names)?);
+        ensure!(
+            only.context("whether the key only reads could not be told, so it is not shared")?,
+            "the key {id} can write: make @{p} a read-only one"
+        );
+        super::share_as(db, &mut grant.to_json(), access)?;
+        println!(
+            "datum tried {id} where the vault's bundles, snapshots and doors go, and it could not write there. That is no proof: \
+             datum did not try the vault's `keys/` folder, where a key that writes can stop every device's writes, and datum can't check the key's policy. \
+             See at the provider that it only lists and reads the bucket, `keys/` too"
+        );
+        Ok(())
     }
 
     /// Keeps `kept` once `store`, the store it reaches, lists and the chain's
@@ -1109,6 +1298,11 @@ pub(crate) mod s3 {
         if let Ok(s) = std::env::var("AWS_SECRET_ACCESS_KEY") {
             return Ok(s);
         }
+        typed()
+    }
+
+    /// A secret access key from a line of stdin, asked for on a terminal.
+    fn typed() -> Result<String> {
         let mut line = String::new();
         let read = match std::io::stdin().is_terminal() {
             true => {

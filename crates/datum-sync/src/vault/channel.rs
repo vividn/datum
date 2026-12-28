@@ -358,6 +358,15 @@ pub fn folder_check<S: VaultStore + ?Sized>(
     }
 }
 
+/// Each folder of this chain's vault in `store` that a key said to be
+/// read-only is tried in ([`Vault::probed`]).
+#[cfg(feature = "net")]
+pub fn probed(db: &Db, store: &super::S3Store, names: [u8; 32]) -> Result<Vec<String>> {
+    let audiences = db.sync_chain()?.vault_audiences();
+    let v = vault(db, store, names)?.ok_or_else(|| anyhow!("no sync chain"))?;
+    Ok(v.probed(&db.sync_endpoint_id()?, &audiences))
+}
+
 /// An exchange that waits on `w` before it reads or writes, noted.
 pub fn waiting(db: &Db, w: &str) -> Result<Exchanged> {
     let x = Exchanged {

@@ -505,6 +505,34 @@ fn a_grant_is_sealed_by_a_full_member_to_a_live_holder_alone() {
     assert!(log.refused(&at).unwrap().contains("two ways"));
 }
 
+/// Another person's grant is sealed to the full members and to the devices an
+/// invite for them admitted, whatever name a reader gives itself.
+#[test]
+fn a_persons_grant_is_sealed_to_no_device_but_theirs() {
+    let (mut log, [a, b, r, w, ..]) = base();
+    log.add(&a, vn(&a, "1", "2"));
+    for (n, person) in [(60, "bob"), (61, "ann")] {
+        log.admit(&a, &key(n), json!({"role": "reader", "person": person}));
+    }
+    log.add(
+        &r,
+        json!({"type": "describe", "endpoint": r, "label": "r", "user": "bob"}),
+    );
+    let mut to = |to: &str, person: &str| {
+        let mut g = vg(to, "1", "2");
+        (g["access"], g["person"]) = ("person".into(), person.into());
+        let at = log.add(&a, g);
+        log.refused(&at)
+    };
+    for theirs in [&a, &b, &key(60)] {
+        assert_eq!(to(theirs, "bob"), None, "{theirs}");
+    }
+    for other in [&r, &w, &key(61)] {
+        assert!(to(other, "bob").unwrap().contains("not theirs"), "{other}");
+    }
+    assert!(to(&b, "").unwrap().contains("names no person"));
+}
+
 /// ístina: an expelled member picks its own HLC. A grant it signs past its
 /// cut, dated before its removal, is refused, however it was removed and in
 /// whatever order the records come; one it signed up to the cut stands.

@@ -11,6 +11,10 @@
 //! alone). The full members hold `read` too: they seal it to a new reader, and
 //! end it.
 //!
+//! **Another person's** (da_31jt4m03): a reader an invite admitted for a
+//! `person` holds none of those two but that person's own, `access` `person`,
+//! which an unshare ends alone. A build from before refuses its record.
+//!
 //! **A new grant** of a store and access takes the last one's place: the
 //! newest is the one each copy uses. One is made where the last is dead (§3.5).
 
@@ -21,8 +25,8 @@ use serde_json::{json, Value};
 
 use super::vault_names::{names_commit, Names};
 use super::{
-    device_secret, endpoint, hex, open_under, seal_under, unhex, unread_seal, Chain, Op, Role,
-    SEAL_V,
+    device_secret, endpoint, hex, open_under, person_of, seal_under, unhex, unread_seal, Chain, Op,
+    Role, SEAL_V,
 };
 use crate::db::sync::{format_hlc, now_ms, vault::vault_identity};
 use crate::db::Db;
@@ -55,17 +59,20 @@ const GIVEN: [&str; 14] = [
 ];
 
 /// Which holders a grant is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Access {
     Write,
     Read,
+    /// The devices of another person, named by the invites that admitted them.
+    Person(String),
 }
 
 impl Access {
-    fn word(self) -> &'static str {
+    fn word(&self) -> &'static str {
         match self {
             Access::Write => "write",
             Access::Read => "read",
+            Access::Person(_) => "person",
         }
     }
 }
@@ -119,7 +126,11 @@ impl Chain {
         let access = match r["access"].as_str() {
             Some("write") => Access::Write,
             Some("read") => Access::Read,
-            _ => return Err("a vault's grant is for write or read".into()),
+            Some("person") => {
+                let named = person_of(r).ok_or("a person's vault grant names no person")?;
+                Access::Person(named.into())
+            }
+            _ => return Err("a vault's grant is for write, read or a person".into()),
         };
         let (grant, to, store) = (s("grant"), s("to"), s("store"));
         if unhex::<16>(&grant).is_none() {
@@ -136,7 +147,7 @@ impl Chain {
             return Err("a grant to a store none of the chain's vaults is in".into());
         }
         for g in self.vault_grants.iter().filter(|g| g.grant == grant) {
-            if (&g.store, g.access) != (&store, access) {
+            if (&g.store, &g.access) != (&store, &access) {
                 return Err("a vault's grant said two ways".into());
             }
             if g.to == to {
@@ -148,6 +159,11 @@ impl Chain {
             return Err(format!(
                 "the vault's grant sealed to {short}, which is no live holder"
             ));
+        }
+        if let Access::Person(p) = &access {
+            if !self.vault_member(&to) && self.vault_person(&to) != Some(p) {
+                return Err("a person's vault grant sealed to a device not theirs".into());
+            }
         }
         self.vault_grants.push(VaultGrant {
             grant,
@@ -172,8 +188,21 @@ impl Chain {
         }
     }
 
-    /// The access `key` has to `store`.
+    /// The other person whose device the member `key` is, as the invite that
+    /// admitted it says.
+    pub fn vault_person(&self, key: &str) -> Option<&str> {
+        let invite = self
+            .invites
+            .get(self.member(key)?.via.strip_prefix("invite ")?)?;
+        invite.person.as_deref()
+    }
+
+    /// The access `key` has to `store`. Another person's device raised past a
+    /// reader has its role's.
     fn vault_access(&self, key: &str, store: &Value) -> Access {
+        if let Some(p) = self.vault_person(key).filter(|_| !self.vault_writes(key)) {
+            return Access::Person(p.into());
+        }
         match self.vault_writes(key) || !narrows(store) {
             true => Access::Write,
             false => Access::Read,
@@ -181,20 +210,21 @@ impl Chain {
     }
 
     /// Every live holder `store`'s grant of `access` is sealed to.
-    fn vault_grant_holders(&self, store: &Value, access: Access) -> Vec<String> {
+    fn vault_grant_holders(&self, store: &Value, access: &Access) -> Vec<String> {
         let mut to = self.vault_names_holders();
         to.retain(|k| {
-            self.vault_access(k, store) == access || access == Access::Read && self.vault_member(k)
+            self.vault_access(k, store) == *access
+                || *access != Access::Write && self.vault_member(k)
         });
         to
     }
 
     /// The grants of `access` to the vault whose store `commit` is, oldest
     /// first: each one's first record.
-    fn vault_grants_of(&self, commit: &str, access: Access) -> Vec<&VaultGrant> {
+    fn vault_grants_of(&self, commit: &str, access: &Access) -> Vec<&VaultGrant> {
         let mut firsts: Vec<&VaultGrant> = Vec::new();
         for g in &self.vault_grants {
-            if g.store == commit && g.access == access && firsts.iter().all(|f| f.grant != g.grant)
+            if g.store == commit && g.access == *access && firsts.iter().all(|f| f.grant != g.grant)
             {
                 firsts.push(g);
             }
@@ -216,17 +246,21 @@ pub fn vault_grant_given(kept: &Value) -> Value {
 fn vault_grant_record(
     chain: &str,
     store: &str,
-    access: Access,
+    access: &Access,
     id: &str,
     kept: &Value,
     to: &str,
 ) -> Result<Value> {
     let given = vault_grant_given(kept).to_string();
     let (eph, sealed) = seal_under(SEALED, to, given.as_bytes()).map_err(DatumError::Other)?;
-    Ok(json!({
+    let mut r = json!({
         "type": "vault_grant", "v": SEAL_V, "chain": chain, "store": store,
         "access": access.word(), "grant": id, "to": to, "eph": eph, "sealed": sealed,
-    }))
+    });
+    if let Access::Person(p) = access {
+        r["person"] = p.as_str().into();
+    }
+    Ok(r)
 }
 
 /// The secrets that open what is sealed to this copy: its endpoint's, then
@@ -258,7 +292,7 @@ impl Keys {
         let own = |id: &&String| chain.member(id).is_some() && !chain.agents.contains_key(*id);
         let mut mine = mine.filter(|id| own(id) || chain.standings.contains_key(*id));
         let access = chain.vault_access(mine.next()?, &names.store);
-        let of = chain.vault_grants_of(&names.commit(), access);
+        let of = chain.vault_grants_of(&names.commit(), &access);
         let mut of = of.into_iter().rev();
         of.find_map(|g| Some((g.grant.clone(), self.open_any(chain, g, &names.store)?)))
     }
@@ -322,8 +356,8 @@ impl Db {
         if !hidden.is_empty() {
             kept["cleared"] = hidden.into();
         }
+        kept["grant"] = hex(&rand::random::<[u8; 16]>()).into();
         if vault_shares(kept) {
-            kept["grant"] = hex(&rand::random::<[u8; 16]>()).into();
             kept["share"] = true.into();
         }
         Ok(())
@@ -337,15 +371,17 @@ impl Db {
         let Some(names) = self.vault_grant_names(&chain, kept)? else {
             return Ok(());
         };
-        if chain.vault_member(&self.sync_endpoint_id()?) {
+        if !vault_shares(kept) {
+            // Each device's own (§3.4): another person's alone is sealed.
+        } else if chain.vault_member(&self.sync_endpoint_id()?) {
             let none = chain
-                .vault_grants_of(&names.commit(), Access::Write)
+                .vault_grants_of(&names.commit(), &Access::Write)
                 .is_empty();
             if none && kept["share"] != true {
                 self.vault_grant_fresh(kept)?;
             }
             if kept["share"] == true {
-                self.vault_grant_new(kept, Access::Write)?;
+                self.vault_grant_new(kept, &Access::Write)?;
             }
         } else if kept["share"] == true {
             // Its own alone: no full member, it seals nothing to another.
@@ -356,17 +392,17 @@ impl Db {
         self.vault_grants_seal_new_holders()
     }
 
-    /// The vault `kept` is a grant to, where the chain shares one.
+    /// The vault of the chain `kept` is a grant to.
     fn vault_grant_names(&self, chain: &Chain, kept: &Value) -> Result<Option<Names>> {
         let store = vault_identity(kept);
         let mut all = self.vault_names_opened_of(chain)?.0.into_iter();
-        Ok(all.find(|n| vault_shares(kept) && n.store == store))
+        Ok(all.find(|n| n.store == store))
     }
 
     /// Seals `kept` as a new grant of `access` to its every holder, in place
     /// of the last, under the id [`Db::vault_grant_fresh`] gave it. This copy
     /// a live full member.
-    pub fn vault_grant_new(&self, kept: &Value, access: Access) -> Result<()> {
+    pub fn vault_grant_new(&self, kept: &Value, access: &Access) -> Result<()> {
         let chain = self.sync_chain()?;
         let names = (self.vault_grant_names(&chain, kept)?)
             .ok_or_else(|| DatumError::Other("no vault of the chain is in that store".into()))?;
@@ -387,9 +423,10 @@ impl Db {
             return Ok(Vec::new());
         }
         let (keys, kept) = (self.vault_grant_keys()?, self.vault_stores()?);
+        let all: BTreeSet<&Access> = chain.vault_grants.iter().map(|g| &g.access).collect();
         let mut out = Vec::new();
         for names in self.vault_names_opened_of(chain)?.0 {
-            for access in [Access::Write, Access::Read] {
+            for access in &all {
                 let Some(first) = chain.vault_grants_of(&names.commit(), access).pop() else {
                     continue;
                 };
@@ -409,9 +446,9 @@ impl Db {
         for (store, g, v) in self.vault_grants_newest(&chain)? {
             let of = chain.vault_grants.iter().filter(|o| o.grant == g.grant);
             let sealed: BTreeSet<&str> = of.map(|o| o.to.as_str()).collect();
-            for to in chain.vault_grant_holders(&store, g.access) {
+            for to in chain.vault_grant_holders(&store, &g.access) {
                 if !sealed.contains(to.as_str()) {
-                    let r = vault_grant_record(&chain.id, &g.store, g.access, &g.grant, &v, &to)?;
+                    let r = vault_grant_record(&chain.id, &g.store, &g.access, &g.grant, &v, &to)?;
                     self.sync_chain_write(r, true)?;
                 }
             }
@@ -420,24 +457,24 @@ impl Db {
     }
 
     /// The grants the chain shares to `kept`'s vault, on a full member: the
-    /// read-write one, then the read-only one.
+    /// read-write one, the read-only one, then each other person's.
     pub fn vault_grants_shared(&self, kept: &Value) -> Result<Vec<Value>> {
         let store = vault_identity(kept);
         let all = self.vault_grants_newest(&self.sync_chain()?)?.into_iter();
         Ok(all.filter(|(s, ..)| *s == store).map(|(.., v)| v).collect())
     }
 
-    /// The read-only grant to `kept`'s vault, on a full member: none where the
-    /// read-write one was made after it, the last ones ended together.
-    pub fn vault_grant_read(&self, kept: &Value) -> Result<Option<Value>> {
+    /// The grant of `access` to `kept`'s vault, on a full member: none where
+    /// the read-write one was made after it, the last ones ended together.
+    pub fn vault_grant_live(&self, kept: &Value, access: &Access) -> Result<Option<Value>> {
         let store = vault_identity(kept);
         let mut all = self.vault_grants_newest(&self.sync_chain()?)?;
         all.retain(|(s, ..)| *s == store);
         let written = (all.iter()).find(|(_, g, _)| g.access == Access::Write);
         let at = written.map(|(_, g, _)| g.at.clone());
         let mut all = all.into_iter();
-        let read = all.find(|(_, g, _)| g.access == Access::Read && Some(&g.at) > at.as_ref());
-        Ok(read.map(|(.., v)| v))
+        let live = all.find(|(_, g, _)| g.access == *access && Some(&g.at) > at.as_ref());
+        Ok(live.map(|(.., v)| v))
     }
 
     /// Whether the chain shares the grant `kept`.
@@ -446,14 +483,42 @@ impl Db {
         Ok(chain.vault_grants.iter().any(|g| kept["grant"] == *g.grant))
     }
 
-    /// Whether `kept`'s vault waits for the person's read-only Allow: it has a
-    /// live reader, its store narrows a grant, and none is alive for it.
-    pub fn vault_read_wanted(&self, kept: &Value) -> Result<bool> {
+    /// The grants `kept`'s vault waits for the person's Allow to make, on a
+    /// full member: its readers', where its store narrows one, and each other
+    /// person's, who has a live device there and was given none: one ended by name
+    /// (`vault disconnect @bob`) is not asked again until a new `invite --for`.
+    pub fn vault_grants_wanted(&self, kept: &Value) -> Result<Vec<Access>> {
         let chain = self.sync_chain()?;
-        let reads = |k: &String| chain.vault_access(k, kept) == Access::Read;
-        Ok(!self.vault_grants_shared(kept)?.is_empty()
-            && chain.vault_names_holders().iter().any(reads)
-            && self.vault_grant_read(kept)?.is_none())
+        if !chain.vault_member(&self.sync_endpoint_id()?)
+            || self.vault_grant_names(&chain, kept)?.is_none()
+        {
+            return Ok(Vec::new());
+        }
+        let holders = chain.vault_names_holders().into_iter();
+        let mut all: BTreeSet<Access> = holders.map(|k| chain.vault_access(&k, kept)).collect();
+        all.remove(&Access::Write);
+        let mut wanted = Vec::new();
+        for access in all {
+            if self.vault_grant_live(kept, &access)?.is_none() {
+                wanted.push(access);
+            }
+        }
+        Ok(wanted)
+    }
+
+    /// The other person `who` is a device of, where it was sealed no grant to
+    /// `kept`'s vault but theirs: ending that one ends `who`'s access.
+    pub fn vault_grant_own(&self, kept: &Value, who: &str) -> Result<Option<String>> {
+        let chain = self.sync_chain()?;
+        let names = self.vault_grant_names(&chain, kept)?;
+        let (Some(p), Some(names)) = (chain.vault_person(who), names) else {
+            return Ok(None);
+        };
+        let commit = names.commit();
+        let sealed = |g: &&VaultGrant| g.to == who && g.store == commit;
+        let mut sealed = chain.vault_grants.iter().filter(sealed);
+        let own = sealed.all(|g| g.access == Access::Person(p.into()));
+        Ok(own.then(|| p.into()))
     }
 
     /// Whether another live holder has the grant `kept`: ending it at its

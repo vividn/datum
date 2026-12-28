@@ -660,11 +660,11 @@
 			const expelled = devices[expels.indexOf(picked)];
 			if (expelled) {
 				// It holds the vault's access too (da_7qwl86wl).
-				const { alsoDisconnect, disconnectAll } = await import('#lib/dropbox.ts');
+				const { alsoDisconnect, disconnectAll, theirGrant } = await import('#lib/dropbox.ts');
 				const cut = await alsoDisconnect(expelled.label, [expelled.db]);
 				if (!cut) return;
-				await expelDevice(expelled.db, expelled.endpoint);
-				const said = await disconnectAll(cut);
+				const theirs = theirGrant((await expelDevice(expelled.db, expelled.endpoint)).stdout, cut.length > 0);
+				const said = [await disconnectAll(cut), theirs].filter(Boolean).join(' ');
 				if (said) await chooseAnswer(said, ['OK'], 'close', 'run');
 			}
 			for (const { db, n } of shown) await ackNotice(db, n);

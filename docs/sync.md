@@ -33,7 +33,9 @@ reader, serves only its own ops, so only a member ever relays. A writer
 changes only the entries it created and writes no alias or other entry about
 the database; filtered to fields (`--fields a,b` or `--kit <KIT>`), it writes
 only those and their specs, and with `--fields ''` it is sent the chain's
-records alone, for a sensor or an agent that only logs. `datum sync chain
+records alone, for a sensor or an agent that only logs. An invite `--for
+@bob` makes another person's reader, with a grant of their own to the sync
+vault, which ends alone when you expel their last device. `datum sync chain
 role <WHO> member|reader|writer` changes a member's role. The change stands to
 what the copy making it holds of that member's writes: those keep the role and
 fields they were written under, and every later one takes the new, whatever
