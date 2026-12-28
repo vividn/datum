@@ -27,8 +27,9 @@ always `success`, for the town's board (`web/scripts/ci-estimate.mjs`, da_oslbc4
 `CI_TESTS` as the others do, or its time is counted as the job's tail. The gate posts `ci/estimate/run`, the whole run's
 wall time over its legs (`runEstimate`, da_uq1al74i), and each `ci/actual` names its `ship=` (`$SHIP` from the runner's env).
 On a PR, the last step of `CI (cargo)` and of `CI (web)` runs the tests the PR adds or changes on its parent
-(`scripts/fail-before.sh`, da_flrfm50p), and the verdict job edits one PR comment naming each that passes there: a
-report, never a red, since a correct PR can add a test that passes before it. The Rust half is one nextest call a test
+(`scripts/fail-before.sh`, da_flrfm50p), and the verdict job edits one PR comment naming each that passes there (and
+each web file's outcome: passes, fails, or not run): a report, never a red, since a correct PR can add a test that
+passes before it. The Rust half is one nextest call a test
 target: one that does not build there is one line, its tests not judged, and a test whose assertions did not change is
 counted, not run (da_o8rhw2lp).
 
