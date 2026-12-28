@@ -33,7 +33,7 @@ before(async () => {
 	// vite alone: `pnpm run build`'s prebuild already put this tree's module in place.
 	execFileSync(path.join(web, 'node_modules/.bin/vite'), ['build', '--logLevel', 'error'], {
 		cwd: web,
-		env: { ...process.env, DATUM_BASE: BASE, DATUM_BUILD_DIR: kept, DATUM_KIT_OUT: kitOut },
+		env: { ...process.env, DATUM_BASE: BASE, DATUM_BUILD_DIR: kept, DATUM_KIT_OUT: kitOut, DATUM_TEST_LEVERS: '', VITE_DROPBOX_APP_KEY: '' },
 		stdio: 'inherit'
 	});
 	server = http.createServer((req, res) => {
@@ -99,5 +99,21 @@ test('the kept build runs at its path, under a worker of its own, beside the roo
 		assert.ok(theirs.caches.includes(keptCache), JSON.stringify(theirs.caches));
 	} finally {
 		await context.close();
+	}
+});
+
+test('a build with no Dropbox app key offers no Dropbox for a new vault (da_ojulvumx)', async () => {
+	const browser = await chromium.launch();
+	try {
+		const page = await browser.newPage();
+		// By the bar: this server answers a path it lacks with the root's build, which has a key.
+		await page.goto(`${url}${BASE}/`);
+		await page.locator('nav.root-bar').getByText('Sync', { exact: true }).click();
+		await page.locator('[data-add="vault"]').click();
+		const stores = page.locator('[data-add-vault] .stores button');
+		await stores.first().waitFor();
+		assert.deepEqual(await stores.evaluateAll((all) => all.map((b) => b.dataset.store)), ['s3']);
+	} finally {
+		await browser.close();
 	}
 });

@@ -135,11 +135,10 @@ describe('the sync vault on datum.day', () => {
 				const relays = page.locator(`${WIDGET} .links li.relays`);
 				await page.locator(`${WIDGET} .links li.direct`).waitFor();
 				assert.equal(await relays.count(), 0);
-				// The modal offers each store; Dropbox, with no app key built in, asks for one.
+				// The modal offers each store; Dropbox by the app key the suite's build has (vite.config.ts).
 				await page.locator(`${WIDGET} [data-add="vault"]`).click();
 				const sheet = page.locator('[data-add-vault]');
 				await sheet.locator('[data-store="dropbox"]').click();
-				await sheet.getByLabel('Dropbox app key').fill('the-app-key');
 				await app.returns(/\/sync\/dropbox\?/, () => sheet.getByRole('button', { name: 'Continue to Dropbox' }).click());
 
 				// Back on the page, the widget has exchanged the code and the CLI keeps the grant.
@@ -448,7 +447,6 @@ describe('the sync vault on datum.day', () => {
 					await page.locator(`${WIDGET} [data-add="vault"]`).click();
 					const sheet = page.locator('[data-add-vault]');
 					await sheet.locator('[data-store="dropbox"]').click();
-					await sheet.getByLabel('Dropbox app key').fill('the-app-key');
 					await app.returns(/\/sync\/dropbox\?/, () => sheet.getByRole('button', { name: 'Continue to Dropbox' }).click());
 
 					// The door waits on the passkey, and the row says why, asking nothing yet.
@@ -496,7 +494,6 @@ describe('the sync vault on datum.day', () => {
 				await page.locator(`${WIDGET} [data-add="vault"]`).click();
 				const sheet = page.locator('[data-add-vault]');
 				await sheet.locator('[data-store="dropbox"]').click();
-				await sheet.getByLabel('Dropbox app key').fill('the-app-key');
 				await app.returns(/\/sync\/dropbox\?/, () => sheet.getByRole('button', { name: 'Continue to Dropbox' }).click());
 				await until(() => box.seen.revoked, (n) => n === 1);
 				assert.equal(box.seen.tokens.at(-1).get('refresh_token'), 'THE-REFRESH-TOKEN');

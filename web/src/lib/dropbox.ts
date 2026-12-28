@@ -8,7 +8,7 @@
  * is the page's too: `sync vault forget` hands it the grant, and it revokes.
  *
  * The app key is configuration, the app's own: `VITE_DROPBOX_APP_KEY` at the
- * build, else one typed in Sync.
+ * build. A build with none offers no Dropbox for a new vault (da_ojulvumx).
  *
  * An S3-compatible bucket (§3.7) is connected here too, from «Add Sync
  * Vault» (da_v9x8za8k): the page lists it with the key typed, and the CLI

@@ -249,7 +249,9 @@ export default defineConfig({
 		__DATUM_COMMIT__: JSON.stringify(build.commit),
 		// A build made for tests, `pnpm test`'s: only it reads sync's test levers
 		// from localStorage (da-ha2pe). A build-time constant, which no storage sets.
-		__DATUM_TEST_LEVERS__: JSON.stringify(process.env.DATUM_TEST_LEVERS === '1')
+		__DATUM_TEST_LEVERS__: JSON.stringify(process.env.DATUM_TEST_LEVERS === '1'),
+		// The app key the suite's build offers Dropbox by; kept-build.test.mjs's has none (da_ojulvumx).
+		...(process.env.DATUM_TEST_LEVERS === '1' && { 'import.meta.env.VITE_DROPBOX_APP_KEY': JSON.stringify('the-app-key') })
 	},
 	plugins: [
 		sveltekit({

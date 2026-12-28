@@ -1057,11 +1057,7 @@
 			readVaultHere();
 		});
 	/** To Dropbox's Allow screen, for this database or, `read`, its readers. */
-	const connectVault = (read = false) => {
-		const app = vault?.client_id || APP_KEY;
-		if (app) void connectDropbox(db, app, read);
-		else vaultOpen = true;
-	};
+	const connectVault = (read = false) => void connectDropbox(db, vault?.client_id || APP_KEY, read);
 	const disconnectVault = () =>
 		doing(async () => {
 			const dropbox = vault?.store === 'dropbox';
@@ -1395,8 +1391,8 @@
 			     a login of its own (docs/sync-vault.md §3.3): vividn, 2026-12-16, a very visible «OAuth Login». -->
 			<div class="listed-vault" data-vault={cur.pending.vault}>
 				{#if cur.pending.vault === 'dropbox'}
-					<p>This chain has a sync vault in Dropbox. It connects by itself once a device of yours is online. To read it now, log in:</p>
-					<button type="button" class="command oauth" use:act={'run'} disabled={busy} onclick={() => connectVault()}>OAuth Login</button>
+					<p>This chain has a sync vault in Dropbox. It connects by itself once a device of yours is online.{#if APP_KEY}{' '}To read it now, log in:{/if}</p>
+					{#if APP_KEY}<button type="button" class="command oauth" use:act={'run'} disabled={busy} onclick={() => connectVault()}>OAuth Login</button>{/if}
 				{:else}
 					<p>This chain has a sync vault{cur.pending.vault === 's3' ? ' in an S3 bucket' : ''}. Connect this device to it with a key of its own:</p>
 					<button type="button" class="command oauth" use:act={'open'} disabled={busy} onclick={() => (vaultOpen = true)}>Connect vault</button>

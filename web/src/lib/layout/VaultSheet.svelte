@@ -7,7 +7,7 @@
 	carries the grant and the names key, so nothing is pasted. Store-
 	neutral: «I don't want to get to attached to dropbox for the sync vault …
 	other user friendly cloud providers and bring your own S3 bucket». So it
-	offers every store the page reaches, Dropbox and an S3-compatible bucket
+	offers every store the page reaches, Dropbox (where the build has its app key) and an S3-compatible bucket
 	(docs/sync-vault.md §3.7), and says at each step what is stored where.
 -->
 <script lang="ts">
@@ -21,7 +21,6 @@
 
 	/** The store chosen, or none yet. */
 	let store = $state<'dropbox' | 's3' | null>(null);
-	let appKey = $state(APP_KEY);
 	let s3 = $state({ endpoint: '', region: '', bucket: '', prefix: '', access_key_id: '', secret_access_key: '' });
 	let busy = $state(false);
 	let failure = $state('');
@@ -40,7 +39,7 @@
 		try {
 			// Dropbox leaves the page for its Allow screen: the widget finishes it on the way back (`finishDropbox`), so
 			// the sheet stays as it is. A bucket is kept here and now.
-			if (store === 'dropbox') return await connectDropbox(db, appKey);
+			if (store === 'dropbox') return await connectDropbox(db, APP_KEY);
 			const said = await connectS3(db, s3, () => (signing = SIGNING));
 			open = false;
 			reset();
@@ -59,15 +58,15 @@
 	<details class="how">
 		<summary>How this works</summary>
 		<p>
-			The store holds only encrypted bundles: it reads none of your data. You connect Dropbox once: the sync
-			chain carries that access and the vault’s key, sealed, to each of your devices and agents. An S3 key is not shared: each
+			The store holds only encrypted bundles: it reads none of your data. {#if APP_KEY}You connect Dropbox once: the sync
+			chain carries that access and the vault’s key, sealed, to each of your devices and agents.{/if} An S3 key is not shared: each
 			device connects with one of its own. A store other than the one your other devices use is refused.
 		</p>
 	</details>
 	{#if !chained}<p class="quiet unchained selectable">It starts once {db} syncs with another device.</p>{/if}
 	{#if !store}
 		<div class="actions stores">
-			<button type="button" class="command" data-store="dropbox" use:act={'show'} onclick={() => (store = 'dropbox')}>Dropbox</button>
+			{#if APP_KEY}<button type="button" class="command" data-store="dropbox" use:act={'show'} onclick={() => (store = 'dropbox')}>Dropbox</button>{/if}
 			<button type="button" class="command" data-store="s3" use:act={'show'} onclick={() => (store = 's3')}>S3</button>
 		</div>
 	{:else}
@@ -81,7 +80,6 @@
 		>
 			{#if store === 'dropbox'}
 				<p>Dropbox asks you to allow datum.day one folder, under Apps.</p>
-				{#if !APP_KEY}<label>Dropbox app key <input type="text" bind:value={appKey} spellcheck="false" autocomplete="off" required /></label>{/if}
 			{:else}
 				<ol>
 					<li>Make a bucket (S3, R2 or any S3-compatible store) and a key for this device that reaches only it.</li>
