@@ -1106,9 +1106,11 @@ pub enum AliasCommand {
         expansion: String,
         yes: bool,
     },
+    /// `field`: only those that relate to it, or may (`--field`).
     List {
         show: Show,
         names: bool,
+        field: Option<String>,
     },
     Remove {
         name: String,

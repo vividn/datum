@@ -595,6 +595,7 @@ fn apply_show(command: &mut Command, show: Show) -> bool {
         Command::Alias(AliasCommand::List {
             show: s,
             names: false,
+            ..
         }) => *s = show,
         Command::Conflicts(ConflictsCommand::List(a)) => a.show = show,
         Command::Sync(c) => {

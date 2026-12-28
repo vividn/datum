@@ -48,10 +48,9 @@
 	import FieldSection from './FieldSection.svelte';
 	import { knowReadOnly, readOnly } from '#lib/readonly.ts';
 	import { run } from '#lib/run.ts';
-	import { shellSplit } from '#lib/shellSplit.ts';
 	import { earlier, longer } from '#lib/when.ts';
 	import ChangeList from './ChangeList.svelte';
-	import { fields, pressWithPills, unrenamed } from './engine.js';
+	import { pressWithPills, unrenamed } from './engine.js';
 	import { openPlace } from './shell.js';
 
 	let { button, about, epoch = 0, onback }: { button: FieldButton; about: string; epoch?: number; onback: () => void } = $props();
@@ -91,9 +90,8 @@
 	});
 
 	/**
-	 * The person's aliases that log to this field. `alias list --json` names no field for a user alias, so its field is
-	 * the first word after its command that is a field (`moment -t 07:00 coffee` is coffee's), through the aliases its
-	 * first word names (`outside` → `envi outside` → `switch environment`).
+	 * The person's aliases that relate to this field, as `alias list --json` says: they log it, alone or among others, or
+	 * run a command over it.
 	 */
 	let aliases = $state.raw<Alias[]>([]);
 	/** Reads started: the newest answers, an older one landing late does not. */
@@ -109,17 +107,7 @@
 			}
 		});
 	});
-	const mineAliases = $derived.by(() => {
-		const by = new Map(aliases.map((a) => [a.name, a]));
-		const known = new Set($fields.map((f) => f.field));
-		const fieldOf = (a: Alias, hops = 4): string | undefined => {
-			if (a.field) return a.field;
-			const [head, ...rest] = shellSplit(a.expansion);
-			const next = by.get(head);
-			return next && next !== a && hops ? fieldOf(next, hops - 1) : rest.find((w) => known.has(w));
-		};
-		return aliases.filter((a) => a.source === 'user' && fieldOf(a) === field);
-	});
+	const mineAliases = $derived(aliases.filter((a) => a.source === 'user' && a.fields.includes(field)));
 
 	$effect(() => void ($selected.length && knowReadOnly()));
 	let entryOpen = $state(false);

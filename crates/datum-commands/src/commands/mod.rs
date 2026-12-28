@@ -6,6 +6,7 @@
 
 pub mod add;
 pub mod alias;
+mod alias_fields;
 pub mod allday;
 #[cfg(feature = "net")]
 pub mod backup_daemon;

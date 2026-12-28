@@ -41,13 +41,22 @@ pub(crate) fn parse_alias_cmd(tail: &[&str]) -> Result<AliasCommand> {
             })
         }
         "list" => {
-            let names = rest.first() == Some(&"--names");
-            if let Some(tok) = rest.get(usize::from(names)) {
+            let (field, taken) = match rest {
+                ["--names", ..] => (None, 1),
+                ["--field"] => {
+                    return Err(ParseError::InvalidArg("--field requires a value".into()))
+                }
+                ["--field", field, ..] => (Some(*field), 2),
+                [tok, ..] if tok.starts_with("--field=") => (tok.strip_prefix("--field="), 1),
+                _ => (None, 0),
+            };
+            if let Some(tok) = rest.get(taken) {
                 return Err(unknown_flag(split_flag(tok)));
             }
             Ok(AliasCommand::List {
                 show: Show::default(),
-                names,
+                names: rest.first() == Some(&"--names"),
+                field: field.map(String::from),
             })
         }
         "remove" => {

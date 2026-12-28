@@ -34,12 +34,14 @@ A line's first word is read by level, and the first level that has it wins: an a
 
 `datum alias install zsh >> ~/.zshrc` (or `bash >> ~/.bashrc`) adds a loop to the rc file, which `install` prints and does not write, so a new shell runs each alias, and `moment`, `on`, `off`, `change`, `record`, `remark` and `allday`, by its bare name, making a shell alias only of a name that is not already a command (`find` stays `/usr/bin/find`). The loop reads the names from `datum alias list --names`, so only names, never code, come from datum as a shell starts; `datum alias uninstall zsh` takes the loop out.
 
+`datum alias list --field coffee` lists every alias that relates to a field in any way: one that logs it, alone or among others, and one that runs a command over it, as `tail coffee` does. One whose fields are known only when it runs is listed too, saying why. `--json` gives each alias its `fields`, a list, and `unresolved`, why there may be others.
+
 #### Usage
 
 ```
 datum alias show <NAME>
 datum alias set <NAME> <EXPANSION> [--yes]
-datum alias list [--names]
+datum alias list [--names | --field <FIELD>]
 datum alias remove <NAME>
 datum alias install <zsh|bash>
 datum alias uninstall <zsh|bash>

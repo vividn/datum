@@ -520,7 +520,7 @@ fn writes_a_batch(command: &Command) -> bool {
 /// expansion: `tail envi` is `tail environment` when no other field starts
 /// `envi`, and each of a comma list (da-oqpsp). `get`'s names are `get`'s own
 /// to resolve.
-fn resolve_read_fields(command: &mut Command, db: &Db) -> Result<()> {
+pub(crate) fn resolve_read_fields(command: &mut Command, db: &Db) -> Result<()> {
     use crate::commands::helpers::{read_as_one_field, read_fields};
     match command {
         Command::Tail(a) | Command::Head(a) => {

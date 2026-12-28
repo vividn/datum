@@ -49,7 +49,7 @@ fn words(
     Ok(words)
 }
 
-pub fn alias(sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
+pub fn alias(mut sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
     match &sub {
         AliasCommand::List { names: true, .. } => {
             let user = db.list_user_aliases()?;
@@ -64,12 +64,12 @@ pub fn alias(sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
         AliasCommand::Uninstall { shell } => return uninstall(shell, db_name),
         _ => {}
     }
-    let user = db.list_user_aliases()?;
+    let mut user = db.list_user_aliases()?;
     let effect = {
         // `show` says a field's or a state's word as a line runs it, read
         // live from the spec (`moment coffee`, da-zhlz0, da-oklbf), and
         // `remove` names it.
-        let words = match &sub {
+        let mut words = match &sub {
             AliasCommand::Show { name } | AliasCommand::Remove { name } => {
                 (db.field_word(name)?.into_iter())
                     .map(|a| (String::new(), a))
@@ -77,9 +77,26 @@ pub fn alias(sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
             }
             _ => words(db, &user)?,
         };
-        alias_effect(&sub, &user, &db.alias_kits()?, &words, &|to| {
-            super::help::spelled(to, db)
-        })
+        let related = |to: &str| super::alias_fields::related(to, db);
+        if let AliasCommand::List {
+            field: Some(field), ..
+        } = &mut sub
+        {
+            super::helpers::read_field(db, field)?;
+            user.retain(|a| {
+                let found = related(&a.expands_to);
+                found.fields.contains(field) || found.unresolved.is_some()
+            });
+            words.retain(|(f, _)| f == field);
+        }
+        alias_effect(
+            &sub,
+            &user,
+            &db.alias_kits()?,
+            &words,
+            &|to| super::help::spelled(to, db),
+            &related,
+        )
     };
     match effect {
         // A listing fits the width, its expansion giving way (da-ky7m6).

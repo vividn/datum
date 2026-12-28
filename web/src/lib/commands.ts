@@ -403,7 +403,10 @@ export interface Alias {
 	name: string;
 	expansion: string;
 	source: 'user' | 'derived';
-	field?: string;
+	/** The fields it relates to in any way: none, one or several. */
+	fields: string[];
+	/** Why there may be other fields, known only when it runs. */
+	unresolved?: string;
 }
 
 /** What a command's grammar takes of the pills the bar can hold. */

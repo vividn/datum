@@ -724,7 +724,7 @@ fn spec_keys_on_sides(
 
 /// Highest `$N` (or `${N}`) placeholder index referenced across the
 /// given tokens. Returns 0 when no placeholder is present.
-pub(super) fn max_placeholder(tokens: &[String]) -> usize {
+pub fn max_placeholder(tokens: &[String]) -> usize {
     let mut max_n = 0usize;
     for t in tokens {
         scan_placeholders(t, |n| {

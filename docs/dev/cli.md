@@ -204,6 +204,12 @@ old one), `rt` for `retime`,
 old name as its alias when it was renamed (da-a4ptr, then da-3ie71: «leave
 "spec" as a verb which is aliased to setup»). Do not remove it.
 
+- `alias list --field F` lists every alias that relates to F, and `--json` gives each its `fields`, a list
+  (da_xd6shjmp): the expansion goes through `expand_into_sides` and the parser, and
+  `commands/alias_fields.rs` says which words of each command are fields. A new command that names a
+  field gets an arm there. What only the run can tell (a `$1` or `%key%` field, `-F`, `_LAST`, a query, a script, a
+  kit command, a line the parser refuses) is `unresolved` with its reason, and `--field` lists it, never drops it.
+
 ## `--dry-run` writes nothing
 Every command that changes something takes `--dry-run` (da-7r1v4). One with a
 dry run of its own runs it (the log commands, `update`, `merge`, `rekey`, `delete`, `redo`,

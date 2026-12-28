@@ -1,6 +1,6 @@
 //! `datum alias list --json` (da-x6yj): every alias in the namespace as
-//! `{ name, expansion, source }`, a derived one with the `field` and
-//! `kind` it came from. The datum.day aliases widget reads it.
+//! `{ name, expansion, source, fields }`, the fields it relates to
+//! (da_xd6shjmp). The datum.day aliases widget reads it.
 //!
 //! Through the real binary, because what is asserted is stdout.
 
@@ -41,9 +41,10 @@ fn alias_list_json_has_user_and_derived() {
     assert_eq!(
         listed,
         json!([
-            { "name": "cof", "expansion": "occur coffee cups=1", "source": "user" },
+            { "name": "cof", "expansion": "occur coffee cups=1", "source": "user",
+              "fields": ["coffee"] },
             { "name": "coffee", "expansion": "moment coffee", "source": "derived",
-              "field": "coffee" },
+              "fields": ["coffee"] },
         ])
     );
 
@@ -104,9 +105,73 @@ fn alias_list_and_show_name_the_kit_and_the_description() {
     assert_eq!(
         listed,
         json!([
-            { "name": "cof", "expansion": "occur coffee", "source": "user" },
+            { "name": "cof", "expansion": "occur coffee", "source": "user",
+              "fields": ["coffee"] },
             { "name": "vbp", "expansion": "note word pos=verb", "source": "user",
-              "kit": "lang", "description": "a verb and its gloss" },
+              "fields": ["word"], "kit": "lang", "description": "a verb and its gloss" },
         ])
     );
+}
+
+/// Each alias's fields are read as the line would be, never by its text
+/// (da_xd6shjmp): `--field` finds one that logs the field, names it among
+/// others or runs a command over it, and none that says its name as a value.
+#[test]
+fn alias_list_field_finds_every_alias_that_relates_to_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("t.db");
+    ok(&db, &["setup", "coffee", "--kind", "moment"]);
+    ok(&db, &["setup", "mood", "--kind", "change"]);
+    // Name, expansion, its fields, and whether there may be others.
+    let aliases: &[(&str, &str, &[&str], bool)] = &[
+        (
+            "among",
+            "cof , change mood calm",
+            &["coffee", "mood"],
+            false,
+        ),
+        ("array", "moment coffee,tea", &["coffee", "tea"], false),
+        ("cof", "moment coffee cups=1", &["coffee"], false),
+        ("entry", "retime coffee:_ -t 10:00", &["coffee"], false),
+        ("keyed", "moment cups=1 field=coffee", &["coffee"], false),
+        ("looks", "tail cof -n 3", &["coffee"], false),
+        ("nothing", "stats", &[], false),
+        ("open", "moment $1", &[], true),
+        ("partly", "moment coffee , moment $1", &["coffee"], true),
+        ("query", "view \"select 'coffee'\"", &[], true),
+        ("sums", "stats mood:calm", &["mood"], false),
+        ("text", "remark tea \"coffee\"", &["tea"], false),
+        ("value", "change mood coffee", &["mood"], false),
+    ];
+    for (name, expansion, ..) in aliases {
+        ok(&db, &["alias", "set", name, expansion]);
+    }
+    let list = |args: &[&str]| -> Vec<Value> {
+        let argv = [&["alias", "list", "--json"], args].concat();
+        serde_json::from_str(&ok(&db, &argv)).unwrap()
+    };
+
+    let all = list(&[]);
+    for (name, _, fields, others) in aliases {
+        let a = all.iter().find(|a| a["name"] == *name).unwrap();
+        assert_eq!(a["fields"], json!(fields), "{name}");
+        assert_eq!(a["unresolved"].is_string(), *others, "{name}: {a}");
+    }
+
+    let of_coffee = list(&["--field", "coffee"]);
+    let names: Vec<_> = (of_coffee.iter())
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["among", "array", "cof", "entry", "keyed", "looks", "open", "partly", "query", "coffee"]
+    );
+    // What may relate to it says why in the text form, and only there.
+    let text = ok(&db, &["alias", "list", "--field=coffee"]);
+    assert_eq!(text.matches("field unknown: ").count(), 2, "{text}");
+
+    for bad in [&["--field"][..], &["--names", "--field", "coffee"]] {
+        let argv = [&["alias", "list"], bad].concat();
+        assert!(!datum(&db, &argv).status.success(), "{argv:?}");
+    }
 }

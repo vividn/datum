@@ -35,6 +35,14 @@ impl Alias {
     }
 }
 
+/// The fields an expansion relates to, and why there may be others where the
+/// line alone can't say (da_xd6shjmp).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Related {
+    pub fields: Vec<String>,
+    pub unresolved: Option<String>,
+}
+
 // ─── `datum alias <sub>`, decided without a database ─────────────────────
 
 /// What one `datum alias` invocation does: the row to write (if any) and
@@ -110,13 +118,15 @@ pub fn shadow_warning(name: &str) -> Option<String> {
 /// reaches, for `show` and `remove` `sub`'s name's, which `show` says and
 /// `remove` names when no alias has the name. `spell` writes out the keys and remainder of the fields an
 /// expansion logs to, for `show`, as `--help` says them (da-11xdd); `list`
-/// keeps the stored words, reading no spec per alias.
+/// keeps the stored words. `related` says the fields an expansion relates
+/// to, for `list`'s JSON and its `--field`.
 pub fn alias_effect(
     sub: &datum_parse::cli::AliasCommand,
     user: &[Alias],
     kits: &HashMap<String, String>,
     words: &[(String, Alias)],
     spell: &dyn Fn(&str) -> String,
+    related: &dyn Fn(&str) -> Related,
 ) -> AliasEffect {
     let word = words.first().map(|(_, a)| a);
     use datum_parse::cli::AliasCommand;
@@ -148,13 +158,18 @@ pub fn alias_effect(
                 None => format!("No alias '{name}'"),
             },
         ),
-        // One object per alias, with its `kit` and `description` when it
-        // has them, then each word, `derived` with its `field`.
+        // One object per alias with its `fields`, `unresolved` where there may
+        // be others, and its `kit` and `description` when it has them, then
+        // each word, `derived`.
         AliasCommand::List { show: Show::Json, .. } => AliasEffect::Say(
             serde_json::Value::Array(
                 (user.iter())
                     .map(|a| {
-                        let mut o = serde_json::json!({ "name": a.name, "expansion": a.expands_to, "source": "user" });
+                        let related = related(&a.expands_to);
+                        let mut o = serde_json::json!({ "name": a.name, "expansion": a.expands_to, "source": "user", "fields": related.fields });
+                        if let Some(why) = related.unresolved {
+                            o["unresolved"] = why.into();
+                        }
                         if let Some(kit) = kits.get(&a.name) {
                             o["kit"] = kit.as_str().into();
                         }
@@ -164,7 +179,7 @@ pub fn alias_effect(
                         o
                     })
                     .chain(words.iter().map(|(field, a)| {
-                        serde_json::json!({ "name": a.name, "expansion": a.expands_to, "source": "derived", "field": field })
+                        serde_json::json!({ "name": a.name, "expansion": a.expands_to, "source": "derived", "fields": [field] })
                     }))
                     .collect(),
             )
@@ -172,13 +187,25 @@ pub fn alias_effect(
         ),
         // `--show none` asks for silence, and an empty `Say` is it.
         AliasCommand::List { show: Show::None, .. } => AliasEffect::Nothing,
-        AliasCommand::List { .. } => {
+        AliasCommand::List { field, .. } => {
             if user.is_empty() && words.is_empty() {
-                return AliasEffect::Say("No aliases defined.".to_string());
+                return AliasEffect::Say(match field {
+                    Some(f) => format!("No alias relates to '{f}'."),
+                    None => "No aliases defined.".to_string(),
+                });
             }
-            let aliases = user
-                .iter()
-                .map(|a| line(a, kits.get(&a.name), a.description.as_deref(), "  "));
+            let aliases = user.iter().map(|a| {
+                let mut s = line(a, kits.get(&a.name), a.description.as_deref(), "  ");
+                // Listed for what it may relate to: said, never dropped.
+                let why = field.as_ref().and_then(|f| {
+                    let r = related(&a.expands_to);
+                    r.unresolved.filter(|_| !r.fields.contains(f))
+                });
+                if let Some(why) = why {
+                    s.push_str(&format!("\n      field unknown: {why}"));
+                }
+                s
+            });
             let words = words.iter().map(|(_, a)| line(a, None, None, "  "));
             AliasEffect::Say(aliases.chain(words).collect::<Vec<_>>().join("\n"))
         }

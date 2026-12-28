@@ -44,7 +44,7 @@
 		[
 			...(listed ?? [])
 				.filter((a) => a.source === 'derived')
-				.reduce((m, a) => m.set(a.field ?? '', [...(m.get(a.field ?? '') ?? []), a]), new Map<string, Alias[]>())
+				.reduce((m, a) => m.set(a.fields[0], [...(m.get(a.fields[0]) ?? []), a]), new Map<string, Alias[]>())
 		].sort(([a], [b]) => a.localeCompare(b))
 	);
 	const colors = $derived(new Map($fields.map((w) => [w.field, w.color])));

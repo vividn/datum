@@ -36,7 +36,7 @@ mod retired;
 mod spec;
 
 pub use alias::{
-    alias_effect, shadow_warning, user_alias_to_save, Alias, AliasEffect, SpecRegistry,
+    alias_effect, shadow_warning, user_alias_to_save, Alias, AliasEffect, Related, SpecRegistry,
 };
 pub use interpolation::{
     column_value, contains_template, copy_from_record, interpolate, interpolate_field, names_time,
