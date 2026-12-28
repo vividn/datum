@@ -82,8 +82,8 @@ for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
 					await app.run(['occur', 'coffee', '-y', '-t', '0900']);
 					await until(() => app.page.locator(`${PANE} .logs li`).last().innerText(), (t) => /: (caught up|synced)\s+[↓↑]\d/.test(t), 60_000);
 					await until(() => countOf(app, 'tea'), (n) => n === 1);
-					// A round that took a second says where its time went (da_1s22oxyu).
-					assert.match((await app.page.locator(`${PANE} .logs li`).allInnerTexts()).join('\n'), /#1 [↓↑]\d.* [\d.]+ s \d+\/s\s[\s\S]*queue\s1\.\d/);
+					// A round that took a second says where its time went (da_1s22oxyu). Its queue is syncRunMs's 1.2 s and any real wait, longer on a busy box.
+					assert.match((await app.page.locator(`${PANE} .logs li`).allInnerTexts()).join('\n'), /#1 [↓↑]\d.* [\d.]+ s \d+\/s\s[^:]*queue\s(1\.[2-9]|[2-9]|\d\d)/);
 					// At DEBUG, a session's runs; at INFO whom it connected to, its rounds and how it ended; at ERROR only the failure (da_g51rw4qh).
 					const at = async (level) => {
 						await app.page.locator(`${PANE} .logs`).getByRole('radio', { name: level }).click();
