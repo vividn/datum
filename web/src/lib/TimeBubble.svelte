@@ -16,11 +16,10 @@
 <script lang="ts">
 	import Bubble from './Bubble.svelte';
 	import { CLOCK_ID, lockClock, onClock, pills, selected, tapClock } from './bar.js';
-	import TickAxis from './TickAxis.svelte';
 	import { clockSecondsLabel, now } from './clock.js';
 	import { cursor, dateLabel, dayWord, lengthArg, pickTime, pointed, wholeDay } from './cursor.js';
 	import { shifts } from './selection.js';
-	import { axisAt, notchAt, type Axis } from './ticks.js';
+	import { axisAt } from './ticks.js';
 	import { timeDrag } from './when.js';
 
 	/** `dated`: a day other than today is said before the time, where no date bubble says it; a whole day says its own. */
@@ -40,33 +39,10 @@
 	});
 
 	let digits: HTMLElement;
-	/** Ms a press is held before it says its step. */
-	const FLASH_MS = 150;
-	/** The drag under way: the axis, its row's left on the screen, the notch it is on, and its notches (`timeDrag`). */
-	let dragged = $state.raw<{ axis: Axis; left: number; n: number; say: (n: number) => string; major: (n: number) => boolean } | null>(null);
-	let flash = $state<string | null>(null);
-	/** The clock's middle in its row. */
-	let middle = $state(0);
-	function drags(e: PointerEvent) {
+	function drags(e: PointerEvent, left: number) {
 		const box = digits.getBoundingClientRect();
-		const { left } = digits.closest('.time-row, .section')!.getBoundingClientRect();
 		const axis = axisAt(e.clientX, box, innerWidth, !!$wholeDay, left);
-		const { set, say, major } = timeDrag(axis.step, $wholeDay);
-		middle = box.left + box.width / 2 - left;
-		const timer = setTimeout(() => (flash = lengthArg(axis.step / 60)), FLASH_MS);
-		const quiet = () => (clearTimeout(timer), (flash = null));
-		return {
-			drag(dx: number) {
-				quiet();
-				const n = notchAt(axis, dx);
-				if (n !== (dragged?.n ?? 0)) {
-					set(n);
-					navigator.vibrate?.(n && major(n) ? 25 : 8);
-				}
-				dragged = { axis, left, n, say, major };
-			},
-			done: () => (quiet(), (dragged = null))
-		};
+		return { axis, middle: box.left + box.width / 2, ...timeDrag(axis.step, $wholeDay) };
 	}
 </script>
 
@@ -76,6 +52,7 @@
 	{pill}
 	{says}
 	{drags}
+	over={said}
 	lock={lockClock}
 	tap={() => pill && tapClock()}
 	opens={() => pickTime.set(true)}
@@ -85,9 +62,7 @@
 	>{#if day}<span class="day">{day}</span>{/if}<span class="clock" bind:this={digits}
 		><span style:font-size={said.length > 8 ? `${8 / said.length}em` : null}>{said}</span></span
 	></Bubble
->{#if dragged}<TickAxis {...dragged} />{/if}{#if dragged || flash}<span class="over" class:flash={flash} data-time-over style:left="{middle}px" aria-hidden="true"
-		>{flash ?? (dragged?.n ? dragged.say(dragged.n) : said)}</span
-	>{/if}
+>
 
 <style>
 	/* HH:MM:SS's box, whatever it says. */
@@ -101,34 +76,6 @@
 	/* Smaller type makes the line no taller. */
 	.clock > span {
 		line-height: 1;
-	}
-
-	/* Over the row, in the rough patch (`.swipe-strip`). */
-	.over {
-		position: absolute;
-		inset-block-end: 100%;
-		/* Over the output's tab too, a wide screen's. */
-		z-index: 30;
-		padding: 0 0.6em;
-		border-radius: 6px;
-		background: var(--ground);
-		color: var(--accent-bright);
-		line-height: 1.2;
-		pointer-events: none;
-		translate: -50%;
-	}
-
-	.flash {
-		animation: flash 0.7s ease-in forwards;
-	}
-
-	@keyframes flash {
-		60% {
-			opacity: 1;
-		}
-		100% {
-			opacity: 0;
-		}
 	}
 
 	.day {

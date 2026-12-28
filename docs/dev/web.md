@@ -92,7 +92,7 @@ laid out the same way.
   (`TickAxis.svelte`, `#lib/ticks.ts`, da_ml33pn1s) and from now, by minutes and up to 30, sets a relative time, `-t -12m`, that
   a minute later is the instant it stood for (`since`, `SETTLE_MS`, `#lib/cursor.ts`, da_xrp4pjsc), and, plain, a tap on which opens the time picker (`TimePicker.svelte`, one for
   the page, opened by `pickTime` in `#lib/cursor.ts`, da_k9wo9i8o), the dur bubble, which is the length and `-m`
-  (`DurBubble.svelte`, da_soo21fn6), both left out of the line (`bubbled`), and on a phone with the ISO date in a
+  (`DurBubble.svelte`, da_soo21fn6), dragged on an axis of its own (`lengthAxis`, da_1j47wl8w: logarithmic to the left, 20 even minutes to the right), both left out of the line (`bubbled`), and on a phone with the ISO date in a
   section of their own over the input (`TimeRow.svelte`, da_wf1dkjjt), where a tap on the date chooses its whole day,
   a second opens the browser's date picker, and a drag goes a day a notch, left into the past (`dragDay`), the clock
   naming the day (`dayWord`, da_zkz52765), the × that clears the line while text or a pill is on it, the box with its other

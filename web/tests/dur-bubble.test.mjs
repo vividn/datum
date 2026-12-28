@@ -4,6 +4,7 @@
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { lengthAxis, spot } from '../src/lib/ticks.ts';
 import { HELD_AT, ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
 import { applyButton, enterLayoutMode, modifyBar } from './support/layout.mjs';
 import { finger } from './support/press.mjs';
@@ -42,9 +43,10 @@ const middle = async (page) => {
 	return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 };
 const tap = async (page) => finger(page, await middle(page));
-const drag = async (page, dx) => {
+/** Dragged to notch `n` of its axis, left under none. */
+const drag = async (page, n) => {
 	const from = await middle(page);
-	await finger(page, from, { x: from.x + dx, y: from.y });
+	await finger(page, from, { x: from.x + spot(lengthAxis(from.x, page.viewportSize().width), n), y: from.y });
 };
 
 test('with no field: dur, a tap MOMENT, a drag a length either way, a tap takes either off, and the line draws neither', () =>
@@ -58,19 +60,28 @@ test('with no field: dur, a tap MOMENT, a drag a length either way, a tap takes 
 		await says(page, 'dur');
 		assert.deepEqual(await pills(page), []);
 
-		await drag(page, -30);
+		await drag(page, -10);
 		await says(page, '←10m set');
 		assert.deepEqual(await pills(page), ['10m']);
 		assert.equal(await page.locator('.prompt-bar .pill').count(), 0);
-		// One axis through none.
-		await drag(page, 60);
-		await says(page, '→+15m set');
+		// On from where it stands, one axis through none.
+		await drag(page, -20);
+		await says(page, '←30m set');
+		await drag(page, -2);
+		await says(page, '←40m set');
+		await tap(page);
+		await drag(page, -10);
+		await says(page, '←10m set');
+		await drag(page, 10);
+		await says(page, 'dur');
+		await drag(page, 10);
+		await says(page, '→+10m set');
 		await tap(page);
 		await says(page, 'dur');
 
 		// Over a moment, a drag is a length in its place.
 		await tap(page);
-		await drag(page, -30);
+		await drag(page, -10);
 		await says(page, '←10m set');
 		assert.deepEqual(await pills(page), ['10m']);
 	}));
@@ -85,7 +96,7 @@ for (const field of ['nap', 'room'])
 			assert.deepEqual(await pills(page), [field, '-m']);
 			await tap(page);
 			await says(page, '→');
-			await drag(page, -30);
+			await drag(page, -10);
 			await says(page, '←10m set');
 			assert.deepEqual(await pills(page), [field, '10m']);
 			await tap(page);
@@ -97,13 +108,13 @@ test('a MOMENT field: MOMENT, plain, and a tap or a drag does nothing; a length 
 		await setField(page, 'coffee');
 		await says(page, 'MOMENT');
 		await tap(page);
-		await drag(page, -30);
+		await drag(page, -10);
 		assert.equal(await face(page), 'MOMENT');
 		assert.deepEqual(await pills(page), ['coffee']);
 
 		await setField(page, null);
 		await says(page, 'dur');
-		await drag(page, -30);
+		await drag(page, -10);
 		await says(page, '←10m set');
 		await page.evaluate(() => window.datum.bar.setPills([...window.datum.bar.pills(), { id: 'field', kind: 'field', text: 'coffee' }]));
 		await until(() => pills(page), (seen) => seen.length === 2);
@@ -115,7 +126,7 @@ test('a MOMENT field: MOMENT, plain, and a tap or a drag does nothing; a length 
 test('a hold locks it and a run keeps it; a tap unlocks it', () =>
 	withFields(async (app) => {
 		const { page } = app;
-		await drag(page, -30);
+		await drag(page, -10);
 		await says(page, '←10m set');
 		const at = await middle(page);
 		const cdp = await page.context().newCDPSession(page);
@@ -144,7 +155,7 @@ for (const [widget, home, seen] of [
 			const shows = (want) => until(() => seen(page), (got) => got.join() === want);
 			if (home !== 'collect') {
 				// Fields hides the control panel, so a length set on Collect hides no field there, until its «Input bar» is on.
-				await drag(page, -30);
+				await drag(page, -10);
 				await says(page, '←10m set');
 				await page.locator(`.root-bar [data-layout="${home}"]`).click();
 				await page.locator(DUR).waitFor({ state: 'hidden' });
@@ -159,7 +170,7 @@ for (const [widget, home, seen] of [
 				await tap(page);
 			}
 			await shows('coffee,nap,person,room');
-			await drag(page, -30);
+			await drag(page, -10);
 			await shows('nap,room');
 			await tap(page);
 			await shows('coffee,nap,person,room');
@@ -221,7 +232,89 @@ test('beside «full day» a tap is a moment of that day, and a drag a length in 
 		assert.deepEqual((await pills(page)).sort(), ['-D', '-m']);
 		await tap(page);
 		await until(() => pills(page), (p) => p.join() === '-D');
-		await drag(page, -30);
+		await drag(page, -10);
 		await says(page, '←10m set');
 		assert.deepEqual(await pills(page), ['10m']);
+	}));
+
+// da_1j47wl8w, vividn, 2026-12-28: «logarithmic tick mark axis, show current dur above while dragging … after passing 30
+// minutes start incrementing by 5 min … get to an hour on the far left side of the screen».
+const AXIS = '.time-row [data-tick-axis]';
+const OVER = '.time-row [data-time-over]';
+/** A finger put down on the bubble: `to(n)` takes it to notch `n`, `x(px)` to there on the screen, `up()` lifts it. */
+async function finds(page) {
+	const at = await middle(page);
+	const axis = lengthAxis(at.x, 375);
+	const cdp = await page.context().newCDPSession(page);
+	const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+	await send('touchStart', [at]);
+	const x = (x) => send('touchMove', [{ x, y: at.y }]);
+	return { x, to: (n) => x(at.x + spot(axis, n)), up: () => send('touchEnd', []) };
+}
+const over = (page, want) => until(() => page.locator(OVER).textContent(), (seen) => seen === want);
+
+test('a drag reads its length over the axis, by the minute to 30, then by 5, an hour at the left edge, and both go at the lift', () =>
+	withFields(async ({ page }) => {
+		await page.evaluate(() => Object.defineProperty(navigator, 'vibrate', { value: (ms) => window.buzzed.push(ms) }) && (window.buzzed = []));
+		const held = await finds(page);
+		await page.locator(`${OVER}.flash`).waitFor({ state: 'attached' });
+		await over(page, '1m');
+		assert.equal(await page.locator(AXIS).count(), 0);
+		for (const [n, want] of [[-1, '1m'], [-30, '30m'], [-31, '35m'], [-33, '45m'], [-36, '1h'], [1, '+1m'], [0, 'dur']]) {
+			await held.to(n);
+			await page.locator(AXIS).waitFor();
+			await over(page, want);
+			assert.deepEqual(await pills(page), n ? [want] : []);
+		}
+		assert.deepEqual(await page.evaluate(() => window.buzzed), [8, 25, 8, 25, 25, 8, 8]);
+		assert.equal(await page.locator(`${AXIS} [data-label="-1"]`).textContent(), '1m');
+		const labels = await page.locator(`${AXIS} [data-label]`).allTextContents();
+		assert.ok(labels.includes('30m') && !labels.some((l) => /[-+−]/.test(l)), labels.join());
+		const [row, axis, said, bubble] = await Promise.all(['.time-row', AXIS, OVER, DUR].map((s) => page.locator(s).boundingBox()));
+		assert.ok(axis.x <= row.x && axis.x + axis.width >= row.x + row.width, 'the date is not covered');
+		assert.ok(said.y > 0 && said.y + said.height <= bubble.y + 4 && said.x + said.width <= 375, `not over the control: ${JSON.stringify(said)}`);
+		if (process.env.DATUM_SHOTS) {
+			await held.to(-12);
+			await over(page, '12m');
+			await page.screenshot({ path: `${process.env.DATUM_SHOTS}/dur-axis.png` });
+		}
+		// The screen's edge is the hour.
+		await held.x(0);
+		await over(page, '1h');
+		await held.up();
+		await page.locator(AXIS).waitFor({ state: 'detached' });
+		assert.equal(await page.locator(OVER).count(), 0);
+		await says(page, '←1h set');
+
+		// From an hour, 5 a notch; and a drag back to 0 leaves what was there.
+		const again = await finds(page);
+		await over(page, '5m');
+		await again.x(374);
+		await over(page, '40m');
+		await again.to(-3);
+		await over(page, '1h15m');
+		await again.to(0);
+		await over(page, '1h');
+		await again.up();
+		assert.deepEqual(await pills(page), ['1h']);
+
+		// From none, to the right 20m by the edge, by the minute, and a second drag 20 more; then back to the left by 5.
+		await tap(page);
+		await says(page, 'dur');
+		const right = await finds(page);
+		await right.x(374);
+		await over(page, '+20m');
+		await right.to(13);
+		await over(page, '+13m');
+		assert.deepEqual(await page.locator(`${AXIS} [data-notch]`).evaluateAll((all) => all.map((i) => +i.dataset.notch).filter((n) => n > 0)), [5, 10, 15, 20]);
+		if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/dur-right.png` });
+		await right.x(374);
+		await right.up();
+		assert.deepEqual(await pills(page), ['+20m']);
+		const more = await finds(page);
+		await more.x(374);
+		await over(page, '+40m');
+		await more.up();
+		await drag(page, -1);
+		await says(page, '→+35m set');
 	}));

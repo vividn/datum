@@ -3,10 +3,10 @@
 
 import { get } from 'svelte/store';
 import { pills, selected } from './bar.js';
-import { cursor, farArg, pointAt, pointed, when, type Cursor } from './cursor.js';
+import { cursor, farArg, lengthArg, pointAt, pointed, when, type Cursor } from './cursor.js';
 import { HOLD_MS } from './hold.js';
 import { CLICK_SLOP } from './inspect.js';
-import { onMajor } from './ticks.js';
+import { lengthNotch, majorLength, minutesAt, onMajor } from './ticks.js';
 
 const MINUTE = 60_000;
 
@@ -81,30 +81,72 @@ const JOG_PX = 6;
 /** The minutes a drag of `dx` px is: a minute for every few pixels, faster the further it goes (da-axrdv). */
 const jogBy = (dx: number) => Math.sign(dx) * Math.round((Math.abs(dx) / JOG_PX) ** 1.4);
 /**
- * A time or length dragged `by` minutes from where it was when the drag began (`was`, a time from now with
- * nothing chosen): the dur bubble's and the retime widget's (da_27n2qu6u). To the minute, or to the second
+ * A time dragged `by` minutes from where it was when the drag began (`was`, a time from now with
+ * nothing chosen): the retime widget's (da_27n2qu6u). To the minute, or to the second
  * from a time chosen, which may have its seconds.
  */
-function nudge(kind: 'time' | 'dur', c: Cursor, by: number): void {
+function nudge(c: Cursor, by: number): void {
 	// An entry selected, a time from now or none stays a shift, `-r -t ±N`: retime moves it from its own time (da_gtrprfpc).
-	if (kind === 'time' && c.rel !== undefined && get(selected).length) return pointAt({ rel: c.rel - by, ...lengthOf(c), from: c.from });
-	if (kind === 'time') return pointAt({ at: new Date(+c.at + by * MINUTE), step: c.rel === undefined ? 1 : 60, ...lengthOf(c), from: moved(c) });
-	setMoment(false);
-	// One axis through none: left a length back from the time, right one forward from it.
-	const axis = (c.ahead ? -1 : 1) * (c.span ?? 0) - by;
-	pointAt({ ...where(c), span: Math.abs(axis), ahead: axis < 0 });
+	if (c.rel !== undefined && get(selected).length) return pointAt({ rel: c.rel - by, ...lengthOf(c), from: c.from });
+	pointAt({ at: new Date(+c.at + by * MINUTE), step: c.rel === undefined ? 1 : 60, ...lengthOf(c), from: moved(c) });
+}
+
+/** What a drag's notches do: `set` puts it at one, 0 as it was, `say` is what one reads, `major` whether it is a major, and `step` how far the first on a side is. */
+export interface Notches {
+	set: (n: number) => void;
+	say: (n: number) => string;
+	major: (n: number) => boolean;
+	step: (side: number) => string;
+}
+/** The selection and the line as they are now, to put back. */
+function kept(): () => void {
+	const [began, line] = [get(cursor), get(pills)];
+	return () => {
+		// The cursor first: setting it writes its own pills.
+		cursor.set(began);
+		pills.set(line);
+	};
+}
+
+/**
+ * The length as the dur bubble's drag moves it (da_1j47wl8w), on one axis through none: left a length that ends at the time,
+ * `10m`, right one that starts there, `+10m`. From the length set: left by notches, each on a mark, 32m to 35m at the first,
+ * and right by the minute.
+ */
+export function lengthDrag(): Notches {
+	const [back, was] = [kept(), chosen() ?? { at: new Date(), rel: 0 }];
+	/** Where the drag starts, in minutes from none, back under it, and in notches. */
+	const from = (was.ahead ? 1 : -1) * (was.span ?? 0);
+	const mark = Math.sign(from) * lengthNotch(Math.abs(from));
+	/** The minutes notch `n` is, back under none. */
+	const to = (n: number) => {
+		if (n >= 0) return Math.floor(from + n);
+		const at = Math.ceil(mark + n);
+		return Math.sign(at) * minutesAt(at);
+	};
+	return {
+		// A hair to the left: from 30 itself, back is by 5.
+		step: (side) => (side < 0 && Math.abs(mark - 0.01) > 30 ? '5m' : '1m'),
+		say: (n) => `${to(n) > 0 ? '+' : ''}${lengthArg(Math.abs(to(n)))}`,
+		major: (n) => majorLength(to(n), n),
+		set(n) {
+			if (!n) return back();
+			setMoment(false);
+			pointAt({ ...where(was), span: Math.abs(to(n)), ahead: to(n) > 0 });
+		}
+	};
 }
 
 /** Seconds of the coarsest step, which alone is never said from now, and the farthest any other is. */
 const [COARSE, RELATIVE] = [900, 1800];
 /**
- * The time as the clock's drag moves it (da_ml33pn1s), by notches of `step` seconds from where it is, back under none:
- * `set` puts it at a notch, 0 as it was, `say` is what a notch reads, and `major` whether what it reads is a major one's. From now it says how far, `-12m`, up to 30
- * minutes, and by minutes is that, a relative time that settles (`since`, da_xrp4pjsc); past that, or from a time chosen, the time, on the step's own marks: 20:43 back by 5m is 20:40, then 20:35.
+ * The time as the clock's drag moves it (da_ml33pn1s), by notches of `step` seconds from where it is, back under none.
+ * From now it says how far, `-12m`, up to 30 minutes, and by minutes is that, a relative time that
+ * settles (`since`, da_xrp4pjsc); past that, or from a time chosen, the time, on the step's own marks: 20:43 back by 5m is 20:40, then 20:35.
  * A whole `day` chosen, it is a time on that day: back from its end, forward from its start (da_5ysq837x).
  */
-export function timeDrag(step: number, day: Date | null): { set: (n: number) => void; say: (n: number) => string; major: (n: number) => boolean } {
-	const [began, line, was] = [get(cursor), get(pills), day ? null : chosen()];
+export function timeDrag(step: number, day: Date | null): Notches {
+	const [back, was] = [kept(), day ? null : chosen()];
 	const now = new Date();
 	/** An entry selected, a time from now or none stays a shift, as `nudge`'s does. */
 	const shift = !day && get(selected).length && (!was || was.rel !== undefined);
@@ -120,6 +162,7 @@ export function timeDrag(step: number, day: Date | null): { set: (n: number) => 
 		return new Date((n < 0 ? Math.ceil : Math.floor)(from / ms + n) * ms);
 	};
 	return {
+		step: () => lengthArg(step / 60),
 		say: (n) => (shift ? farArg(rel(n)) : fromNow(n) ? farArg((-n * step) / 60) : when(at(n).toISOString())),
 		major(n) {
 			if (shift) return onMajor(step, Math.round(rel(n) * 60));
@@ -127,11 +170,7 @@ export function timeDrag(step: number, day: Date | null): { set: (n: number) => 
 			return onMajor(step, fromNow(n) ? n * step : to.getMinutes() * 60 + to.getSeconds());
 		},
 		set(n) {
-			if (!n) {
-				// The cursor first: setting it writes its own pills.
-				cursor.set(began);
-				return pills.set(line);
-			}
+			if (!n) return back();
 			if (day) setAllday(false);
 			if (shift) pointAt({ rel: rel(n), ...lengthOf(was), from: was?.from });
 			// By seconds it is the time at once.
@@ -141,11 +180,11 @@ export function timeDrag(step: number, day: Date | null): { set: (n: number) => 
 }
 
 /**
- * A nudger pressed: dragged, it moves the time or the length; a tap with no drag calls `tapped`, and a hold with none
- * `held` (the retime widget's, the clock's). With `drag`, the px dragged go to it alone (the clock's notches, the date
- * bubble's days). `done` is called as the press ends, however it does.
+ * A nudger pressed: dragged, it moves the time; a tap with no drag calls `tapped`, and a hold with none
+ * `held` (the retime widget's, the clock's). With `drag`, the px dragged go to it alone (the bubbles' notches, the date's
+ * days). `done` is called as the press ends, however it does.
  */
-export function jog(which: 'time' | 'dur', down: PointerEvent, { tapped, held, drag, done }: { tapped?: () => void; held?: () => void; drag?: (dx: number) => void; done?: () => void } = {}): void {
+export function jog(down: PointerEvent, { tapped, held, drag, done }: { tapped?: () => void; held?: () => void; drag?: (dx: number) => void; done?: () => void } = {}): void {
 	const was = chosen() ?? { at: new Date(), rel: 0 };
 	let moved = false;
 	const timer = held && setTimeout(() => (off(), held()), HOLD_MS);
@@ -155,7 +194,7 @@ export function jog(which: 'time' | 'dur', down: PointerEvent, { tapped, held, d
 		moved = true;
 		clearTimeout(timer);
 		if (drag) return drag(dx);
-		nudge(which, was, jogBy(dx));
+		nudge(was, jogBy(dx));
 	};
 	const off = () => {
 		clearTimeout(timer);

@@ -90,7 +90,7 @@
 		<div class="when">
 			<button type="button" use:act={'arm'} data-earlier="5" onclick={() => earlier(5)}>−5m</button>
 			<button type="button" use:act={'arm'} data-earlier="1" onclick={() => earlier(1)}>−1m</button>
-			<button type="button" class="nudger" data-nudger="at" data-pans="x" aria-label="time {label}: drag to nudge" onpointerdown={(e) => jog('time', e)}>‹ {label} ›</button>
+			<button type="button" class="nudger" data-nudger="at" data-pans="x" aria-label="time {label}: drag to nudge" onpointerdown={(e) => jog(e)}>‹ {label} ›</button>
 			<button type="button" use:act={'arm'} data-later="1" onclick={() => earlier(-1)}>+1m</button>
 			<button type="button" use:act={'arm'} data-later="5" onclick={() => earlier(-5)}>+5m</button>
 		</div>

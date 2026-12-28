@@ -1,13 +1,13 @@
 <!--
-	THE TIME CONTROL'S AXIS, over the whole of its row while it is dragged (da_ml33pn1s, TimeBubble.svelte), so the date
-	and the length are hidden until it is let go. The geometry is ticks.ts's.
+	THE TIME'S AND THE LENGTH'S AXIS, over the whole of their row while either is dragged (da_ml33pn1s, da_1j47wl8w,
+	Bubble.svelte), so the row's others are hidden until it is let go. The geometry is ticks.ts's.
 -->
 <script lang="ts">
-	import { lengthArg } from './cursor.js';
 	import { drawn, spot, type Axis } from './ticks.js';
+	import type { Notches } from './when.js';
 
-	/** `n`: the notch the thumb is on. `left`: the row's on the screen. `say`: what a notch sets, and `major` whether it is one. */
-	let { axis, n, left, say, major }: { axis: Axis; n: number; left: number; say: (n: number) => string; major: (n: number) => boolean } = $props();
+	/** `n`: the notch the thumb is on. `left`: the row's on the screen. `say`, `major` and `step`: its notches'. */
+	let { axis, n, left, say, major, step }: { axis: Axis; n: number; left: number } & Omit<Notches, 'set'> = $props();
 
 	/** Px a character of a label is, and the air round one. */
 	const [CHAR, AIR] = [6.1, 6];
@@ -20,8 +20,8 @@
 				.filter((n) => n * side === 1 || (n * side > 1 && major(n)))
 				.sort((a, b) => (a - b) * side)
 				.flatMap((n) => {
-					const text = Math.abs(n) === 1 ? lengthArg(axis.step / 60) : say(n).split(' ').pop()!.replace(/^[-+]/, '');
-					const at = Math.abs(spot(axis.scale, n));
+					const text = Math.abs(n) === 1 ? step(side) : say(n).split(' ').pop()!.replace(/^[-+]/, '');
+					const at = Math.abs(spot(axis, n));
 					const half = (text.length * CHAR) / 2;
 					const x = axis.zero + side * at;
 					if (Math.abs(n) > 1 && (at - half < past + AIR || x - half < left || x + half > innerWidth)) return [];
@@ -30,7 +30,7 @@
 				});
 		})
 	);
-	const x = (n: number) => `${axis.zero - left + spot(axis.scale, n)}px`;
+	const x = (n: number) => `${axis.zero - left + spot(axis, n)}px`;
 </script>
 
 <span class="axis" data-tick-axis aria-hidden="true">

@@ -4,12 +4,16 @@
 	if the currently selected field is a on/off or change, then it can show a right arrow when not interacted with to
 	indicate that the change starts and continues, but tapping it changes it to MOMENT or dragging it sets a duration. /
 	if no field is selected, then it should say dur, and tapping it switches to moment.»
+	Dragged, it is on the clock's axis (Bubble.svelte, da_1j47wl8w), vividn, 2026-12-28: «change the scaling as you get further
+	back, so after passing 30 minutes start incrementing by 5 min … get to an hour on the far left side of the screen», and to the
+	right «+20 minutes at a time».
 -->
 <script lang="ts">
 	import Bubble from './Bubble.svelte';
 	import LengthArrow from './LengthArrow.svelte';
 	import { pills, removePill } from './bar.js';
-	import { MOMENT_ID, setMoment } from './when.js';
+	import { lengthAxis } from './ticks.js';
+	import { lengthDrag, MOMENT_ID, setMoment } from './when.js';
 	import { argumentsOf, isLength } from './commands.js';
 	import { cursor, lengthArg } from './cursor.js';
 	import { fields } from './layout/engine.js';
@@ -22,6 +26,10 @@
 	/** A MOMENT field's is fixed, but for a length already set, which a tap can still dismiss. */
 	const fixed = $derived(kind === 'moment' && !span);
 	const pill = $derived(fixed ? undefined : (span ?? $pills.find((p) => p.id === MOMENT_ID)));
+	function drags(e: PointerEvent, left: number) {
+		const box = (e.currentTarget as Element).getBoundingClientRect();
+		return { axis: lengthAxis(e.clientX, innerWidth, left), middle: box.left + box.width / 2, ...lengthDrag() };
+	}
 	const runsOn = $derived(kind === 'on/off' || kind === 'change');
 </script>
 
@@ -29,9 +37,11 @@
 	data-dur-bubble
 	which="dur"
 	{pill}
+	{drags}
+	over={length ?? (pill ? 'MOMENT' : 'dur')}
 	tap={() => (pill ? removePill(pill.id) : setMoment(true))}
 	disabled={fixed}
-	data-help="How long what a command logs lasts. Tap it for a moment, with no length; drag it left for a length that ends at the time, right for one that starts there. An arrow says it starts and goes on. A tap on what is chosen takes it off; hold it to lock it for the commands after too."
+	data-help="How long what a command logs lasts. Tap it for a moment, with no length; drag it left for a length that ends at the time, right for one that starts there, 20 minutes a swipe. To the left it goes by the minute to 30, then by 5. An arrow says it starts and goes on. A tap on what is chosen takes it off; hold it to lock it for the commands after too."
 	title={pill?.text ?? (fixed ? 'a moment has no length' : 'tap for a moment, drag for a length')}
 	aria-label={fixed ? undefined : runsOn ? 'no length: it goes on' : 'duration'}
 	><span class="said"

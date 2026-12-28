@@ -20,7 +20,7 @@
 	function press(e: PointerEvent) {
 		dragged = false;
 		const drag = dragDay();
-		if (e.button === 0) jog('time', e, { drag: (dx) => ((dragged = true), drag(dx)) });
+		if (e.button === 0) jog(e, { drag: (dx) => ((dragged = true), drag(dx)) });
 	}
 	function tap(e: MouseEvent) {
 		if (dragged && e.detail) return;

@@ -176,7 +176,7 @@ describe('collect previews on the nowview', () => {
 			const [lx, ly] = [(grip.left + grip.right) / 2, (grip.top + grip.bottom) / 2];
 			await page.mouse.move(lx, ly);
 			await page.mouse.down();
-			for (let dx = 4; dx <= 16; dx += 4) await page.mouse.move(lx - dx, ly);
+			for (let dx = 10; dx <= 40; dx += 10) await page.mouse.move(lx - dx, ly);
 			await page.mouse.up();
 			const grown = Number((await page.locator(length).innerText()).replace(/\D/g, ''));
 			assert.ok(grown > 5, `longer than 5m: ${grown}m`);

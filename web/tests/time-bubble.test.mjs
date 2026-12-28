@@ -171,7 +171,7 @@ async function finds(page, i) {
 	const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
 	await send('touchStart', [at]);
 	const by = (dx) => send('touchMove', [{ x: at.x + dx, y: at.y }]);
-	return { axis, by, to: (n) => by(spot(axis.scale, n)), up: () => send('touchEnd', []) };
+	return { axis, by, to: (n) => by(spot(axis, n)), up: () => send('touchEnd', []) };
 }
 const over = (page) => page.locator(OVER).textContent();
 const vibrations = (page) => page.evaluate(() => (Object.defineProperty(navigator, 'vibrate', { value: (ms) => window.buzzed.push(ms) }), (window.buzzed = [])));
@@ -198,7 +198,7 @@ test('a drag from now reads how far, to 30 minutes, then the time, over an axis 
 		const read = [];
 		for (const n of [-1, -3, -6, -7, -30, 2, 0]) {
 			await five.to(n);
-			await until(() => page.locator(`${AXIS} .on`).evaluate((el) => el.style.left), (x) => Math.abs(parseFloat(x) - five.axis.zero - spot(five.axis.scale, n)) < 1);
+			await until(() => page.locator(`${AXIS} .on`).evaluate((el) => el.style.left), (x) => Math.abs(parseFloat(x) - five.axis.zero - spot(five.axis, n)) < 1);
 			read.push(await over(page));
 		}
 		assert.deepEqual(read, ['-5m', '-15m', '-30m', '14:25', '12:30', '+10m', '15:00:00']);
