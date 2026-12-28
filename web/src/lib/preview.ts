@@ -11,8 +11,10 @@
 // and dotted: yellow dotted is now's alone. An entry at now stands in the now
 // section, not on its edge (da-gifvw).
 
-import { writable } from 'svelte/store';
+import { browser } from '$app/env';
+import { get, writable } from 'svelte/store';
 import { dryRunArgv } from './calls.js';
+import { pointed, reach, wholeDay } from './cursor.js';
 import { parseEcho, type EchoDoc } from './echo.js';
 import { STANDARD_DOT } from './panes.js';
 import { run, runKey } from './run.js';
@@ -43,6 +45,18 @@ export interface Lane {
 }
 
 export const preview = writable<Preview | null>(null);
+
+// It goes with the time chosen at once, and the dry run's answer replaces it (da_rls053ol). In a microtask, as a whole
+// day clears the time on its way to its pill; the CLI alone places that one. The clock ticks in a page alone (node has no document).
+if (browser)
+	pointed.subscribe(() =>
+		queueMicrotask(() => {
+			const [p, c] = [get(preview), get(pointed)];
+			if (!p || get(wholeDay)) return;
+			const now = !c || (c.rel === 0 && !c.ahead);
+			preview.set({ ...p, now, at: now ? Date.now() : +c.at + (c.ahead ? reach(c) : 0) });
+		})
+	);
 
 /** How opaque a hint's fill is: 70% transparent (vividn, 2026-12-01). */
 export const HINT_OPACITY = 0.3;

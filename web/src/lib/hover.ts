@@ -151,7 +151,9 @@ function placeOf(svg: SVGSVGElement, c: Cursor) {
 	// No day with a span at all is the SNAPSHOT — which is not «the instant
 	// is off this picture», the window a selection has been panned out of.
 	if (!days.some((d) => d.hi > d.lo)) return 'snapshot' as const;
-	const at = (i: number) => slotOf(svg, days, i);
+	// A picture that flows has slid its data to the clock since it was drawn, and an instant with it (da_rls053ol).
+	const slid = parseFloat(/\((.+)px/.exec(svg.querySelector<SVGElement>('.flow')?.style.transform ?? '')?.[1] ?? '0');
+	const at = (i: number) => ({ ...slotOf(svg, days, i), slid });
 	const now = c.rel === undefined ? null : nowAlong(svg, days[0].y);
 	const ending = now === null ? -1 : days.findIndex((d) => d.hi > d.lo && Math.abs(d.hi - now) <= 1);
 	if (ending >= 0) {
@@ -175,7 +177,7 @@ function placeOf(svg: SVGSVGElement, c: Cursor) {
 	const i = Math.max(days.findIndex(within), days.findIndex((d) => d.hi > d.lo && d.to === +c.at));
 	if (i < 0) return null;
 	const day = at(i);
-	return { ...day, along: day.lo + (+c.at - day.from) * day.perMs };
+	return { ...day, along: day.lo + (+c.at - day.from) * day.perMs + slid };
 }
 
 /**
@@ -331,7 +333,7 @@ function drawCursor(svg: SVGSVGElement | null, c: Cursor | null | undefined): vo
 		// before the selection to the selection, or after it when it runs
 		// `ahead`, clamped to the day drawn; past a now strip that cuts the
 		// axis, on the stretch beyond it (da_rl9derdn).
-		const far = placeOf(svg, { at: new Date(place.from + (along - place.lo) / place.perMs + reach(c)) });
+		const far = placeOf(svg, { at: new Date(place.from + (along - place.slid - place.lo) / place.perMs + reach(c)) });
 		const across = far && far !== 'snapshot' && far.start === place.start && far.end === place.end;
 		const from = across ? far.along : Math.max(place.lo, Math.min(place.hi, along + reach(c) * place.perMs));
 		const [lo, hi] = [Math.min(from, along), Math.max(from, along)];
@@ -410,6 +412,13 @@ function drawPreview(svg: SVGSVGElement | null, p: Preview | null): void {
 			? mark('circle', { ...outline, [end.y ? 'cy' : 'cx']: from, [end.y ? 'cx' : 'cy']: (lo + hi) / 2, r: Math.max(3, (hi - lo) / 2) })
 			: mark('rect', { ...outline, [end.y ? 'y' : 'x']: a, [end.y ? 'x' : 'y']: lo, [end.y ? 'height' : 'width']: b - a, [end.y ? 'width' : 'height']: hi - lo })
 	);
+}
+
+/** The selection and the preview on the picture in `el` again, its data slid from under them. */
+export function drawPointed(el: Element | undefined): void {
+	const svg = el?.querySelector<SVGSVGElement>('svg.svg') ?? null;
+	drawCursor(svg, get(pointed));
+	drawPreview(svg, get(preview));
 }
 
 /**

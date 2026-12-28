@@ -209,7 +209,7 @@
 	import { entrySpanArgv } from '#lib/calls.ts';
 	import { cursor, SPAN_ID, pointAt, pointed, reach as farFrom, timeArgAt, type Cursor } from '#lib/cursor.ts';
 	import { preview } from '#lib/preview.ts';
-	import { DOUBLE_MS, inspectMark, instantOn, msPerPx, outlineSelected, secondTap, takeBackTap, timeAxis } from '#lib/hover.ts';
+	import { DOUBLE_MS, drawPointed, inspectMark, instantOn, msPerPx, outlineSelected, secondTap, takeBackTap, timeAxis } from '#lib/hover.ts';
 	import { markOf, pressSpent } from '#lib/inspect.ts';
 	import { MAX_SPEED, speedOver, tracked, type Sample } from '#lib/grip.ts';
 	import { swallowTail } from '#lib/hold.ts';
@@ -844,8 +844,9 @@
 		if (zoom?.held) return;
 		const groups = el?.querySelectorAll<SVGElement>('.nowview-band svg.svg .flow') ?? [];
 		if (!drawn || offNow) {
-			slid = 0;
 			for (const g of groups) g.style.removeProperty('transform');
+			if (slid) drawPointed(el);
+			slid = 0;
 			const next = drift();
 			clearFar();
 			if (next !== undefined) flowIn(next);
