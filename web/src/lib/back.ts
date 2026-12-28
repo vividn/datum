@@ -259,10 +259,11 @@ export const leave = (url: string, replace = false): Promise<void> =>
 
 /**
  * Every change to the history asked for so far, done (da-z4pd8): a navigation of a test's own would race a back
- * still to come, a closed modal's. A task first, since a `<dialog>`'s `close`, which asks for that back, is one.
+ * still to come, a closed modal's. A frame and a task first: a `<dialog>`'s `close`, which asks for that back, comes with
+ * the next frame in Chromium (da_t7rxc5mj), and is a task elsewhere.
  */
 export async function settled(): Promise<void> {
-	await new Promise((done) => setTimeout(done));
+	await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
 	for (let was: Promise<unknown> | undefined; was !== chain; ) {
 		await (was = chain);
 		// A back `step` gave up on after a second still lands (da_pgzu8bj6), and may queue the way forward again.

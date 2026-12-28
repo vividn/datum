@@ -139,16 +139,21 @@ for (const [how, first, late] of [
 				await page.locator('[role="menu"][aria-label="databases"] button', { hasText: 'new database' }).evaluate((b) => b.click());
 				await page.locator('dialog.ask[open]').waitFor();
 				await settled(page);
-				await page.evaluate(
-					([first, late]) => {
+				const heard = await page.evaluate(
+					async ([first, late]) => {
+						let heard = 0;
+						addEventListener('close', () => heard++, true);
 						const back = history.back.bind(history);
 						if (late) history.back = () => void setTimeout(back, late);
 						const [ask, sheet] = ['ask', 'sheet'].map((c) => document.querySelector(`dialog.${c}[open]`));
 						for (const dialog of first === 'ask' ? [ask, sheet] : [sheet, ask]) dialog.close();
+						await window.datum.history.settled();
+						return heard;
 					},
 					[first, late]
 				);
-				await settled(page);
+				// da_t7rxc5mj: Chromium fires `close` with the next frame, and `settled` came back before a late one.
+				assert.equal(heard, 2, 'settled before the dialogs said they closed');
 				assert.equal(await shown(page), 'tail');
 				await back(page, 'main');
 				await leaves(page);
