@@ -119,10 +119,15 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 
 	const all = () => [...node.querySelectorAll<HTMLElement>(held.tabs)];
 	const along = (e: PointerEvent) => (held.vertical ? e.clientY : e.clientX);
-	/** Whether a tab that is up is over the bin: the pointer is, since the tab hides what is under it. */
+	/**
+	 * Whether a tab that is up is over the bin: the pointer is, since the tab hides what is under it, by where it is
+	 * along the bar alone, since a thumb strays off the bar as it drags (da_o1priim9).
+	 */
 	const binned = (e: PointerEvent) => {
 		const box = dragging && press?.from !== held.temp ? held.bin()?.getBoundingClientRect() : undefined;
-		return !!box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+		if (!box) return false;
+		const [start, end] = held.vertical ? [box.top, box.bottom] : [box.left, box.right];
+		return along(e) >= start && along(e) <= end;
 	};
 
 	/** Every tab a frame nearer the place it is due. */

@@ -47,15 +47,15 @@ async function middle(page, name, narrower) {
 	return before.width;
 }
 
-/** Holds `name`'s middle until it is up, carries it to `x`, and lets go, once `held` has looked. */
-async function drop(page, name, x, held) {
+/** Holds `name`'s middle until it is up, carries it to `x`, and to `toY` if given, and lets go, once `held` has looked. */
+async function drop(page, name, x, held, toY) {
 	const box = await rootTab(page, name).locator('.icon').boundingBox();
 	const cdp = await page.context().newCDPSession(page);
 	const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
 	const [from, y] = [box.x + box.width / 2, box.y + box.height / 2];
 	await send('touchStart', [{ x: from, y }]);
 	await page.locator('.root-bar [data-lifted]').waitFor();
-	for (let i = 1; i <= 8; i++) await send('touchMove', [{ x: from + ((x - from) * i) / 8, y }]);
+	for (let i = 1; i <= 8; i++) await send('touchMove', [{ x: from + ((x - from) * i) / 8, y: y + (((toY ?? y) - y) * i) / 8 }]);
 	await held?.();
 	await shot(page, `temp-drag-${name}`);
 	await send('touchEnd', []);
@@ -214,6 +214,22 @@ for (const slot of ['⋯', 'docs'])
 			{ ...PHONE, home: SIX }
 		));
 
+test('a tab let go 60px above the ✕ closes within its x, and not beside it', () =>
+	withApp(
+		async ({ page, errors }) => {
+			const closer = page.locator('.root-bar .closer');
+			await shows(page, [...LEFT, '⋯', ...RIGHT]);
+			const slot = (await drawn(page))[3];
+			const above = slot.top - 60;
+			await drop(page, 'fieldlist', slot.left - 8, () => closer.and(page.locator(':not(.over)')).waitFor(), above);
+			await shows(page, ['welcome', 'collect', 'fieldlist', '⋯', ...RIGHT]);
+			await drop(page, 'fieldlist', slot.left + slot.width / 2, () => closer.and(page.locator('.over')).waitFor(), above);
+			await shows(page, ['welcome', 'collect', 'analyze', '⋯', 'sync', 'dayview', '-']);
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, home: SIX }
+	));
+
 test('the temporary tab dragged shows no ✕', () =>
 	withApp(
 		async ({ page }) => {
@@ -302,7 +318,8 @@ test('down a rail the middle is a ✕ for a mouse’s drag too', () =>
 			const box = await rootTab(page, 'sync').boundingBox();
 			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 			await page.mouse.down();
-			await page.mouse.move(slot.left + slot.width / 2, slot.top + 20, { steps: 8 });
+			// Beside the rail, level with it.
+			await page.mouse.move(slot.right + 60, slot.top + 20, { steps: 8 });
 			await page.locator('.root-bar .closer.over').waitFor();
 			await shot(page, 'temp-rail-closer');
 			await page.mouse.up();
