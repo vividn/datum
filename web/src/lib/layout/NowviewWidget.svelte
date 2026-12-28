@@ -58,8 +58,9 @@
 	  double tap, anywhere    → a SELECTION there; what was selected stays
 	  tap on ground           → a SELECTION where it fell; the window does not move
 	  touch a time axis       → SCRUB: the time under the finger, following it
-	    and drag                to the lift, and no pan; on a label, that
-	                            label's time until it travels (da-tglm6)
+	    and drag                to the lift, and no pan till near the far
+	                            end (`sweep`); on a label, that label's time
+	                            until it travels (da-tglm6)
 	  drag sideways           → PAN in time; the selection does not move,
 	                            and never past now (da-v8gzq): a finger's
 	                            flick coasts on after the lift
@@ -120,8 +121,10 @@
 
 	A click on the DAYVIEW still centres this window on the instant, which
 	is what it has always done; any other time, a click in a nowview or
-	collect's drag, moves the window only when it does not show it, so in
-	now mode now stays at the right edge (da-nwf1h, vividn, 2026-11-06).
+	collect's drag, leaves the window where it shows it, so in now mode now
+	stays at the right edge (da-nwf1h, vividn, 2026-11-06). A time swept
+	back, a scrub's here too, takes the window with it, centered, once a tenth
+	of the window from its far end, and forward again until now (`sweep`).
 	A click in a nowview marks its selection `from: 'nowview'`. `data-points="own"` is the
 	other half of that: it tells the `picture` action to leave the band's
 	clicks alone, the same idiom as `data-pans`.
@@ -524,7 +527,7 @@
 		zoom = null;
 		waited = null;
 		reach = null;
-		leading = false;
+		leading = 0;
 		caughtUp();
 		centre = null;
 		ask();
@@ -708,9 +711,16 @@
 		});
 	});
 
-	/** The argv of the picture last laid out, sized: a picture of `spec` is the one asked for. */
-	let drewFor: string[] = [];
-	const current = () => spec.argv.every((word, i) => drewFor[i] === word);
+	/** The argv each picture was laid out for, sized: one landing under a finger waits for the lift (#lib/hover.ts), and is not the one on screen till then. */
+	const argvOf = new WeakMap<Element, string[]>();
+	/** The last one laid out for: that of a picture handed on as text (the snapshot), or drawn as a copy. */
+	let composed: string[] = [];
+	/** The argv of the picture on screen: a picture of `spec` is the one asked for. */
+	const drewFor = () => argvOf.get(svgEl()!) ?? composed;
+	const current = () => {
+		const drew = drewFor();
+		return spec.argv.every((word, i) => drew[i] === word);
+	};
 
 	/**
 	 * The overlay on screen and when it came, which is when datum counted its
@@ -721,9 +731,11 @@
 	let overlayAt = { overlay: '', at: NaN };
 	/** The overlay datum drew, with the days' data laid under it: its strip is now's (da-dv45l). */
 	const crop = (overlay: string, argv: string[]) => {
-		drewFor = argv;
 		if (overlay !== overlayAt.overlay) overlayAt = { overlay, at: Date.now() };
-		return compose(overlay, labels ? [] : [...layer.days.values(), ...layer.failed.values()], Date.now());
+		const svg = compose(overlay, labels ? [] : [...layer.days.values(), ...layer.failed.values()], Date.now());
+		composed = argv;
+		if (typeof svg !== 'string') argvOf.set(svg, argv);
+		return svg;
 	};
 
 	/**
@@ -760,9 +772,10 @@
 	 * Whether the window is ahead of now because the selection is (da-nv4g5,
 	 * vividn, 2026-12-01: «It should slide over into the future as you're
 	 * sliding the time adjuster (and then slide back if you cancel or move
-	 * the selected time over»): it goes with that time, and home with it.
+	 * the selected time over»): it goes with that time, and home with it (1).
+	 * Or behind it, on a time swept past its far edge (-1, `sweep`); 0 is neither.
 	 */
-	let leading = false;
+	let leading: -1 | 0 | 1 = 0;
 	/** The frame a follow of the pills waits on, while it flies (`go`): it asks for no rule. */
 	let flying = 0;
 	/** Whether it flies, as the band says (`data-flying`), for a hand driving it to wait on. */
@@ -1143,6 +1156,14 @@
 	 * finger to it, a duration ending at its time.
 	 */
 	let lengthTo: { at: number; rel?: number } | null = null;
+	/** Whether the scrub in hand moves the selected time, traveled: the window follows it past the far edge (`sweep`). */
+	let sweeping = false;
+	/**
+	 * The band's axis as it stood when the window began to follow the scrub in
+	 * hand: the finger names its times by it to the lift, run on past its end,
+	 * or the band moving under the finger would move the time it moves for.
+	 */
+	let ruler: { axis: NonNullable<ReturnType<typeof timeAxis>>; slid: number } | null = null;
 	/** When an axis last made a selection by a press: the pill it leaves under the finger, a double tap's second is not a tap on it. */
 	let axisPressed = -Infinity;
 
@@ -1185,11 +1206,11 @@
 	 * window showing the future names it (da-nv4g5).
 	 */
 	function scrubAt(x: number, y: number) {
-		const at = instantAt(x, y);
+		const at = ruler ? instantOn(ruler.axis, along(x, y)) + ruler.slid : instantAt(x, y);
 		if (lengthTo) return lengthOf(at);
 		if (at >= nowMs() - EDGE_MS && !showsAhead()) return null;
 		if (scrubbing === 'rel') return selection(at, undefined, 'rel');
-		const near = dataNear(along(x, y), SCRUB_SNAP_PX);
+		const near = dataNear(ruler ? posOf(at) : along(x, y), SCRUB_SNAP_PX);
 		return near === null ? selection(at, undefined, 'abs') : exact(near);
 	}
 
@@ -1268,6 +1289,8 @@
 		landedOn = null;
 		underHandle = null;
 		lengthTo = null;
+		sweeping = false;
+		ruler = null;
 		mode = 'press';
 		long = false;
 		panned = 0;
@@ -1279,8 +1302,10 @@
 	function step(x: number, y: number, t = performance.now()): void {
 		if (!press || !axis) return;
 		if (mode === 'scrub') {
-			if (landedOn && Math.hypot(x - press.x, y - press.y) <= SLOP_PX) return;
+			const still = Math.hypot(x - press.x, y - press.y) <= SLOP_PX;
+			if (landedOn && still) return;
 			landedOn = null;
+			sweeping ||= !still && !lengthTo && leading < 1;
 			return pointAt(scrubAt(x, y));
 		}
 		const was = mode;
@@ -1296,6 +1321,7 @@
 		// the window's own kind, relative on now and absolute off it.
 		if (mode === 'scrub') {
 			scrubbing = offNow ? 'abs' : 'rel';
+			sweeping = leading < 1;
 			return pointAt(scrubAt(x, y));
 		}
 		// A double tap's duration: the selection before its first tap is back (da-fzdkc).
@@ -2209,7 +2235,10 @@
 	}
 
 	/** The word after `flag` in the argv of the picture on screen. */
-	const drewWith = (flag: string) => (drewFor.includes(flag) ? drewFor[drewFor.indexOf(flag) + 1] : undefined);
+	const drewWith = (flag: string) => {
+		const drew = drewFor();
+		return drew.includes(flag) ? drew[drew.indexOf(flag) + 1] : undefined;
+	};
 	/** The now of the picture on screen: where it flows from, or where its strip cuts its axis. */
 	const drewNow = () => readDrawn(svgEl())?.now ?? Date.parse(svgEl()?.querySelector('[data-lo]')?.getAttribute('data-to') ?? '');
 
@@ -2537,11 +2566,12 @@
 	function landingArgv(z: NonNullable<typeof zoom>): string[] | null {
 		const { next, centre: to } = landing(z);
 		// The size `paneArgv` put on the picture on screen: its last words, from `--width` on.
-		const size = drewFor.lastIndexOf('--width');
+		const drew = drewFor();
+		const size = drew.lastIndexOf('--width');
 		if (next === history || !showHistory || size < 0) return null;
 		const m = stepMinutes(next);
 		const { argv } = nowviewSpec(next, to?.arg ?? (pillArg ? backArg(m / 2) : undefined), vertical, pillArg, labels, surroundOf(m), !!pill && !counted, stepOf(next));
-		return [...argv, ...drewFor.slice(size)];
+		return [...argv, ...drew.slice(size)];
 	}
 
 	$effect(() => {
@@ -3090,11 +3120,13 @@
 	// out (if needed) so that you can see the full duration block».
 	//
 	// A selection made somewhere else, absolute and with no length, centres
-	// the window on its instant, as a click on the dayview always has. Any
-	// other — relative, a range, an entry — moves it only where the window
-	// does not show it all: to show it, the window's length kept where it
-	// fits and on now where the window about it would reach past now. A
-	// selection made in this window is in it, and moves nothing. The window
+	// the window on its instant, as a click on the dayview always has. A time
+	// swept back takes the window with it once near its far end (`sweep`), a
+	// scrub in this window too. An entry, or a range too long for the window,
+	// moves it only where the window does not show it all: to show it, the
+	// window's length kept where it fits and on now where the window about it
+	// would reach past now. Any other selection made in this window moves
+	// nothing. The window
 	// from before is kept, and the pills' going returns it — unless a hand
 	// moved the window since the follow left it: that is kept, and nothing
 	// returns. So: no pill, no `back`; pills up and followed, `back` the
@@ -3121,6 +3153,11 @@
 	/** Whether the window is where the follow left it: no hand has moved it since. */
 	const asFlown = () => !!flew && flew.history === kept && flew.centre === (centre?.arg ?? null);
 
+	/** Keep the window the pills found. A fly still in the air was moved by no hand: the window before it stays the one to return to. */
+	function remember(): void {
+		if (!back || (!arriving && !asFlown())) back = { history: kept, centre };
+	}
+
 	/**
 	 * The window that shows `a` … `b`, or none where this one does: centred
 	 * on them, long enough for them and a fifth to spare, on now where that
@@ -3142,8 +3179,8 @@
 	 * under `prefers-reduced-motion`, or with no picture yet.
 	 */
 	function go(to: { history: string; centre: typeof centre }, returning = false): void {
-		// A fly still in the air was moved by no hand: the window before it stays the one to return to.
-		if (!returning && (!back || (!arriving && !asFlown()))) back = { history: kept, centre };
+		if (!returning) remember();
+		if (leading < 0) leading = 0;
 		abandon();
 		caughtUp();
 		const svg = svgEl();
@@ -3202,16 +3239,18 @@
 		if (get(cursor) || get(selected).length) return;
 		aimed = null;
 		aimedHid = null;
-		if (leading) {
+		if (leading > 0) {
 			abandon();
 			back = flew = null;
 			return comeHome();
 		}
+		const swept = leading < 0;
+		leading = 0;
 		// A fly still in the air has been moved by no hand: it is dropped, and the window returns.
 		const [to, unmoved] = [back, !!arriving || asFlown()];
 		abandon();
 		back = flew = null;
-		if (to && unmoved) return go(to, true);
+		if (to && unmoved) return swept && to.history === kept ? trailTo(to.centre) : go(to, true);
 		if (to) return void (centre = centre && { ...centre, by: 'pan' });
 		centre = centre?.by === 'pan' ? centre : null;
 		ask();
@@ -3229,12 +3268,51 @@
 		// A tap on a mark clears the time on its way to the entry: asked once both have settled.
 		if (!c) return void queueMicrotask(dismiss);
 		// Made in this window, it moves nothing: Enter on a mark there is the mark's drawn start, which may be off the window (da-i7vts).
-		if (press || grip || c.from === 'nowview') return;
-		if (+c.at > Date.now()) return lead(+c.at);
-		if (leading) comeHome();
-		// Only a dayview click centres: any other time, collect's among them, moves the window only to show it (da-nwf1h).
+		// But a scrub here, whose time the window goes back with.
+		if (grip || (press ? !sweeping : c.from === 'nowview')) return;
+		if (+c.at > Date.now()) return press ? undefined : lead(+c.at);
+		if (leading > 0) comeHome();
+		// Only a dayview click centres at once: any other time, collect's among them, moves the window as `sweep` says (da-nwf1h).
 		const far = +c.at + farFrom(c);
-		aim(Math.min(+c.at, far), Math.max(+c.at, far), c.from === 'daystrip' && !c.span);
+		const [a, b] = [Math.min(+c.at, far), Math.max(+c.at, far)];
+		if (c.from === 'daystrip' && !c.span) aim(a, b, true);
+		else if ((b - a) * 1.25 > minutes * 60_000) aim(a, b);
+		else sweep(+c.at, a, b);
+	}
+
+	/** How near the window's far end a time comes before the window goes back with it, a share of the window. */
+	const SWEEP_EDGE = 0.1;
+
+	/**
+	 * A time going back, `at`, with its length `a` … `b` (da_frlgyamz, vividn,
+	 * 2026-12-28: «stay on the "now" part until the selected time is about 90%
+	 * of the way to the left, and then after that, just keep the selected time
+	 * centered and smoothly pan the nowview as you keep scrubbin backwards»):
+	 * the window stands until then, and from there is centered on the time at
+	 * each step, the band gliding after it, until that is the window on now. A
+	 * length is held in view, the time off the middle where it must be.
+	 */
+	function sweep(at: number, a: number, b: number): void {
+		// A hand moved the window since: it stands where it was left.
+		if (leading && !asFlown()) leading = 0;
+		const half = minutes * 30_000;
+		const [lo, hi] = windowAbout(middleOf(middle));
+		if (!leading) {
+			// The same instant again, its length dropped or not, a minute on where it is relative.
+			if (aimed && a >= aimed[0] && Math.abs(b - aimed[1]) <= 60_000) return;
+			if (at >= lo + 2 * half * SWEEP_EDGE && a >= lo - EDGE_MS && b <= hi + EDGE_MS) return void (aimed = [a, b]);
+		}
+		aimed = [a, b];
+		remember();
+		abandon();
+		const to = Math.max(b - half, Math.min(at, a + half));
+		const home = to + half >= Date.now();
+		if (press && axis) ruler ??= { axis, slid };
+		leading = home ? 0 : -1;
+		trailTo(home ? null : { arg: new Date(to).toISOString(), by: 'sel' });
+		flew = { history: kept, centre: centre?.arg ?? null };
+		// On now as before the pills: nothing to return to.
+		if (home && back?.history === kept && !back.centre) back = flew = null;
 	}
 
 	/**
@@ -3246,8 +3324,8 @@
 	function lead(at: number): void {
 		abandon();
 		const was = middleOf(middle);
-		if (!leading) pane?.show(beyond);
-		leading = true;
+		if (leading < 1) pane?.show(beyond);
+		leading = 1;
 		aimed = null;
 		centre = { arg: new Date(at).toISOString(), by: 'sel' };
 		trail(was - at);
@@ -3256,11 +3334,15 @@
 
 	/** The time is back before now, or gone: the window it led ahead is on now again, unless a hand has moved it since. */
 	function comeHome(): void {
-		leading = false;
-		if (centre?.by !== 'sel') return;
+		leading = 0;
+		if (centre?.by === 'sel') trailTo(null);
+	}
+
+	/** Center the window on `to`, `null` being now: the picture on screen slid there, the band gliding after it, and the window's own asked for. */
+	function trailTo(to: typeof centre): void {
 		const was = middleOf(middle);
-		centre = null;
-		const by = was - middleOf(undefined);
+		centre = to;
+		const by = was - middleOf(middle);
 		trail(by);
 		if (axis) rest += by / msPerPx(axis);
 		ask();
