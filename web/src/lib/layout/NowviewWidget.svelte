@@ -3140,6 +3140,8 @@
 	let flew: { history: string; centre: string | null } | null = null;
 	/** The span last followed: a selection inside it moves nothing again (a length dropped, the same instant re-pointed). */
 	let aimed: [number, number] | null = null;
+	/** The instant and length last heard: a time that settles into its instant (da_xrp4pjsc) moves nothing. */
+	let heard = '';
 	/** The entry last followed, and the read of it in flight. */
 	let aimedHid: string | null = null;
 	let hidAsked = 0;
@@ -3265,11 +3267,13 @@
 	}
 
 	function follow(c: Cursor | null): void {
+		const was = heard;
+		heard = c ? `${+c.at} ${farFrom(c)}` : '';
 		// A tap on a mark clears the time on its way to the entry: asked once both have settled.
 		if (!c) return void queueMicrotask(dismiss);
 		// Made in this window, it moves nothing: Enter on a mark there is the mark's drawn start, which may be off the window (da-i7vts).
 		// But a scrub here, whose time the window goes back with.
-		if (grip || (press ? !sweeping : c.from === 'nowview')) return;
+		if (grip || heard === was || (press ? !sweeping : c.from === 'nowview')) return;
 		if (+c.at > Date.now()) return press ? undefined : lead(+c.at);
 		if (leading > 0) comeHome();
 		// Only a dayview click centres at once: any other time, collect's among them, moves the window as `sweep` says (da-nwf1h).

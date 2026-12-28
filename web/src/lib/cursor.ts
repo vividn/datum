@@ -50,7 +50,7 @@
 import { browser } from '$app/env';
 import { derived, get, writable } from 'svelte/store';
 import { follow, holdsBar } from './back.js';
-import { CLOCK_ID, DATE_ID, onClock, pills, type Pill, type PillSection } from './bar.js';
+import { CLOCK_ID, DATE_ID, onClock, pills, selected, type Pill, type PillSection } from './bar.js';
 import { dateLabel as isoDate, localTime, minute, now as clockNow } from './clock.js';
 import { relArg } from './nowpoint.js';
 
@@ -67,6 +67,11 @@ export interface Cursor {
 	at: Date;
 	/** Minutes back from NOW, to the second, when the selection is relative. */
 	rel?: number;
+	/**
+	 * When a relative time that settles was set, in ms, the clock's drag's (da_xrp4pjsc): `SETTLE_MS` later it is the
+	 * instant it stood for then, `at`, which the pictures draw from the first, so the switch moves nothing on them.
+	 */
+	since?: number;
 	/** Minutes, to the second, of range ENDING at the selection — the length pill. */
 	span?: number;
 	/** The length runs forward from the selection, `dur=+N` (da-vvo03). */
@@ -91,6 +96,8 @@ export let lastSet: Date | null = null;
 let spelled = new Date();
 
 const MINUTE = 60_000;
+/** How long a time dragged from now stays relative, with nothing run (da_xrp4pjsc). */
+const SETTLE_MS = MINUTE;
 const DAY = 24 * 60 * 60_000;
 const pad = (n: number) => String(n).padStart(2, '0');
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -228,6 +235,7 @@ const startOf = (c: Cursor): Date => new Date(+c.at - Math.round((c.span ?? 0) *
  */
 export function cursorArg(c: Cursor, now = new Date()): string | null {
 	if (c.rel === 0) return null;
+	if (c.since !== undefined) return `-t ${farArg(c.rel!)}`;
 	if (c.rel !== undefined) return relArg(c.rel);
 	// The strip's range ENDS here, and `end_time=` is the CLI's word for
 	// that — the same `-t` value, under the key that says which edge it is.
@@ -243,6 +251,9 @@ export function lengthArg(minutes: number): string {
 	const [h, m, s] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, all % 60];
 	return `${h ? `${h}h` : ''}${m || (!h && !s) ? `${m}m` : ''}${s ? `${s}s` : ''}`;
 }
+
+/** Minutes back from now as the clock's drag says them: `-12m`, `+10m`. */
+export const farArg = (rel: number): string => `${rel < 0 ? '+' : '-'}${lengthArg(Math.abs(rel))}`;
 
 /** What the length pill says: the range's other edge, or the length between them. */
 const spanArg = (c: Cursor, now = new Date()): string =>
@@ -288,13 +299,13 @@ function cursorPills(c: Cursor, now: Date): Pill[] {
 export function pointAt(sel: (Partial<Cursor> & { at?: Date; step?: number }) | null): void {
 	if (!sel) return void cursor.set(null);
 	const rel = sel.rel === undefined ? undefined : Math.round(sel.rel * 60) / 60 || 0;
-	const at = rel === undefined ? sel.at && toStep(sel.at, sel.step) : back(rel);
+	const at = rel === undefined ? sel.at && toStep(sel.at, sel.step) : back(rel, sel.since);
 	if (!at) return void cursor.set(null);
 	const span = whole(sel.span) || undefined;
 	// A selection AT now with no length is not a selection: now is the
 	// yellow line's, and a white one over it would say the same thing twice.
 	if (rel === 0 && !span) return void cursor.set(null);
-	cursor.set({ at, ...(rel === undefined ? {} : { rel }), ...(span ? { span, ...(sel.ahead ? { ahead: true } : {}) } : {}), ...(sel.from ? { from: sel.from } : {}) });
+	cursor.set({ at, ...(rel === undefined ? {} : { rel }), ...(rel && sel.since ? { since: sel.since } : {}), ...(span ? { span, ...(sel.ahead ? { ahead: true } : {}) } : {}), ...(sel.from ? { from: sel.from } : {}) });
 }
 
 /**
@@ -339,9 +350,11 @@ export const setCursor = (at: Date | null, step?: number): void => pointAt(at &&
  * counts every object as changed), so a subscriber that acts rather than
  * draws must key on what it cares about. `follow` in NowviewWidget takes
  * `cursor` itself for exactly that reason (vremya on PR #48).
+ *
+ * One that settles (`since`) is handed on as the instant it will be.
  */
 export const pointed = derived([cursor, minute], ([c]) =>
-	!c || c.rel === undefined ? c : { ...c, at: back(c.rel) }
+	!c || c.rel === undefined ? c : c.since ? { ...c, rel: undefined } : { ...c, at: back(c.rel) }
 );
 
 /** The whole day chosen, any instant of it: the one a day's pill names, or with collect's `-D` the time's; `null` with neither. On `minute` for midnight: under a day's pill `pointed` stays `null` and tells nothing. */
@@ -401,6 +414,8 @@ if (browser)
 	clockNow.subscribe((t) => {
 		const c = get(cursor);
 		if (c && c.rel === undefined && t.toDateString() !== spelled.toDateString()) cursor.set(c);
+		// Beside an entry selected a relative time is a shift from the entry's own, so it stays one.
+		if (c?.since && +t - c.since >= SETTLE_MS && !get(selected).length) pointAt({ ...c, rel: undefined });
 	});
 
 // The pills are the selection's other face, and a press on one of them

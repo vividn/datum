@@ -73,7 +73,7 @@ test('a drag starts a time from now and nudges one chosen, by a step set by the 
 		// From the ticking clock, a minute at a time.
 		await drag(page, 3, -30);
 		const [{ text }] = await pills(page);
-		assert.match(text, /^-t 14:(4|5)\d$/);
+		assert.match(text, /^-t -\d+m$/);
 		assert.equal(await page.locator('.root-bar [role="tab"][aria-selected="true"]').getAttribute('data-layout'), 'collect', 'the drag changed the tab');
 
 		const moved = [];
@@ -211,7 +211,82 @@ test('a drag from now reads how far, to 30 minutes, then the time, over an axis 
 		await page.locator(AXIS).waitFor({ state: 'detached' });
 		assert.equal(await page.locator(OVER).count(), 0);
 		assert.deepEqual(await shown(), [true, true]);
-		assert.deepEqual(await pills(page), [{ text: '-t 14:45', locked: false }]);
+		assert.deepEqual(await pills(page), [{ text: '-t -15m', locked: false }]);
+	}, { ...PHONE, clock: HELD_AT }));
+
+// da_xrp4pjsc, vividn, 2026-12-28: «it should show and use relative time, but after a minute or so, it should switch to
+// absolute time. if you ever start using seconds, it should go to absolute time immediately».
+/** The clock's digit `i` dragged to notch `n` and let go: the pill it leaves. */
+const dragTo = async (page, i, n) => {
+	const finger = await finds(page, i);
+	await finger.to(n);
+	await page.locator(`${TIME}.set`).waitFor();
+	await finger.up();
+	return (await pills(page))[0].text;
+};
+/** `moment coffee` run: its line, and the instant it is logged at. */
+const runs = async (app) => {
+	const { page } = app;
+	await page.locator(INPUT).fill('moment coffee');
+	await page.locator(INPUT).press('Enter');
+	const line = await until(() => page.evaluate(() => window.datum.bar.last()?.line), (line) => line?.startsWith('moment coffee'));
+	await app.idle();
+	return [line, Date.parse((await app.entries()).find((e) => e.field === 'coffee').at.utc)];
+};
+
+test('a time dragged from now is relative, and a command run within the minute counts from when it runs', () =>
+	withApp(async (app) => {
+		const { page, clock } = app;
+		assert.equal(await dragTo(page, 3, -12), '-t -12m');
+		assert.equal(await reads(page), '−12m');
+		// Past the turn of the minute, 50 s after the drag.
+		await clock.forward(50 * SECOND);
+		await until(() => page.evaluate(() => Date.now()), (t) => t === HELD_AT + 70 * SECOND);
+		const [line, at] = await runs(app);
+		assert.equal(line, 'moment coffee -t -12m');
+		assert.equal(Math.floor(at / MINUTE), Math.floor((HELD_AT + 70 * SECOND) / MINUTE) - 12);
+	}, { ...PHONE, clock: HELD_AT + 20 * SECOND }));
+
+test('a minute after the drag with nothing run, it is the instant it stood for, its length kept, and a command writes that', () =>
+	withApp(async (app) => {
+		const { page, clock } = app;
+		assert.equal(await dragTo(page, 3, -12), '-t -12m');
+		const at = await page.evaluate(() => +window.datum.cursor.at());
+		await clock.forward(50 * SECOND);
+		// A length dragged meanwhile sets no time.
+		const { x, y, width, height } = await page.locator('.time-row [data-dur-bubble]').boundingBox();
+		const from = { x: x + width / 2, y: y + height / 2 };
+		await finger(page, from, { x: from.x - 24, y: from.y });
+		const length = (await pills(page))[1].text;
+		await clock.forward(20 * SECOND);
+		await until(async () => (await pills(page))[0]?.text, (text) => text === '-t 14:48');
+		assert.equal(await reads(page), '14:48:00');
+		assert.equal(await page.evaluate(() => +window.datum.cursor.at()), at);
+		assert.equal((await pills(page))[1].text, length);
+		const [line, logged] = await runs(app);
+		assert.ok(line.startsWith('moment coffee -t 14:48 '), line);
+		assert.equal(logged, at);
+	}, { ...PHONE, clock: HELD_AT + 20 * SECOND }));
+
+test('a drag on the seconds is the time from its first notch', () =>
+	withApp(async ({ page }) => {
+		for (const [i, says] of [[6, '-t 14:59:50'], [7, '-t 14:59:59']]) {
+			assert.equal(await dragTo(page, i, -1), says);
+			await press(page);
+			await until(() => isSet(page), (n) => n === 0);
+		}
+	}, { ...PHONE, clock: HELD_AT }));
+
+test('an entry selected after the drag makes it a shift from the entry’s time, which no minute turns', () =>
+	withApp(async ({ page, clock }) => {
+		await dragTo(page, 3, -12);
+		await page.evaluate(() => window.datum.bar.setPills([...window.datum.bar.pills(), { id: 'hid', kind: 'hid', text: 'abcdefgh' }]));
+		await clock.forward(70 * SECOND);
+		// Two ticks of the page's clock, each of which would have turned it.
+		await page.waitForTimeout(2100);
+		assert.ok((await pills(page)).some((p) => p.text === '-t -12m'));
+		await page.evaluate(() => window.datum.bar.removePill('hid'));
+		await until(async () => (await pills(page))[0]?.text, (text) => text === '-t 14:48');
 	}, { ...PHONE, clock: HELD_AT }));
 
 test('a time lands on its unit’s marks, whose full hours and quarters are the majors, and 15m is the time from the first notch', () =>

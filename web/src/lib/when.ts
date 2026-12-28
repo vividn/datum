@@ -3,7 +3,7 @@
 
 import { get } from 'svelte/store';
 import { pills, selected } from './bar.js';
-import { cursor, lengthArg, pointAt, pointed, when, type Cursor } from './cursor.js';
+import { cursor, farArg, pointAt, pointed, when, type Cursor } from './cursor.js';
 import { HOLD_MS } from './hold.js';
 import { CLICK_SLOP } from './inspect.js';
 import { onMajor } from './ticks.js';
@@ -55,8 +55,10 @@ export function dayOf(box: HTMLInputElement, at: Date): Date | null {
 	next.setFullYear(y, m - 1, d);
 	return next;
 }
+/** The selection as it is now; one that settles still relative, which `pointed` does not say. */
+const chosen = () => (get(cursor)?.since ? get(cursor) : get(pointed));
 /** Where a selection is, without its length. */
-const where = (c: Cursor) => (c.rel !== undefined ? { rel: c.rel, from: moved(c) } : { at: c.at, step: 1, from: moved(c) });
+const where = (c: Cursor) => (c.rel !== undefined ? { rel: c.rel, since: c.since, from: moved(c) } : { at: c.at, step: 1, from: moved(c) });
 
 /** That much earlier, summing; a whole `day` chosen, back from its end, as a drag left is (`timeDrag`). */
 export function earlier(by: number, day?: Date | null) {
@@ -66,7 +68,7 @@ export function earlier(by: number, day?: Date | null) {
 	}
 	const c = get(cursor);
 	if (c && c.rel === undefined) return pointAt({ at: new Date(+c.at - by * MINUTE), step: 1, ...lengthOf(c), from: moved(c) });
-	pointAt({ rel: (c?.rel ?? 0) + by, ...lengthOf(c), from: c?.from });
+	pointAt({ rel: (c?.rel ?? 0) + by, since: c?.since && Date.now(), ...lengthOf(c), from: c?.from });
 }
 /** That much longer, summing, whichever way the length runs. */
 export function longer(by: number) {
@@ -98,17 +100,16 @@ const [COARSE, RELATIVE] = [900, 1800];
 /**
  * The time as the clock's drag moves it (da_ml33pn1s), by notches of `step` seconds from where it is, back under none:
  * `set` puts it at a notch, 0 as it was, `say` is what a notch reads, and `major` whether what it reads is a major one's. From now it says how far, `-12m`, up to 30
- * minutes, and past that, or from a time chosen, the time, on the step's own marks: 20:43 back by 5m is 20:40, then 20:35.
+ * minutes, and by minutes is that, a relative time that settles (`since`, da_xrp4pjsc); past that, or from a time chosen, the time, on the step's own marks: 20:43 back by 5m is 20:40, then 20:35.
  * A whole `day` chosen, it is a time on that day: back from its end, forward from its start (da_5ysq837x).
  */
 export function timeDrag(step: number, day: Date | null): { set: (n: number) => void; say: (n: number) => string; major: (n: number) => boolean } {
-	const [began, line, was] = [get(cursor), get(pills), day ? null : get(pointed)];
+	const [began, line, was] = [get(cursor), get(pills), day ? null : chosen()];
 	const now = new Date();
 	/** An entry selected, a time from now or none stays a shift, as `nudge`'s does. */
 	const shift = !day && get(selected).length && (!was || was.rel !== undefined);
 	const rel = (n: number) => (was?.rel ?? 0) - (n * step) / 60;
 	const fromNow = (n: number) => !day && (!was || was.rel === 0) && step < COARSE && Math.abs(n) * step <= RELATIVE;
-	const far = (minutes: number) => `${minutes < 0 ? '+' : '-'}${lengthArg(Math.abs(minutes))}`;
 	const at = (n: number) => {
 		const ms = step * 1000;
 		if (fromNow(n)) {
@@ -119,7 +120,7 @@ export function timeDrag(step: number, day: Date | null): { set: (n: number) => 
 		return new Date((n < 0 ? Math.ceil : Math.floor)(from / ms + n) * ms);
 	};
 	return {
-		say: (n) => (shift ? far(rel(n)) : fromNow(n) ? far((-n * step) / 60) : when(at(n).toISOString())),
+		say: (n) => (shift ? farArg(rel(n)) : fromNow(n) ? farArg((-n * step) / 60) : when(at(n).toISOString())),
 		major(n) {
 			if (shift) return onMajor(step, Math.round(rel(n) * 60));
 			const to = at(n);
@@ -133,7 +134,8 @@ export function timeDrag(step: number, day: Date | null): { set: (n: number) => 
 			}
 			if (day) setAllday(false);
 			if (shift) pointAt({ rel: rel(n), ...lengthOf(was), from: was?.from });
-			else pointAt({ at: at(n), step: 1, ...lengthOf(was), from: was ? moved(was) : undefined });
+			// By seconds it is the time at once.
+			else pointAt({ ...(fromNow(n) && step >= 60 ? { rel: rel(n), since: Date.now() } : { at: at(n), step: 1 }), ...lengthOf(was), from: was ? moved(was) : undefined });
 		}
 	};
 }
@@ -144,7 +146,7 @@ export function timeDrag(step: number, day: Date | null): { set: (n: number) => 
  * bubble's days). `done` is called as the press ends, however it does.
  */
 export function jog(which: 'time' | 'dur', down: PointerEvent, { tapped, held, drag, done }: { tapped?: () => void; held?: () => void; drag?: (dx: number) => void; done?: () => void } = {}): void {
-	const was = get(pointed) ?? { at: new Date(), rel: 0 };
+	const was = chosen() ?? { at: new Date(), rel: 0 };
 	let moved = false;
 	const timer = held && setTimeout(() => (off(), held()), HOLD_MS);
 	const move = (e: PointerEvent) => {

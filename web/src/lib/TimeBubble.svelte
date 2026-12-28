@@ -6,7 +6,8 @@
 	STARTS is its step: «the further to the left you are the faster the time changes / the middle should adjust
 	comfortably by minutes … if you are into the seconds range … by seconds».
 	Dragged, its row is an axis of notches (TickAxis.svelte, da_ml33pn1s) and the time being set stands over it, in the rough
-	patch; a press held says its step there for a moment, vividn, 2026-12-28.
+	patch; from now it sets a relative time, which about a minute later is the instant it stood for (da_xrp4pjsc).
+	A press held says its step there for a moment, vividn, 2026-12-28.
 
 	A WHOLE DAY chosen, it reads «full day» (da_5ysq837x), vividn, 2026-12-22: «dragging to the left starts at the end
 	of the day and works backward, dragging to the right starts at the beginning of the day and works forward».
@@ -17,7 +18,7 @@
 	import { CLOCK_ID, lockClock, onClock, pills, selected, tapClock } from './bar.js';
 	import TickAxis from './TickAxis.svelte';
 	import { clockSecondsLabel, now } from './clock.js';
-	import { dateLabel, dayWord, lengthArg, pickTime, pointed, wholeDay } from './cursor.js';
+	import { cursor, dateLabel, dayWord, lengthArg, pickTime, pointed, wholeDay } from './cursor.js';
 	import { shifts } from './selection.js';
 	import { axisAt, notchAt, type Axis } from './ticks.js';
 	import { timeDrag } from './when.js';
@@ -28,8 +29,8 @@
 	const mine = $derived($pills.filter((p) => onClock(p) && ($pointed || p.id !== CLOCK_ID)));
 	const pill = $derived(mine.find((p) => !p.locked) ?? mine[0]);
 	const says = $derived(mine.map((p) => p.text).join(' '));
-	/** Beside an entry a relative time is a shift from the entry's own (`retime -r`), so it says how far and no clock. */
-	const shift = $derived(!$wholeDay && pill && shifts(pill) && $selected.length ? ($pointed?.rel ?? null) : null);
+	/** Beside an entry a relative time is a shift from the entry's own (`retime -r`), so it says how far and no clock; so does one dragged from now, till it settles (da_xrp4pjsc). */
+	const shift = $derived(!$wholeDay && pill && ($cursor?.since || (shifts(pill) && $selected.length)) ? ($cursor?.rel ?? null) : null);
 	const said = $derived(
 		$wholeDay ? dayWord($wholeDay, $now) : shift === null ? clockSecondsLabel(pill && $pointed ? $pointed.at : $now) : `${shift < 0 ? '+' : '−'}${lengthArg(Math.abs(shift))}`
 	);

@@ -77,7 +77,7 @@ async function dragTime(app, dx, part = 0.5) {
 	for (let d = 4; d <= Math.abs(dx); d += 4) await page.mouse.move(x + Math.sign(dx) * d, y);
 	await page.mouse.up();
 	const c = await page.evaluate(() => window.datum.cursor.of());
-	assert.ok(c && c.rel === undefined, `an absolute time: ${JSON.stringify(c)}`);
+	assert.ok(c, 'no time');
 	return Date.parse(c.at);
 }
 
@@ -217,6 +217,47 @@ describe('the nowview follows the bar’s pills', () => {
 			assert.ok(Math.abs(was.to - NOW) < MINUTE, 'the window was on now');
 			assert.ok(Math.abs(after.from - was.from) < MINUTE, `the window moved ${(after.from - was.from) / MINUTE}m`);
 			assert.ok(Math.abs(after.pxPerMin / was.pxPerMin - 1) < 0.01, `the window was zoomed: ${was.pxPerMin} → ${after.pxPerMin} px a minute`);
+		});
+	});
+
+	test('a time dragged from now, relative, moves neither its line nor the window as it turns into its instant (da_xrp4pjsc)', async () => {
+		await desktop.fresh(async (app) => {
+			const { page, clock } = app;
+			await oneOn(app);
+			await ready(app);
+			/** The instant its line is drawn at, and the window's left edge. */
+			const drawn = async () => {
+				await landed(app);
+				return page.evaluate((sel) => {
+					const svg = document.querySelector(`${sel} svg.svg:not(.behind svg)`);
+					const s = svg.querySelector('[data-lo]');
+					const [lo, hi, from, to] = [s.dataset.lo, s.dataset.hi, Date.parse(s.dataset.from), Date.parse(s.dataset.to)].map(Number);
+					const x = (el) => el.getBoundingClientRect().left;
+					const px = ((hi - lo) * svg.getBoundingClientRect().width) / svg.viewBox.baseVal.width / (to - from);
+					const start = svg.getBoundingClientRect().left + ((lo - svg.viewBox.baseVal.x) * svg.getBoundingClientRect().width) / svg.viewBox.baseVal.width;
+					return { line: from + (x(svg.querySelector('line.cursor')) - start) / px, left: from + (x(svg.closest('.picture')) - start) / px };
+				}, NOWVIEW);
+			};
+			const text = () => page.evaluate(() => window.datum.bar.pills().find((p) => p.kind === 'time').text);
+			/** `ms` on, and the page's clocks ticked there now, not up to ten real seconds later. */
+			const forward = async (ms) => {
+				await clock.forward(ms);
+				await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+			};
+			await forward(20_000);
+			const at = await dragTime(app, -60);
+			assert.match(await text(), /^-t -\d+m$/);
+			// A second short of the minute, then a second past it.
+			const first = await drawn();
+			await forward(59_000);
+			// The window is on now, so it goes on with the minute, whatever is chosen: that first, then the switch alone.
+			const was = await until(drawn, (w) => w.left - first.left > 30_000);
+			assert.match(await text(), /^-t -\d+m$/);
+			await forward(2000);
+			await until(text, (t) => /^-t \d\d:\d\d$/.test(t));
+			const is = await drawn();
+			for (const { line } of [was, is]) assert.ok(Math.abs(line - at) < 10_000, `the line is ${(line - at) / 1000} s off its instant`);
+			assert.ok(Math.abs(is.left - was.left) < 15_000, `the window moved ${(is.left - was.left) / 1000} s`);
 		});
 	});
 

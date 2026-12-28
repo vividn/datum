@@ -39,7 +39,7 @@
 	import { aliasesArgv } from '#lib/calls.ts';
 	import { now as clockNow } from '#lib/clock.ts';
 	import { ICONS, type Alias } from '#lib/commands.ts';
-	import { dayWord, lengthArg, pointed, when, wholeDay } from '#lib/cursor.ts';
+	import { cursor, dayWord, lengthArg, pointed, when, wholeDay } from '#lib/cursor.ts';
 	import { entryActs } from '#lib/entryActs.ts';
 	import { pressArgv, type FieldButton } from '#lib/fields.ts';
 	import { TAIL } from '#lib/panes.ts';
@@ -84,7 +84,8 @@
 	const said = $derived.by(() => {
 		if ($wholeDay) return dayWord($wholeDay, $clockNow);
 		if (!$pointed || $pointed.rel === 0) return 'now';
-		const { at, rel } = $pointed;
+		const at = $pointed.at;
+		const rel = $cursor?.rel;
 		if (rel === undefined) return `at ${when(at.toISOString())}`;
 		return rel > 0 ? `${lengthArg(rel)} ago` : `in ${lengthArg(-rel)}`;
 	});
