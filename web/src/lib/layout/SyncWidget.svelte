@@ -363,6 +363,8 @@
 	let logsShown = false;
 	$effect.pre(() => {
 		void lines;
+		// What Copy says can wrap the row under the lines taller.
+		void copied;
 		const b = body;
 		if (!logsOpen || !b) return void (logsShown = false);
 		const stick = !logsShown || b.scrollHeight - b.scrollTop - b.clientHeight < 4;
@@ -1277,8 +1279,15 @@
 		{/if}
 
 		{#if logsOpen}
-			<!-- The sync logs (da_xjct6cm1): the whole widget, oldest first, until Back. -->
+			<!-- The sync logs (da_xjct6cm1): the whole widget, oldest first, until Back; its buttons under the newest, in view wherever it is scrolled (da_w9x6brct). -->
 			<section class="logs" data-db={db}>
+				<ul class="selectable">
+					{#each lines as l (l.at + l.level + l.text)}
+						<li class:failure-text={l.error}><time>{clockSecondsLabel(new Date(l.at))}</time> <span data-sync-trouble={l.trouble}>{#each l.text.split('\n') as part}<span>{part}</span>{/each}</span></li>
+					{:else}
+						<li class="quiet">Nothing said yet.</li>
+					{/each}
+				</ul>
 				<div class="actions">
 					<button type="button" class="command" use:act={'show'} onclick={() => ((logsOpen = false), (copied = ''))}>Back</button>
 					<!-- To paste from a phone (da_1s22oxyu): the build and the browser first, as they are half the answer. -->
@@ -1289,13 +1298,6 @@
 					</div>
 					<span role="status">{copied}</span>
 				</div>
-				<ul class="selectable">
-					{#each lines as l (l.at + l.level + l.text)}
-						<li class:failure-text={l.error}><time>{clockSecondsLabel(new Date(l.at))}</time> <span data-sync-trouble={l.trouble}>{#each l.text.split('\n') as part}<span>{part}</span>{/each}</span></li>
-					{:else}
-						<li class="quiet">Nothing said yet.</li>
-					{/each}
-				</ul>
 			</section>
 		{:else}
 		<header data-db={db}>
@@ -1869,6 +1871,15 @@
 		border-color: var(--accent);
 		color: var(--page);
 		font-weight: bold;
+	}
+	/* Held at the pane's foot as the lines scroll under it, over the pane's own padding too (Pane.svelte). */
+	.logs .actions {
+		position: sticky;
+		bottom: -0.33rem;
+		margin-bottom: -0.33rem;
+		padding-block: 0.33rem;
+		background: var(--ground);
+		border-top: 1px solid var(--rule);
 	}
 	/* Small enough that a phone holds a part on one line. */
 	.logs li {

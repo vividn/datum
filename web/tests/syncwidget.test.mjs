@@ -299,6 +299,66 @@ describe('the sync widget', () => {
 		);
 	});
 
+	// vividn, 2026-12-29 (da_w9x6brct): «move the buttons in the sync log to the bottom and keep them visible even when scrolling around».
+	test('the sync logs’ buttons stay in view under the lines, wherever they are scrolled (da_w9x6brct)', async () => {
+		for (const viewport of [{ width: 375, height: 667 }, DESKTOP.viewport])
+			await withApp(
+				async (app) => {
+					const { page } = app;
+					await app.goto('/sync');
+					await rowsDrawn(page, 1);
+					const at = app.clock.at();
+					const log = Array.from({ length: 80 }, (_, i) => ({ at: at - (80 - i) * 60_000, text: `line ${i}`, level: 'INFO', error: i === 79 }));
+					const say = () => page.evaluate((state) => new BroadcastChannel('datum-sync').postMessage({ state }), { db: 'datum', log, peers: {} });
+					await until(
+						async () => (await say(), page.locator(`${WIDGET} header .alarm`).count()),
+						(n) => n === 1
+					);
+					await page.locator(WIDGET).getByRole('button', { name: /^sync logs/ }).click();
+					const body = page.locator(`${WIDGET} .body:has(> .sync)`);
+					/** Scrolled to `part` of the way (or left where it is): the buttons out of view or covered, and how far the newest line is above the row. */
+					const seen = (part) =>
+						body.evaluate((b, part) => {
+							if (part !== null) b.scrollTop = part * (b.scrollHeight - b.clientHeight);
+							const box = b.getBoundingClientRect();
+							const buttons = [...b.querySelectorAll('.logs .actions button')];
+							const lost = buttons.filter((el) => {
+								const r = el.getBoundingClientRect();
+								const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+								return r.top < box.top || r.bottom > box.bottom || r.left < box.left || r.right > box.right || !el.contains(hit);
+							});
+							return {
+								buttons: buttons.length,
+								lost: lost.map((el) => el.textContent),
+								clear: b.querySelector('.logs .actions').getBoundingClientRect().top - b.querySelector('.logs li:last-child').getBoundingClientRect().bottom,
+								gap: b.scrollHeight - b.scrollTop - b.clientHeight
+							};
+						}, part);
+					const atEnd = async (when) => {
+						const s = await until(() => seen(null), (s) => s.gap < 4);
+						assert.deepEqual([s.lost, s.clear >= 0], [[], true], `${when}: ${JSON.stringify(s)}`);
+					};
+					for (const part of [0, 0.5, 1]) {
+						const { buttons, lost } = await seen(part);
+						assert.deepEqual([buttons, lost], [6, []], `${viewport.width}px, scrolled ${part}`);
+					}
+					await atEnd('scrolled to the end');
+
+					log.push({ at: at - 1000, text: 'line 80', level: 'INFO' });
+					await say();
+					await page.locator(`${WIDGET} .logs li`, { hasText: 'line 80' }).waitFor();
+					await atEnd('a new line');
+
+					// What Copy says wraps the row taller on a phone: the end stays in view.
+					await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} }, configurable: true }));
+					await page.locator(`${WIDGET} .logs`).getByRole('button', { name: 'Copy' }).click();
+					await page.locator(`${WIDGET} .logs [role="status"]`, { hasText: 'Copied the logs.' }).waitFor();
+					await atEnd('copied');
+				},
+				{ viewport }
+			);
+	});
+
 	test('a database in no chain: this device’s row in the grid, its relay off, and no «Turn on sync» (da-5wlnr)', async () => {
 		for (const viewport of [{ width: 390, height: 844 }, DESKTOP.viewport])
 			await withWallClock(
