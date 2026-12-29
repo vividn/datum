@@ -1359,7 +1359,8 @@ pub enum SyncCommand {
     /// key: what a session sends, for datum.day's transport (da-6kpj5).
     /// `--peer <ENDPOINT>`: what a session with that member is sent — a
     /// filtered reader, only its fields (da-u81u1). `--limit <N>`: a
-    /// session's round, the N lowest by HLC (da-ymgiv). `--asked <RUNS>`:
+    /// session's round, the N lowest by HLC (da-ymgiv), past the `--skip <N>`
+    /// lowest, which another peer brings (da_vyivb6v4). `--asked <RUNS>`:
     /// the seqs the peer holds only provisionally, per endpoint as runs,
     /// whose signed ops go too (da-x5k3x).
     Ops {
@@ -1367,6 +1368,7 @@ pub enum SyncCommand {
         asked: Option<String>,
         overlap: bool,
         peer: Option<String>,
+        skip: usize,
         limit: Option<usize>,
     },
     /// Hidden: `datum sync pipe apply [--json]` — apply op lines from stdin.

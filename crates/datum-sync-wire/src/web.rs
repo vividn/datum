@@ -26,11 +26,12 @@ fn text(v: &JsValue, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The CLI, as the worker hands it over: `run(argv, stdin)` resolves to a
-/// process's `{code, stdout, stderr}`; `progress(done, of)` hears an
+/// The CLI, as the worker hands it over, one [`Node::session`]'s: `run(argv,
+/// stdin, peer)` resolves to a process's `{code, stdout, stderr}`; `progress(done, of)` hears an
 /// apply's, and `serving(peer, on, dialed)` a served session begin and end,
 /// or with `dialed` one it dialed past its handshake (da-6boja);
 /// `tried(addr, label, error, busy)` a redeem's dial fail (da_darmwrph).
+#[derive(Clone)]
 struct Cli {
     run: Function,
     progress: Function,
@@ -39,33 +40,33 @@ struct Cli {
     /// The endpoint its node is bound as.
     id: String,
     /// What its Hello says it is: a join's name from then on (da-uyyyg).
-    label: RefCell<String>,
+    label: Rc<RefCell<String>>,
     version: Version,
-    /// The sessions open, dialed and served: one at a time ([`Node::turn`]).
+    /// The sessions open, dialed and served, and whether one is a join,
+    /// which has the page to itself ([`Node::turn`]).
     open: Rc<Cell<usize>>,
-    /// The page's own dial ([`Node::dial`]), while there is one.
-    dialing: RefCell<Option<Dialing>>,
-    /// Where the session is, for a stall to say ([`Cli::run`]): its round,
+    joining: Rc<Cell<bool>>,
+    /// The page's own dials ([`Node::dial`]) by peer, while there are any.
+    dialing: Rc<RefCell<BTreeMap<String, Dialing>>>,
+    /// Whom this session is with, once known, for the page to time its runs by.
+    peer: RefCell<Option<String>>,
+    /// Where this session is, for a stall to say ([`Cli::run`]): its round,
     /// the ops received in it, and the ops applied of those it brings.
     at: Cell<(usize, usize, usize, usize)>,
 }
 
 /// A process the page's session waits on may take this many [`idle`]s, five
 /// minutes, before the session ends as stalled (da_immyclv1): its peer hears
-/// a BUSY meanwhile and never times out, and every later session was refused
-/// as busy. A big history's verify, one process, takes minutes (da-0mwws).
+/// a BUSY meanwhile and never times out. A big history's verify, one process, takes minutes (da-0mwws).
 const STALL_IDLES: u32 = 5;
 
-/// The page's own dial, holding its turn. Until it is past its handshake a
-/// session served takes the turn from it (da-gvia0): a dial arriving is a
-/// peer online with something to send, and this one may be connecting to a
-/// copy that is offline. Of two copies dialing each other the lower
+/// The page's own dial to one peer. Until it is past its handshake a session
+/// served to that peer ends it (da-gvia0). Of two copies dialing each other the lower
 /// endpoint id's dial goes on, as natively (da-vj3ly), once it has reached
 /// the peer: until then the peer's dial is the one that did, and a copy
 /// that serves nothing, a `datum sync` with no daemon, never answers this
 /// one, which refused it at every pull (da-jr2gp).
 struct Dialing {
-    peer: String,
     /// Past its handshake: never given way.
     carried: bool,
     /// Its connection is up, new or kept.
@@ -74,28 +75,32 @@ struct Dialing {
     /// peer records as nothing (da-h31wt).
     conn: Option<Connection>,
     abort: AbortHandle,
-    /// Who it gave way to.
-    by: Rc<RefCell<Option<String>>>,
     _turn: Turn,
 }
 
 /// How long a join refused as busy goes on trying ([`Node::connect`]).
 const JOIN_WAITS: Duration = Duration::from_secs(30);
 
-/// A dialed session's turn, held: the next may begin once it drops.
-struct Turn(Rc<Cell<usize>>);
+/// A dialed session's place among those open, or a `join`'s, alone.
+struct Turn {
+    open: Rc<Cell<usize>>,
+    join: Option<Rc<Cell<bool>>>,
+}
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        self.0.set(self.0.get() - 1);
+        self.open.set(self.open.get() - 1);
+        if let Some(joining) = &self.join {
+            joining.set(false);
+        }
     }
 }
 
 impl Cli {
-    /// Whether the page's dial `d` goes on as `peer`'s session arrives:
-    /// past its handshake, or crossed with it, reached and the lower id.
+    /// Whether the page's dial `d` to `peer` goes on as `peer`'s session
+    /// arrives: past its handshake, or reached and the lower id.
     fn goes_on(&self, d: &Dialing, peer: &str) -> bool {
-        d.carried || (d.peer == peer && d.reached && self.id.as_str() < peer)
+        d.carried || (d.reached && self.id.as_str() < peer)
     }
 
     /// stdout of `datum <argv>`, or its stderr as the error: a [`Refusal`]
@@ -114,7 +119,12 @@ impl Cli {
         let stdin = stdin.map_or(JsValue::UNDEFINED, JsValue::from_str);
         let done = self
             .run
-            .call2(&JsValue::NULL, &args, &stdin)
+            .call3(
+                &JsValue::NULL,
+                &args,
+                &stdin,
+                &self.peer.borrow().clone().into(),
+            )
             .map_err(|e| anyhow!("{e:?}"))?;
         let limit = STALL_IDLES * idle();
         let Ok(out) = timeout(limit, JsFuture::from(Promise::from(done))).await else {
@@ -211,9 +221,11 @@ impl Store for Cli {
         peer: &str,
         since: &Vector,
         asked: &Runs,
+        skip: usize,
         limit: usize,
     ) -> Result<Vec<String>> {
         let (since, limit) = (serde_json::to_string(since)?, limit.to_string());
+        let skip = skip.to_string();
         let mut argv = vec![
             "sync",
             "pipe",
@@ -226,6 +238,9 @@ impl Store for Cli {
             "--limit",
             &limit,
         ];
+        if skip != "0" {
+            argv.extend(["--skip", &skip]);
+        }
         let asked = serde_json::to_string(asked)?;
         if asked != "{}" {
             argv.extend(["--asked", &asked]);
@@ -257,21 +272,18 @@ impl Store for Cli {
         true
     }
 
-    /// A page runs one session at a time (da-dwm2y): its CLI runs one
-    /// process at a time, so a second session's handshake and vector waited
-    /// behind the first's apply or verify — minutes on a big history — with
-    /// nothing sent, and after a big join every member but one timed out on
-    /// it. One served while another is open, itself counted, is refused as
-    /// busy, no failure, as natively while a copy applies (da-h31wt).
+    /// A session served while a join runs is refused as busy, no failure, as
+    /// natively while a copy applies (da-h31wt): the join has its turn. Any
+    /// other runs beside those open (da_vyivb6v4), its handshake waiting
+    /// behind their processes with a BUSY sent.
     fn applying(&self) -> bool {
-        self.open.get() > 1
+        self.joining.get()
     }
 
-    /// The session open may be a dial still connecting, applying nothing,
-    /// and a copy that dialed without serving (a bare `datum sync`) is
-    /// dialed back by no one: the native words promised both (da-qlffb).
+    /// A copy that dialed without serving (a bare `datum sync`) is dialed
+    /// back by no one: the native words promised that (da-qlffb).
     fn busy_why(&self) -> &'static str {
-        "is in another sync session and runs one at a time; sync again once it is over"
+        "is joining a sync chain; sync again once it has"
     }
 
     /// A page's dial has waited its turn ([`Node::turn`]): a session served
@@ -281,19 +293,15 @@ impl Store for Cli {
     }
 
     fn serving(&self, peer: &str, on: bool) {
+        self.peer.replace(Some(peer.into()));
         let open = self.open.get();
         self.open.set(if on { open + 1 } else { open - 1 });
-        // The one session open now: a stall names its place, not the last one's.
-        if on && open == 0 {
-            self.at.take();
-        }
         let gives_way = |d: &Dialing| !self.goes_on(d, peer);
-        if on && self.dialing.borrow().as_ref().is_some_and(gives_way) {
-            let d = self.dialing.take().expect("a dial");
+        if on && self.dialing.borrow().get(peer).is_some_and(gives_way) {
+            let d = self.dialing.borrow_mut().remove(peer).expect("a dial");
             if let Some(conn) = &d.conn {
                 conn.close(0u32.into(), CLOSED_BUSY);
             }
-            d.by.replace(Some(peer.to_string()));
             d.abort.abort();
         }
         let _ = self.serving.call2(&JsValue::NULL, &peer.into(), &on.into());
@@ -303,18 +311,12 @@ impl Store for Cli {
     /// given way.
     fn carries(&self, peer: &str) -> bool {
         let dialing = self.dialing.borrow();
-        dialing
-            .as_ref()
-            .is_some_and(|d| d.peer == peer && self.goes_on(d, peer))
+        dialing.get(peer).is_some_and(|d| self.goes_on(d, peer))
     }
 
     fn carrying(&self, peer: &str, on: bool) {
-        if let Some(d) = self
-            .dialing
-            .borrow_mut()
-            .as_mut()
-            .filter(|d| d.peer == peer)
-        {
+        self.peer.replace(Some(peer.into()));
+        if let Some(d) = self.dialing.borrow_mut().get_mut(peer) {
             d.carried |= on;
         }
         let _ = self
@@ -323,7 +325,8 @@ impl Store for Cli {
     }
 
     fn reached(&self, conn: &Connection, kept: bool) {
-        if let Some(d) = self.dialing.borrow_mut().as_mut() {
+        let peer = conn.remote_id().to_string();
+        if let Some(d) = self.dialing.borrow_mut().get_mut(&peer) {
             d.reached = true;
             d.conn = (!kept).then(|| conn.clone());
         }
@@ -611,14 +614,16 @@ impl Node {
                 serving,
                 tried,
                 id: ep.id().to_string(),
-                label: label.into(),
+                label: Rc::new(label.into()),
                 version: Version {
                     datum,
                     schema,
                     floor: Some(floor),
                 },
                 open: Rc::default(),
-                dialing: RefCell::default(),
+                joining: Rc::default(),
+                dialing: Rc::default(),
+                peer: RefCell::default(),
                 at: Cell::default(),
             },
             ep,
@@ -672,14 +677,15 @@ impl Node {
     /// overlap, so the page can't tell from `serving` (da_ecdf3nw4).
     pub async fn serve(&self, pending: Pending) -> Result<String, JsValue> {
         let mut peer = None;
-        report_busy(serve(&self.cli, &self.ep, pending.0, &mut peer).await).inspect_err(|e| {
+        let cli = self.session();
+        report_busy(serve(&cli, &self.ep, pending.0, &mut peer).await).inspect_err(|e| {
             let _ = Reflect::set(e, &"peer".into(), &peer.into());
         })
     }
 
     /// Sync with the peer at `addr` (the JSON `sync_peers` keeps); the
-    /// report, as JSON. A session served before this one is past its
-    /// handshake takes its turn ([`Dialing`]), and it fails as busy.
+    /// report, as JSON. A session the peer dialed before this one is past its
+    /// handshake ends it ([`Dialing`]), and it fails as busy.
     /// `asked`, a person waiting (the first sync after a load, one asked
     /// for): the member is reached in [`Asked`]'s few seconds from its turn,
     /// as `datum sync`'s, not in the idle limit (da-612uv). One refused as
@@ -687,33 +693,33 @@ impl Node {
     pub async fn dial(&self, addr: String, asked: bool) -> Result<String, JsValue> {
         let addr: EndpointAddr = serde_json::from_str(&addr).map_err(js)?;
         let peer = addr.id.to_string();
-        let turn = self.turn().await;
+        let turn = self.turn(false).await;
         let asked = asked.then(Asked::now);
         let (abort, registration) = AbortHandle::new_pair();
-        let by = Rc::default();
-        self.cli.dialing.replace(Some(Dialing {
-            peer: peer.clone(),
+        let dialing = Dialing {
             carried: false,
             reached: false,
             conn: None,
             abort,
-            by: Rc::clone(&by),
             _turn: turn,
-        }));
-        let dialed = dial(&self.cli, &self.ep, addr, None, asked.as_ref());
-        let Ok(rep) = Abortable::new(dialed, registration).await else {
-            let by = by.take().unwrap_or_default();
-            return report_busy(Err(match by == peer {
-                true => closed_carried(short(&peer)),
-                false => Failed(
-                    Failure::Refused(Why::Busy),
-                    format!("gave way to the session {} dialed meanwhile", short(&by)),
-                )
-                .into(),
-            }));
         };
-        self.cli.dialing.take();
+        self.cli.dialing.borrow_mut().insert(peer.clone(), dialing);
+        let cli = self.session();
+        let dialed = dial(&cli, &self.ep, addr, None, asked.as_ref());
+        let Ok(rep) = Abortable::new(dialed, registration).await else {
+            return report_busy(Err(closed_carried(short(&peer))));
+        };
+        self.cli.dialing.borrow_mut().remove(&peer);
         report_busy(rep)
+    }
+
+    /// The store of one session: this page's, with a place of its own.
+    fn session(&self) -> Cli {
+        Cli {
+            peer: RefCell::default(),
+            at: Cell::default(),
+            ..self.cli.clone()
+        }
     }
 
     /// `datum sync chain join [--label]`: keep `ticket` as this database's
@@ -821,13 +827,13 @@ impl Node {
         let began = n0_future::time::Instant::now();
         loop {
             let rep = {
-                let _turn = self.turn().await;
+                let _turn = self.turn(true).await;
                 if let Some((hold, held)) = keep.take() {
                     may_redeem(&self.cli, t).await?;
                     self.cli.run(hold, None).await?;
                     held.set(true);
                 }
-                redeem(&self.cli, &self.ep, t, asked).await
+                redeem(&self.session(), &self.ep, t, asked).await
             };
             let busy = rep.as_ref().err().is_some_and(is_busy);
             if !busy || !asked || began.elapsed() > JOIN_WAITS {
@@ -838,16 +844,20 @@ impl Node {
         }
     }
 
-    /// Wait until no session is open, and open one: a dial waits its turn
-    /// before it reaches the peer, so the peer waits on nothing
-    /// ([`Cli::applying`]).
-    async fn turn(&self) -> Turn {
-        while self.cli.open.get() > 0 {
+    /// Open a session once no join runs, or a `join` once no session is open:
+    /// a dial waits its turn before it reaches the peer, so the peer waits on
+    /// nothing ([`Cli::applying`]).
+    async fn turn(&self, join: bool) -> Turn {
+        let Cli { open, joining, .. } = &self.cli;
+        while joining.get() || (join && open.get() > 0) {
             n0_future::time::sleep(Duration::from_millis(100)).await;
         }
-        self.cli.open.set(self.cli.open.get() + 1);
-        self.cli.at.take();
-        Turn(self.cli.open.clone())
+        open.set(open.get() + 1);
+        joining.set(join);
+        Turn {
+            open: open.clone(),
+            join: join.then(|| joining.clone()),
+        }
     }
 
     /// The ticket for an invite whose secret is `secret` — this endpoint's

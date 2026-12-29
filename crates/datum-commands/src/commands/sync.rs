@@ -249,6 +249,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             asked,
             overlap,
             peer,
+            skip,
             limit,
         } => {
             let since: BTreeMap<String, i64> = match since {
@@ -261,7 +262,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     .with_context(|| format!("--asked is not runs of seqs: {r}"))?,
                 None => Default::default(),
             };
-            for line in db.sync_ops_round(&since, &asked, overlap, peer.as_deref(), limit)? {
+            for line in db.sync_ops_round(&since, &asked, overlap, peer.as_deref(), skip, limit)? {
                 println!("{line}");
             }
         }

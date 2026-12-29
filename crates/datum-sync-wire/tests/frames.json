@@ -1,5 +1,11 @@
 {
   "ask": {
+    "part": {
+      "base": {
+        "e": 1
+      },
+      "skip": 256
+    },
     "provisional": {
       "e": [
         [
@@ -61,6 +67,7 @@
     "round": 8192,
     "schema": 57,
     "sizes": true,
+    "splits": true,
     "sums": true,
     "typed": true,
     "waits": true,
@@ -150,6 +157,7 @@
       "round": 8192,
       "schema": 57,
       "sizes": true,
+      "splits": true,
       "sums": true,
       "waits": true
     }
