@@ -114,7 +114,7 @@ const MINUTE = 60_000;
 const SETTLE_MS = MINUTE;
 const DAY = 24 * 60 * 60_000;
 const pad = (n: number) => String(n).padStart(2, '0');
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+export const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /** The clock time `at` reads on the page's wall, with its seconds when it has any. */
 const clock = (at: Date) =>

@@ -212,6 +212,14 @@ export function bumpDay(by: number, day: Date | null): void {
 	at.setDate(at.getDate() + by);
 	(day ? chooseDay : pointTo)(at);
 }
+/** The day `to` falls in, picked: a time or a length chosen keeps its clock on it, a relative one as the time it stood for; a whole `day`, or none chosen, is the whole of it. */
+export function toDay(to: Date, day: Date | null): void {
+	const c = chosen();
+	if (day || !c) return chooseDay(to);
+	const at = new Date(c.at);
+	at.setFullYear(to.getFullYear(), to.getMonth(), to.getDate());
+	pointTo(at);
+}
 /** The same span from its other end, its length the other way: `-t 10:00 +30m` is `-t 10:30 30m`. One that settles is its instant at once. */
 export function flip(): void {
 	const c = chosen();

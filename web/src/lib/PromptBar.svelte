@@ -111,7 +111,7 @@
 	import { on } from 'svelte/events';
 	import CliEntry from '#lib/CliEntry.svelte';
 	import { clearScrollback, cli, stepped, type Command } from '#lib/cliStore.ts';
-	import { focusLine, peel, pills, prefill, text, type Pill } from '#lib/bar.ts';
+	import { focusLine, onClock, peel, pills, prefill, text, type Pill } from '#lib/bar.ts';
 	import { REFUSED_UNDO, undoRefused } from '#lib/layout/engine.ts';
 	import { progress } from '#lib/dbio.ts';
 	import { closeLog, inLog, lifted, lowering, openLog, output, outputless, raise, shown, shut } from '#lib/log.ts';
@@ -124,7 +124,6 @@
 	import Segments from '#lib/Segments.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import DurBubble from '#lib/DurBubble.svelte';
-	import FlipButton from '#lib/FlipButton.svelte';
 	import NowButton from '#lib/NowButton.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
 	import TimePicker from '#lib/TimePicker.svelte';
@@ -548,7 +547,7 @@
 		<Segments pills={head} />
 		{#if wide.current}
 			<!-- The clock and the dur bubble, before the box on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are the row above. -->
-			<span class="stamp"><TimeBubble dated /><span class="now-room"><NowButton /><FlipButton /></span><DurBubble />{#if $pickTime}<TimePicker />{/if}</span>
+			<span class="stamp"><TimeBubble dated /><span class="now-room">{#if !$pickTime && $pills.some(onClock)}<NowButton />{/if}</span><DurBubble />{#if $pickTime}<TimePicker />{/if}</span>
 		{/if}
 		<div class="prompt" bind:this={field}>
 			<Prompt bind:head />
@@ -784,17 +783,13 @@
 		z-index: 30;
 	}
 
-	/* Held while there is no now button or flip, so the prompt stays put: the one against the time, the other the dur. */
+	/* Held while there is no now button, so the prompt stays put, and wide enough that the dur is under its section of the clock. */
 	.now-room {
 		display: flex;
 		align-items: center;
 		box-sizing: border-box;
 		inline-size: 5.4rem;
 		padding-inline: 4px;
-	}
-
-	.now-room > :global([data-flip-button]) {
-		margin-inline-start: auto;
 	}
 
 	/* A width that holds each of its faces, so the prompt stays put. */

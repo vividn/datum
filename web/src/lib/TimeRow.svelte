@@ -6,10 +6,10 @@
 -->
 <script lang="ts">
 	import { dateLabel, localTime, now } from '#lib/clock.ts';
+	import { onClock, pills } from '#lib/bar.ts';
 	import { dayOf, jog, showDate } from '#lib/when.js';
 	import { chooseDay, dragDay, pickTime, pointed, wholeDay } from '#lib/cursor.ts';
 	import DurBubble from '#lib/DurBubble.svelte';
-	import FlipButton from '#lib/FlipButton.svelte';
 	import NowButton from '#lib/NowButton.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
 	import TimePicker from '#lib/TimePicker.svelte';
@@ -55,7 +55,7 @@
 		>{#if $wholeDay}<input type="date" tabindex="-1" aria-label="date" bind:this={picker} onchange={pick} />{/if}</span
 	>
 	<span class="stamp"><TimeBubble /></span>
-	<span class="end"><NowButton /><FlipButton /><span class="dur"><DurBubble /></span></span>
+	<span class="end">{#if !$pickTime && $pills.some(onClock)}<NowButton />{/if}<span class="dur"><DurBubble /></span></span>
 	{#if $pickTime}<TimePicker />{/if}
 </section>
 
@@ -93,7 +93,7 @@
 		inline-size: 100%;
 	}
 
-	/* The now button against the clock, and the dur in the middle of what is left, or with flip beside it at the end. */
+	/* The now button against the clock, and the dur in the middle of what is left. */
 	.end:has(> :global([data-now-button])) {
 		box-sizing: border-box;
 		gap: 2px;
@@ -103,11 +103,6 @@
 	.end > :global([data-now-button]),
 	.end > :global([data-now-button] + .dur) {
 		margin-inline-end: auto;
-	}
-
-	.end > :global([data-flip-button] + .dur) {
-		--bubble-pad: 4px 0.2em;
-		font-size: 0.65em;
 	}
 
 	/* Beside the now button the dur bubble gives up its two drag marks for room. */
@@ -204,14 +199,6 @@
 		.date,
 		.dur {
 			font-size: 0.65em;
-		}
-
-		.end > :global([data-flip-button] + .dur) {
-			font-size: 0.55em;
-		}
-
-		.end > :global([data-now-button]) {
-			font-size: 0.6rem;
 		}
 	}
 </style>

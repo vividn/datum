@@ -1,6 +1,6 @@
 // The time menu, a mantle clock over the time controls (da_zceqyelw), vividn, 2026-12-28: «clicking the time control
 // should always open the time menu», every change at once, and the now button the undo. Its three rings, the "M"s, flip on
-// the bar and the slide are da_mh7ogh2h's. By touch on a phone and by mouse on a wide screen, the clock held at 15:00.
+// the clock and the slide are da_mh7ogh2h's; the calendar, ⇥, ⌶ and the one now button da_vlk3aa3y's. By touch on a phone and by mouse on a wide screen, the clock held at 15:00.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +15,7 @@ const WIDE = { viewport: { width: 1280, height: 800 }, home: ON_COLLECT, clock: 
 const TIME = '[data-time-bubble]';
 const DUR = '[data-dur-bubble]';
 const NOW = '[data-now-button]';
+const BAR_NOW = `${NOW}:not(dialog *)`;
 const FLIP = '[data-flip-button]';
 const MENU = 'dialog[data-time-picker]';
 const SHOTS = process.env.DATUM_SHOTS;
@@ -40,11 +41,11 @@ for (const [name, how] of [['phone', PHONE], ['wide', WIDE]]) {
 	const outside = (page) => pressAt(page, how.viewport.width - 5, 60);
 	const bump = (menu, kind, by) => press(menu.locator(`[data-bump="${kind}:${by}"]`));
 
-	test(`${name}: a tap on the time opens the menu and another closes it; now shows with a time alone, between time and dur, and clears it`, () =>
+	test(`${name}: a tap on the time opens the menu and another closes it; the bar’s now shows with a time alone, between time and dur, not while the clock is open, and is the clock’s`, () =>
 		withApp(async ({ page }) => {
 			await open(page);
 			assert.deepEqual(await pills(page), []);
-			assert.equal(await page.locator(NOW).count(), 0);
+			assert.equal(await page.locator(BAR_NOW).count(), 0);
 			assert.equal(await page.locator('[data-picker-typed]:focus').count(), how === WIDE ? 1 : 0);
 			await shoot(page, `${name}-now`);
 			await page.keyboard.press('Escape');
@@ -52,25 +53,27 @@ for (const [name, how] of [['phone', PHONE], ['wide', WIDE]]) {
 
 			await setTime(page, 14, 5);
 			await open(page);
+			assert.equal(await page.locator(BAR_NOW).count(), 0, 'in the bar under the clock');
+			const face = (at) => page.locator(at).evaluate((el) => [el.textContent, getComputedStyle(el).borderRadius, getComputedStyle(el).backgroundColor]);
+			const clocks = await face(NOW);
 			await press(page.locator(TIME));
 			await closed(page);
-			const menu = await open(page);
+			await page.locator(BAR_NOW).waitFor();
+			assert.deepEqual(clocks, ['now', '50%', 'rgb(255, 204, 0)']);
+			assert.deepEqual(await face(BAR_NOW), clocks);
 			assert.deepEqual(await pills(page), ['-t 14:05'], 'the tap cleared it');
 			const [time, now, dur] = await Promise.all([TIME, NOW, DUR].map((s) => page.locator(s).boundingBox()));
 			assert.ok(time.x + time.width <= now.x && now.x + now.width <= dur.x, JSON.stringify([time, now, dur]));
 			assert.ok(now.x - (time.x + time.width) <= 12, `now is not beside the time: ${JSON.stringify([time, now])}`);
-			assert.equal(await page.locator(NOW).innerText(), 'now →');
-			assert.equal(await page.locator(NOW).evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 204, 0)');
-			// In reach with the menu open.
 			await press(page.locator(NOW));
 			await says(page, []);
 			await page.locator(NOW).waitFor({ state: 'detached' });
-			assert.equal(await menu.count(), 1);
 		}, how));
 
 	test(`${name}: each row of buttons moves its own control, the dur’s steps grow at 30m and 2h, and a tap outside keeps it all`, () =>
 		withApp(async ({ page }) => {
 			const menu = await open(page);
+			assert.deepEqual(await menu.locator('[data-bump^="time"], [data-bump^="date"]').allInnerTexts(), ['−1d', '+1d', '−5m', '−1m', '+1m', '+5m']);
 			await bump(menu, 'time', -5);
 			await says(page, ['-t -5m']);
 			await bump(menu, 'time', -1);
@@ -86,20 +89,20 @@ for (const [name, how] of [['phone', PHONE], ['wide', WIDE]]) {
 			await says(page, ['-t 14:03']);
 
 			const steps = () => menu.locator('[data-bump^="dur"]').allInnerTexts();
-			assert.deepEqual(await steps(), ['←5', '←1', '1→', '5→']);
+			assert.deepEqual(await steps(), ['←5m', '←1m', '1m→', '5m→']);
 			await bump(menu, 'dur', 5);
 			await says(page, ['-t 14:03', '+5m']);
 			await bump(menu, 'dur', -5);
 			await says(page, ['-t 14:03']);
 			for (let i = 1; i <= 6; i++) await bump(menu, 'dur', -5);
 			await says(page, ['-t 14:03', '30m']);
-			assert.deepEqual(await steps(), ['←5', '←1', '1→', '5→'], 'at 30m');
+			assert.deepEqual(await steps(), ['←5m', '←1m', '1m→', '5m→'], 'at 30m');
 			await bump(menu, 'dur', -1);
 			await says(page, ['-t 14:03', '31m']);
-			assert.deepEqual(await steps(), ['←15', '←5', '5→', '15→'], 'over 30m');
+			assert.deepEqual(await steps(), ['←15m', '←5m', '5m→', '15m→'], 'over 30m');
 			for (let i = 1; i <= 6; i++) await bump(menu, 'dur', -15);
 			await says(page, ['-t 14:03', '2h1m']);
-			assert.deepEqual(await steps(), ['←30', '←15', '15→', '30→'], 'over 2h');
+			assert.deepEqual(await steps(), ['←30m', '←15m', '15m→', '30m→'], 'over 2h');
 			await shoot(page, `${name}-length`);
 
 			await outside(page);
@@ -107,7 +110,7 @@ for (const [name, how] of [['phone', PHONE], ['wide', WIDE]]) {
 			assert.deepEqual(await pills(page), ['-t 14:03', '2h1m']);
 		}, how));
 
-	test(`${name}: ⇄ stands by the dur with a time and a length both set, and says the same span from its other end, and back`, () =>
+	test(`${name}: ⇄ stands in the clock alone, over the line between the time and the dur, with both set, and says the same span from its other end, and back`, () =>
 		withApp(async ({ page }) => {
 			const menu = await open(page);
 			const flip = page.locator(FLIP);
@@ -122,30 +125,34 @@ for (const [name, how] of [['phone', PHONE], ['wide', WIDE]]) {
 			await says(page, ['-t 10:00', '+30m']);
 			assert.equal(await flip.innerText(), '⇄');
 			assert.match(await flip.getAttribute('aria-label'), /flip/);
-			const [now, mid, dur] = await Promise.all([NOW, FLIP, DUR].map((s) => page.locator(s).boundingBox()));
-			const [before, after] = [mid.x - (now.x + now.width), dur.x - (mid.x + mid.width)];
-			assert.ok(before >= 0 && after >= 0 && after < before, `${before} to now, ${after} to the dur`);
+			assert.equal(await page.locator(`${FLIP}:not(dialog *)`).count(), 0, 'in the bar');
+			const [time, mid, dur] = await Promise.all(['.base > .time', FLIP, '.base > .dur'].map((s) => menu.locator(s).boundingBox()));
+			assert.ok(Math.abs(mid.x + mid.width / 2 - (time.x + time.width + dur.x) / 2) <= 1, JSON.stringify([time, mid, dur]));
+			assert.deepEqual(
+				await flip.evaluate((el) => { const c = getComputedStyle(el); return [el.dataset.act, c.borderTopStyle, c.backgroundColor, c.borderRadius !== '50%']; }),
+				['fill', 'solid', 'rgba(0, 0, 0, 0)', true]
+			);
 			await press(flip);
 			await says(page, ['-t 10:30', '30m']);
 			await press(flip);
 			await says(page, ['-t 10:00', '+30m']);
 		}, how));
 
-	test(`${name}: the middle of the time’s M clears the time; the dur’s clears a length, and with none is -m, on and off`, () =>
+	test(`${name}: the middle of the time’s M clears the time; the dur’s clears a length, and with none is ●, -m, on and off`, () =>
 		withApp(async ({ page }) => {
 			const menu = await open(page);
-			const [now, length] = ['now', 'length'].map((n) => menu.locator(`[data-picker-${n}]`));
+			const [now, length] = [NOW, '[data-picker-length]'].map((s) => menu.locator(s));
 			assert.ok(await now.isDisabled());
 			assert.equal(await now.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 204, 0)');
 			await setTime(page, 10, 0);
 			await bump(menu, 'dur', -5);
 			await says(page, ['-t 10:00', '5m']);
-			assert.deepEqual([await now.innerText(), await length.innerText()], ['×', '×']);
+			assert.deepEqual([await now.innerText(), await length.innerText()], ['now', '×']);
 			await press(length);
 			await says(page, ['-t 10:00']);
 			await press(now);
 			await says(page, []);
-			assert.equal(await length.innerText(), 'm');
+			assert.equal(await length.innerText(), '●');
 			await press(length);
 			await says(page, ['-m']);
 			await menu.locator('[data-picker-length][aria-pressed="true"]').waitFor();
@@ -245,7 +252,95 @@ for (const [name, how] of [['phone', PHONE], ['wide', WIDE]]) {
 			await press(corner);
 			await menu.locator('svg.face').waitFor();
 		}, how));
+
+	test(`${name}: the calendar grows the clock into a square of a month’s days, and a day keeps the time chosen; ⇥ goes back to today`, () =>
+		withApp(async ({ page }) => {
+			await setTime(page, 14, 5);
+			const menu = await open(page);
+			const [calendar, today] = ['calendar', 'today'].map((n) => menu.locator(`[data-picker-${n}]`));
+			assert.ok(await today.isDisabled());
+			await press(calendar);
+			assert.equal(await menu.getAttribute('data-time-picker'), 'month');
+			assert.match(await menu.locator('.case path').getAttribute('d'), /^M0 0H[\d.]+V[\d.]+H0Z$/);
+			const days = menu.locator('[data-day]');
+			assert.equal(await days.count(), 42);
+			assert.deepEqual(await menu.locator('[data-day].today').evaluateAll((all) => all.map((d) => [d.dataset.day, d.ariaPressed])), [[await page.evaluate(() => String(new Date().getDate())), 'true']]);
+			const month = menu.locator('[data-month-name]');
+			const was = await month.innerText();
+			await press(menu.locator('[data-month="-1"]'));
+			await until(() => month.innerText(), (t) => t !== was);
+			await press(menu.locator('[data-day="15"]:not(.out)'));
+			const to = await page.evaluate(() => {
+				const d = new Date();
+				return new Date(Date.UTC(d.getFullYear(), d.getMonth() - 1, 15)).toISOString().slice(0, 10);
+			});
+			await says(page, [`-t ${to}T14:05`]);
+			await shoot(page, `${name}-month`);
+			await press(today);
+			await says(page, ['-t 14:05']);
+			assert.equal(await month.innerText(), was);
+			// Turned away, it comes back to the time's month as the time moves.
+			await press(menu.locator('[data-month="1"]'));
+			await until(() => month.innerText(), (t) => t !== was);
+			await bump(menu, 'time', -1);
+			await says(page, ['-t 14:04']);
+			assert.equal(await month.innerText(), was);
+			await press(calendar);
+			await menu.locator('svg.face').waitFor();
+			// With no time chosen, a day is the whole of it.
+			await press(menu.locator(NOW));
+			await press(calendar);
+			await press(menu.locator('[data-month="-1"]'));
+			await press(menu.locator('[data-day="15"]:not(.out)'));
+			await says(page, [`-d ${to}`]);
+			await press(today);
+			await says(page, ['-D']);
+		}, how));
+
+	test(`${name}: ⌶ makes the time the whole of its day, and gives it back, its length too`, () =>
+		withApp(async ({ page }) => {
+			const menu = await open(page);
+			const allday = menu.locator('[data-picker-allday]');
+			await press(allday);
+			await says(page, ['-D']);
+			assert.equal(await allday.getAttribute('aria-pressed'), 'true');
+			await press(allday);
+			await says(page, []);
+			await setTime(page, 14, 5);
+			await bump(menu, 'dur', -5);
+			await press(allday);
+			await says(page, ['-D']);
+			await bump(menu, 'date', -1);
+			await says(page, ['-y']);
+			await press(allday);
+			await says(page, [`-t ${await iso(page, 1)}T14:05`, '5m']);
+		}, how));
+
+	test(`${name}: a relative time is the time it stood for once its date moves`, () =>
+		withApp(async ({ page }) => {
+			const menu = await open(page);
+			for (let i = 0; i < 4; i++) await bump(menu, 'time', -5);
+			await says(page, ['-t -20m']);
+			await bump(menu, 'date', -1);
+			await says(page, [`-t ${await iso(page, 1)}T14:40`]);
+		}, how));
 }
+
+test('each button of the clock’s base fills the line or shows, single-outlined, and runs nothing', () =>
+	withApp(async ({ page }) => {
+		await setTime(page, 14, 5);
+		await page.locator(TIME).tap();
+		const menu = page.locator(MENU);
+		await menu.locator('[data-bump="dur:-5"]').tap();
+		await menu.locator(FLIP).waitFor();
+		const last = await page.evaluate(() => JSON.stringify(window.datum.bar.last()));
+		const kinds = await menu.locator('.base button').evaluateAll((all) => all.map((b) => [b.dataset.act, getComputedStyle(b).borderTopStyle]));
+		assert.equal(kinds.length, 16);
+		assert.deepEqual(kinds.filter(([act, line]) => !['fill', 'show'].includes(act) || line !== 'solid'), []);
+		for (const b of ['[data-picker-calendar]', '[data-picker-allday]', '[data-bump="date:-1"]', '[data-picker-today]', '[data-picker-allday]', NOW]) await menu.locator(b).tap();
+		await says(page, []);
+		assert.equal(await page.evaluate(() => JSON.stringify(window.datum.bar.last())), last);
+	}, PHONE));
 
 test('a whole day chosen is kept by its own row, and left for a time on it by the time’s', () =>
 	withApp(async ({ page }) => {
@@ -271,31 +366,32 @@ for (const [width, height] of [[375, 812], [320, 568], [1280, 800]])
 			for (let i = 0; i < 10; i++) await menu.locator('[data-bump^="dur"]').first().click();
 			await shoot(page, `${width}`);
 			await risen(page);
-			// 1h20m long, with the now button and flip beside it: the clock has not moved and the dur is on the screen.
+			// 1h20m long, with ⇄ in the clock: the time has not moved and the dur is on the screen.
 			assert.deepEqual(await pills(page), ['-t 14:05', '1h20m']);
 			assert.deepEqual(await page.locator(TIME).boundingBox(), plain);
 			const dur = await page.locator(DUR).boundingBox();
-			const now = await page.locator(NOW).boundingBox();
-			const flip = await page.locator(FLIP).boundingBox();
-			const line = [plain, now, flip, dur, { x: width }];
+			const line = [plain, dur, { x: width }];
 			assert.ok(line.slice(1).every((b, i) => line[i].x + line[i].width <= b.x), JSON.stringify(line));
 			const box = await menu.boundingBox();
 			assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width, JSON.stringify(box));
 			const cut = await menu.evaluate((el) => [...el.querySelectorAll('button, input')].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent));
 			assert.deepEqual(cut, []);
-			// Round and all one size, none on another; the time's and the dur's in an M, the date's in a line.
-			const rounds = await menu.locator('.base button').evaluateAll((all) =>
+			// Round and all one size, none on another; each section's in an M; now is a little bigger, and ⇄ is no round.
+			const rounds = await menu.locator('.base button:not([data-flip-button])').evaluateAll((all) =>
 				all.map((b) => {
 					const { x, y, width, height } = b.getBoundingClientRect();
 					return { x: x + width / 2, y: y + height / 2, width, height, radius: getComputedStyle(b).borderRadius };
 				})
 			);
-			assert.equal(rounds.length, 12);
+			assert.equal(rounds.length, 15);
 			const size = rounds[0].width;
-			assert.ok(rounds.every((b) => b.radius === '50%' && Math.abs(b.width - size) < 0.5 && Math.abs(b.height - size) < 0.5), JSON.stringify(rounds));
-			assert.ok(rounds.every((a, i) => rounds.slice(i + 1).every((b) => Math.hypot(a.x - b.x, a.y - b.y) >= size)), JSON.stringify(rounds));
+			assert.ok(rounds.every((b, i) => b.radius === '50%' && Math.abs(b.width - size - (i === 7 ? 3 : 0)) < 0.5 && Math.abs(b.height - b.width) < 0.5), JSON.stringify(rounds));
+			assert.ok(rounds.every((a, i) => rounds.slice(i + 1).every((b) => Math.hypot(a.x - b.x, a.y - b.y) >= (a.width + b.width) / 2)), JSON.stringify(rounds));
+			const flip = await menu.locator(FLIP).boundingBox();
+			const [fx, fy] = [flip.x + flip.width / 2, flip.y + flip.height / 2];
+			assert.ok(rounds.every((b) => Math.hypot(Math.max(0, Math.abs(b.x - fx) - flip.width / 2), Math.max(0, Math.abs(b.y - fy) - flip.height / 2)) >= b.width / 2), JSON.stringify([flip, rounds]));
 			const low = rounds[0].y;
-			assert.deepEqual(rounds.map((b) => (low - b.y > size / 2 ? 'raised' : Math.abs(low - b.y) < 1 ? 'low' : b.y)), ['low', 'low', ...Array(2).fill(['low', 'raised', 'low', 'raised', 'low']).flat()]);
+			assert.deepEqual(rounds.map((b) => (low - b.y > size / 2 ? 'raised' : Math.abs(low - b.y) < 1 ? 'low' : b.y)), [...Array(3).fill(['low', 'raised', 'low', 'raised', 'low']).flat()]);
 			// «last» and «at» are what is under a finger in the sweeps, beside the face's foot and out to the base's corners.
 			const dial = await menu.locator('.dial').boundingBox();
 			const foot = dial.y + dial.height - 6;
@@ -330,10 +426,11 @@ for (const [name, how, row] of [['phone', PHONE, '.time-row'], ['wide', WIDE, '.
 		}, how));
 
 test('it slides up out of the time control and back, and with reduced motion it does not', async () => {
-	const slides = (page) => page.locator(MENU).evaluate((el) => el.getAnimations().length);
+	/** The ms of each slide under way. */
+	const slides = (page) => page.locator(MENU).evaluate((el) => el.getAnimations().map((a) => a.effect.getTiming().duration));
 	await withApp(async ({ page }) => {
 		await page.locator(TIME).tap();
-		await until(() => slides(page), (n) => n > 0);
+		await until(() => slides(page), (ms) => ms.includes(180));
 		await risen(page);
 		await page.locator(TIME).tap();
 		await closed(page);
@@ -341,7 +438,7 @@ test('it slides up out of the time control and back, and with reduced motion it 
 	await withApp(async ({ page }) => {
 		await page.locator(TIME).tap();
 		await page.locator(MENU).waitFor();
-		assert.equal(await slides(page), 0);
+		assert.deepEqual(await slides(page), []);
 		await page.locator(TIME).tap();
 		await closed(page);
 	}, { ...PHONE, reducedMotion: 'reduce' });

@@ -3,8 +3,9 @@
 	2026-12-28: «a little mantle clock that pops up out of the time control. So it has a circular clock in the center with
 	then a nice outline that bows outward at the base», and on 2026-12-29 (da_mh7ogh2h): «pull the border of the widget in
 	close to the clock until about 8/4, and then sweep out». The base is round buttons over each of the date, time and dur
-	controls, the last two's in an "M". Filling its two sweeps, «last», back through the times chosen, and «at», which
-	«turns the clock face into a rectangle» of recent entries, whose times (and lengths) a tap takes.
+	controls, each an "M" (da_vlk3aa3y), and between the last two ⇄, the same span from its other end. Filling its two sweeps, «last», back through the times chosen, and «at», which
+	«turns the clock face into a rectangle» of recent entries, whose times (and lengths) a tap takes. The date's calendar icon does as much for a month
+	of our own: the browser's date picker does not work on iOS.
 
 	Every change is the page's time at once: there is no Set and no Cancel. A tap outside or Escape closes it, and the now
 	button is the undo. It is no modal, since the controls under it stay in use: its backdrop takes the taps on the rest.
@@ -18,15 +19,17 @@
 	import { onMount } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fade } from 'svelte/transition';
+	import { act } from './act.js';
 	import { onClock, pills, removePill, toNow } from './bar.js';
 	import { now } from './clock.js';
 	import { argumentsOf } from './commands.js';
-	import { cursor, dateLabel, dayWord, lengthArg, pickTime, pillSections, pointAt, pointed, setTimes, wholeDay } from './cursor.js';
+	import { chooseDay, cursor, dateLabel, dayWord, lengthArg, MONTHS, pickTime, pillSections, pointAt, pointed, setTimes, wholeDay } from './cursor.js';
 	import { NEUTRAL } from './fields.js';
+	import NowButton from './NowButton.svelte';
 	import { fields } from './layout/engine.js';
 	import { tailListing } from './tail.js';
 	import { readTime } from './timeRead.js';
-	import { bumpDay, bumpLength, bumpTime, MOMENT_ID, pointTo, setMoment } from './when.js';
+	import { bumpDay, bumpLength, bumpTime, flip, MOMENT_ID, pointTo, setMoment, toDay } from './when.js';
 
 	const MINUTE = 60_000;
 	let face = $state<SVGSVGElement>();
@@ -53,6 +56,8 @@
 	onMount(() =>
 		cursor.subscribe((c) => {
 			if (+(c?.at ?? 0) !== walked) walk = null;
+			// The calendar goes to the time's month.
+			turned &&= 0;
 			if (own) return;
 			clearTimeout(timer);
 			timer = undefined;
@@ -76,7 +81,7 @@
 		if (timer) void read();
 		if (was instanceof HTMLElement) was.focus();
 	}
-	const slid = () => ({ duration: prefersReducedMotion.current ? 0 : 250 });
+	const slid = () => ({ duration: prefersReducedMotion.current ? 0 : 180 });
 	/** Up out of the time control's top edge, and back into it; past the other edges by the outline's stroke. */
 	const rise = (_: Element) => ({ ...slid(), css: (_t: number, u: number) => `translate: 0 ${u * 100}%; clip-path: inset(-4px -4px ${u * 100}%)` });
 
@@ -124,11 +129,38 @@
 	type Row = { hid: string; at: Date; span?: number; field: string; state: string | null };
 	let rows = $state.raw<Row[] | null>(null);
 	async function list() {
-		if (rows) return void (rows = null);
 		const { rows: all } = await tailListing({ count: READ, until: 'now' });
+		turned = null;
 		rows = all
 			.filter((r) => r.time && r.time_metric === 'occur' && !r.time_uncertainty)
 			.map((r) => ({ hid: r.hid, at: floored(Date.parse(r.time!), 1000), span: r.dur_seconds ? r.dur_seconds / 60 : undefined, field: r.field, state: r.state_label }));
+	}
+	/** Months from the time's own that the calendar shows, while it is open. */
+	let turned = $state<number | null>(null);
+	/** The clock is a square, of entries or of a month's days. */
+	const square = $derived(!!rows || turned !== null);
+	const toFace = () => void ((rows = null), (turned = null));
+	const month = $derived(new Date(value.getFullYear(), value.getMonth() + (turned ?? 0), 1));
+	/** Six weeks from the Monday the month begins in. */
+	const days = $derived(Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), i + 1 - ((month.getDay() + 6) % 7))));
+	const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+	/** The time ⌶ made a whole day of, which it gives back. */
+	let before: { at: Date; span?: number; ahead?: boolean } | null = null;
+	$effect(() => {
+		if (!$wholeDay) before = null;
+	});
+	function allday() {
+		if (!$wholeDay) {
+			const was = $pointed;
+			chooseDay(value);
+			return void (before = was);
+		}
+		const was = $pointed ?? before;
+		if (!was && sameDay($wholeDay, $now)) return toNow();
+		const at = new Date(was?.at ?? floored(+$now, MINUTE));
+		at.setFullYear($wholeDay.getFullYear(), $wholeDay.getMonth(), $wholeDay.getDate());
+		pointTo(at);
+		if (was?.span) pointAt({ at, step: 1, span: was.span, ahead: was.ahead });
 	}
 	/** An entry's time, and its length where it has one. */
 	function take({ at, span }: Row) {
@@ -179,7 +211,7 @@
 		return [[ax, ay], [ax + 10, ay + 17], [by, foot - 30], [by, foot]].map(([left, y]) => `${x(left)} ${y - top}`);
 	}
 	const outline = $derived.by(() => {
-		if (rows) return `M0 0H${w}V${h}H0Z`;
+		if (square) return `M0 0H${w}V${h}H0Z`;
 		const [l, r] = [sweep(0), sweep(0, (x) => w - x)];
 		return `M${l[0]}A${d / 2 + 5} ${d / 2 + 5} 0 1 1 ${r[0]}C${r.slice(1)}V${h}H0L${l[3]}C${[l[2], l[1], l[0]]}Z`;
 	});
@@ -187,7 +219,7 @@
 	const brow = $derived(TOP + (d * 3) / 4);
 	/** A button's shape filling its sweep, in under the dial to the middle: «last» on the left, «at» on the right. */
 	const fills = (x = (left: number) => left) => {
-		if (rows) return null;
+		if (square) return null;
 		const [a, ...curve] = sweep(5, x, brow);
 		return `path('M${a}C${curve}H${x(w / 2 - 2)}V0Z')`;
 	};
@@ -203,14 +235,14 @@
 <svelte:window onkeydowncapture={(e) => e.key === 'Escape' && (e.preventDefault(), e.stopPropagation(), close())} />
 
 {#snippet bump(kind: string, by: number, says: string, label: string, onclick: () => void)}
-	<button type="button" data-bump="{kind}:{by}" aria-label={label} onmousedown={(e) => e.preventDefault()} {onclick}>{says}</button>
+	<button type="button" data-bump="{kind}:{by}" aria-label={label} use:act={'fill'} onmousedown={(e) => e.preventDefault()} {onclick}>{says}</button>
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" data-own-gestures onclick={close} transition:fade={slid()}></div>
 <dialog
 	open
-	data-time-picker={rows ? 'list' : 'face'}
+	data-time-picker={rows ? 'list' : square ? 'month' : 'face'}
 	data-own-gestures
 	aria-label="choose a time"
 	{@attach stepped}
@@ -222,18 +254,18 @@
 	bind:clientHeight={h}
 >
 	<svg class="case" aria-hidden="true"><path d={outline} /></svg>
-	<button type="button" class="corner" data-picker-last disabled={!lasts.length} style:clip-path={fills()} style:inset-block-start={rows ? null : `${brow}px`} style:block-size={rows ? null : `${foot - brow}px`} onclick={last}
+	<button type="button" class="corner" data-picker-last disabled={!lasts.length} style:clip-path={fills()} style:inset-block-start={square ? null : `${brow}px`} style:block-size={square ? null : `${foot - brow}px`} onclick={last}
 		>last{#if lasts.length}:<b>{#if dateLabel(lasts[0])}<small>{dateLabel(lasts[0])}</small>{/if}{spell(lasts[0])}</b>{/if}</button
 	>
 	<button
 		type="button"
 		class="corner at"
 		data-picker-at
-		aria-label={rows ? 'the clock face' : 'times of recent entries'}
+		aria-label={square ? 'the clock face' : 'times of recent entries'}
 		style:clip-path={fills((x) => w / 2 - x)}
-		style:inset-block-start={rows ? null : `${brow}px`}
-		style:block-size={rows ? null : `${foot - brow}px`}
-		onclick={() => void list().catch(() => {})}>{rows ? 'clock' : 'at'}</button
+		style:inset-block-start={square ? null : `${brow}px`}
+		style:block-size={square ? null : `${foot - brow}px`}
+		onclick={() => (square ? toFace() : void list().catch(() => {}))}>{square ? 'clock' : 'at'}</button
 	>
 	<div class="top" bind:clientHeight={d}>
 		{#if rows}
@@ -248,6 +280,26 @@
 					>
 				{:else}
 					<p>no entries with a time yet</p>
+				{/each}
+			</div>
+		{:else if turned !== null}
+			<div class="month">
+				<button type="button" data-month="-1" aria-label="the month before" use:act={'show'} onclick={() => turned!--}>‹</button>
+				<span class="name" data-month-name>{MONTHS[month.getMonth()]} {month.getFullYear()}</span>
+				<button type="button" data-month="1" aria-label="the month after" use:act={'show'} onclick={() => turned!++}>›</button>
+				{#each ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'] as name (name)}<small>{name}</small>{/each}
+				{#each days as day (+day)}
+					<button
+						type="button"
+						data-day={day.getDate()}
+						class:out={day.getMonth() !== month.getMonth()}
+						class:today={sameDay(day, $now)}
+						aria-label={day.toDateString()}
+						aria-pressed={sameDay(day, value)}
+						use:act={'fill'}
+						onmousedown={(e) => e.preventDefault()}
+						onclick={() => (toDay(day, $wholeDay), (turned = 0))}>{day.getDate()}</button
+					>
 				{/each}
 			</div>
 		{:else}
@@ -292,25 +344,31 @@
 		{/if}
 	</div>
 	<div class="base">
-		<div class="days">
-			{#each [-1, 1] as by (by)}
-				{@render bump('date', by, `${by < 0 ? '−' : '+'}1d`, `a day ${by < 0 ? 'earlier' : 'later'}`, () => bumpDay(by, $wholeDay))}
-			{/each}
+		<div class="m days">
+			<button type="button" data-picker-calendar aria-label="a month to pick the date from" aria-pressed={turned !== null} use:act={'show'} onmousedown={(e) => e.preventDefault()} onclick={() => ((turned = turned === null ? 0 : null), (rows = null))}
+				><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v10.5H2zM2 7h12M5 1.5v3M11 1.5v3" /></svg></button
+			>
+			{@render bump('date', -1, '−1d', 'a day earlier', () => bumpDay(-1, $wholeDay))}
+			<button type="button" class="today" data-picker-today disabled={sameDay(value, $now)} aria-label="back to today" use:act={'fill'} onmousedown={(e) => e.preventDefault()} onclick={() => toDay($now, $wholeDay)}>⇥</button>
+			{@render bump('date', 1, '+1d', 'a day later', () => bumpDay(1, $wholeDay))}
+			<button type="button" data-picker-allday aria-label="the whole day" aria-pressed={!!$wholeDay} use:act={'fill'} onmousedown={(e) => e.preventDefault()} onclick={allday}
+				><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4v8M14 4v8M2 8h12" /></svg></button
+			>
 		</div>
 		<!-- By place, so a step that changes under the finger is the same button. -->
-		<div class="m">
+		<div class="m time">
 			{#each [-5, -1, 0, 1, 5] as by, i (i)}
 				{#if by}
-					{@render bump('time', by, `${by < 0 ? '−' : '+'}${Math.abs(by)}`, `${Math.abs(by)} minutes ${by < 0 ? 'earlier' : 'later'}`, () => bumpTime(by, $wholeDay))}
+					{@render bump('time', by, `${by < 0 ? '−' : '+'}${Math.abs(by)}m`, `${Math.abs(by)} minutes ${by < 0 ? 'earlier' : 'later'}`, () => bumpTime(by, $wholeDay))}
 				{:else}
-					<button type="button" class="now" data-picker-now disabled={!$pills.some(onClock)} aria-label="back to now" onmousedown={(e) => e.preventDefault()} onclick={toNow}>×</button>
+					<span class="now"><NowButton /></span>
 				{/if}
 			{/each}
 		</div>
-		<div class="m">
+		<div class="m dur">
 			{#each [-steps[0], -steps[1], 0, steps[1], steps[0]] as by, i (i)}
 				{#if by}
-					{@render bump('dur', by, by < 0 ? `←${-by}` : `${by}→`, `duration ${Math.abs(by)} minutes ${by < 0 ? 'back' : 'forward'}`, () => bumpLength(by))}
+					{@render bump('dur', by, by < 0 ? `←${lengthArg(-by)}` : `${lengthArg(by)}→`, `duration ${Math.abs(by)} minutes ${by < 0 ? 'back' : 'forward'}`, () => bumpLength(by))}
 				{:else}
 					<button
 						type="button"
@@ -318,11 +376,16 @@
 						disabled={fixed && !length}
 						aria-label={length ? 'no duration' : 'moment, with no duration'}
 						aria-pressed={length ? undefined : moment}
+						use:act={'fill'}
 						onmousedown={(e) => e.preventDefault()}
-						onclick={() => (length ? removePill(length.id) : setMoment(!moment))}>{length ? '×' : 'm'}</button
+						onclick={() => (length ? removePill(length.id) : setMoment(!moment))}>{length ? '×' : '●'}</button
 					>
 				{/if}
 			{/each}
+			<!-- «It can just have two back-and-forth arrows rather than saying "flip"» (vividn, 2026-12-29). -->
+			{#if span && !$wholeDay && $pills.some(onClock)}
+				<button type="button" class="flip" data-flip-button title="the same span from its other end" aria-label="flip: the same span from its other end" use:act={'fill'} onmousedown={(e) => e.preventDefault()} onclick={flip}>⇄</button>
+			{/if}
 		</div>
 	</div>
 </dialog>
@@ -365,11 +428,11 @@
 		dialog {
 			/* A phone on its side has little over the bar. */
 			--face: min(16.5rem, 100dvh - 12.5rem);
-			--columns: 10.5rem 9.5rem 5.7rem;
+			--columns: 10.5rem 9.5rem 9rem;
 			/* From where it stands in the bar, at the clock. */
 			inset-inline: auto;
 			margin-inline-start: -6px;
-			inline-size: calc(25.7rem + 20px);
+			inline-size: calc(29rem + 20px);
 		}
 	}
 
@@ -510,7 +573,7 @@
 		flex-direction: column;
 		justify-content: flex-end;
 		inline-size: 50%;
-		padding: 0 24% 8px 8%;
+		padding: 0 20% 8px 10%;
 		border: none;
 		border-radius: 0;
 		background: color-mix(in srgb, var(--accent) 12%, var(--raised));
@@ -520,11 +583,11 @@
 
 	.at {
 		inset-inline: auto 0;
-		padding: 0 8% 12px 24%;
+		padding: 0 10% 8px 20%;
 		font-size: 1rem;
 	}
 
-	[data-time-picker='list'] .corner {
+	dialog:not([data-time-picker='face']) .corner {
 		inset-block-start: calc(var(--face) - 38px);
 		block-size: 44px;
 		inline-size: calc(50% - 6px);
@@ -602,10 +665,24 @@
 	}
 
 	.base > div {
+		position: relative;
 		display: flex;
 		justify-content: center;
 		align-items: flex-end;
 		gap: 2px;
+	}
+
+	/* Between the sections, in the gap. */
+	.base > div::before {
+		content: '';
+		position: absolute;
+		inset: 0 auto 0 -3.5px;
+		inline-size: 1px;
+		background: var(--rule);
+	}
+
+	.base > .days::before {
+		content: none;
 	}
 
 	.base button {
@@ -619,28 +696,112 @@
 	}
 
 	/* Low, raised, low, raised, low: each stands in the gap of the two beside it, as close as they are to each other. */
-	.m button + button {
+	.m > * + :not(.flip) {
 		margin-inline-start: calc(var(--round) / -2 - 1px);
 	}
 
-	.m button:nth-child(even) {
+	.m > :nth-child(even) {
 		margin-block-end: calc((var(--round) + 2px) * 0.867);
 	}
 
-	/* The now button's (NowButton.svelte). */
-	.base .now {
-		background: #ffcc00;
-		color: #000000;
+	/* A little bigger than the round it stands in for: the gaps around it give the room. */
+	.now {
+		--now: calc(var(--round) + 3px);
+		flex: none;
+		display: grid;
+		place-content: center;
+		inline-size: var(--round);
+		block-size: var(--round);
 	}
 
-	.base [data-picker-now],
+	.base .today,
 	.base [data-picker-length] {
 		font-size: 1.1rem;
+	}
+
+	.base .today {
+		color: #ffcc00;
+	}
+
+	.icon {
+		display: block;
+		inline-size: 1.1rem;
+		margin-inline: auto;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.3;
+	}
+
+	/* Over the line between the time and the dur, in the gap of the raised buttons; no round step, so no fill, and the ink's outline. */
+	.base .flip {
+		position: absolute;
+		inset: calc(var(--round) / 2) auto auto -3px;
+		translate: -50% -50%;
+		inline-size: 32px;
+		block-size: 26px;
+		margin: 0;
+		border-color: var(--ink);
+		border-radius: 6px;
+		background: none;
+		font-size: 1.1rem;
+		line-height: 1;
+	}
+
+	/* Touched as tall as «at» over it and the low buttons under it leave. */
+	.flip::before {
+		content: '';
+		position: absolute;
+		inset: -8px 0 -4px;
+	}
+
+	.dur:has(.flip)::before {
+		inset-block-start: calc(var(--round) / 2 + 17px);
+	}
+
+	.month {
+		display: grid;
+		grid-template: 2.25rem 1rem / repeat(7, 1fr);
+		grid-auto-rows: 1fr;
+		gap: 2px;
+		block-size: calc(100% - 50px);
+		text-align: center;
+	}
+
+	.month .name {
+		grid-column: span 5;
+		align-self: center;
+	}
+
+	.month small {
+		margin: 0;
+	}
+
+	.month button {
+		min-block-size: 0;
+		border-radius: 6px;
+		font-size: 0.8rem;
+		line-height: 1;
+	}
+
+	.month .out {
+		color: var(--muted);
+	}
+
+	.month .today {
+		color: #ffcc00;
 	}
 
 	@media (min-width: 721px) {
 		.days {
 			order: 1;
+		}
+
+		.base > .days::before {
+			content: '';
+		}
+
+		.base > .time::before {
+			content: none;
 		}
 	}
 </style>
