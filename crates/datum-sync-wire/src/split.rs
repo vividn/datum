@@ -72,6 +72,8 @@ struct Session {
 #[derive(Default)]
 pub struct Split {
     ids: u64,
+    /// Every session's peer since the first opened, the ended ones' too.
+    labels: BTreeMap<u64, String>,
     open: BTreeMap<u64, Session>,
     base: Vector,
     /// Where the next chunk begins, and up to where all have applied.
@@ -79,8 +81,9 @@ pub struct Split {
     at: usize,
     /// Chunks whose session ended, or whose peer lacked some of it.
     lost: Vec<Chunk>,
-    /// By place, the chunks here and not applied, and who brought each.
-    here: BTreeMap<usize, (u64, Vec<String>)>,
+    /// By place, the chunks here and not applied: who brought each, its length
+    /// and its lines, more where a word came too or HLCs tie at its end.
+    here: BTreeMap<usize, (u64, usize, Vec<String>)>,
     /// Who applies the chunk at `at`, and its length.
     applying: Option<(u64, usize)>,
     /// The ops this copy holds waiting, as last applied, and the fewest since
@@ -103,7 +106,7 @@ pub struct Split {
 }
 
 impl Split {
-    pub fn open(&mut self) -> u64 {
+    pub fn open(&mut self, label: &str) -> u64 {
         if self.open.is_empty() {
             *self = Split {
                 ids: self.ids,
@@ -112,7 +115,22 @@ impl Split {
         }
         self.ids += 1;
         self.open.insert(self.ids, Session::default());
+        self.labels.insert(self.ids, label.into());
         self.ids
+    }
+
+    /// Log each op refused, `whys`, as from the peer of session `by`, open or
+    /// ended, which sent it: the first for the report of session `id`, which
+    /// applied it, and names that peer where it is another's.
+    pub fn refused(&self, id: u64, by: u64, whys: &[String]) -> Option<String> {
+        let from = self.labels.get(&by).map_or("", String::as_str);
+        for why in whys {
+            eprintln!("refused from {from}: {why}");
+        }
+        whys.first().map(|why| match by == id {
+            true => why.clone(),
+            false => format!("{why}, from {from}"),
+        })
     }
 
     pub fn close(&mut self, id: u64) {
@@ -177,7 +195,7 @@ impl Split {
             self.open.insert(id, s);
             return Next::Ask(None, few);
         }
-        let waiting: usize = self.here.values().map(|h| h.1.len()).sum();
+        let waiting: usize = self.here.values().map(|h| h.2.len()).sum();
         let ended = s.ended && self.open.values().all(|o| o.ended);
         s.chunk = if let Some(i) = self.lost.iter().position(|_| !s.ended) {
             Some(self.lost.remove(i))
@@ -229,7 +247,9 @@ impl Split {
 
     /// `ops` came to session `id`, whose peer's vector is `theirs`: its chunk
     /// waits its [`turn`](Split::turn), and what is of no chunk comes back, to
-    /// apply now. A chunk short of its length says the peer holds no more.
+    /// apply now. A chunk short of its length says the peer holds no more only
+    /// where that is all its vector counts, or none came: ops whose HLC ties
+    /// with the last before a chunk went with that one.
     pub fn came(&mut self, id: u64, ops: Vec<String>, theirs: &Vector) -> Option<Vec<String>> {
         let n = ops.len();
         let s = self.open.get_mut(&id)?;
@@ -238,7 +258,8 @@ impl Split {
             self.of = self.of.max(self.done + n);
             return Some(ops);
         };
-        s.ended |= n < len;
+        let past = ahead(theirs, &self.base) as usize;
+        s.ended |= n == 0 || n < len && skip + n >= past;
         if n > 0 {
             s.pace = self.now.saturating_sub(s.asked) / n as u32;
         }
@@ -251,18 +272,18 @@ impl Split {
         if n < len && self.out().iter().any(|c| c.0 == skip) {
             return None;
         }
-        let all = self.at_base + ahead(theirs, &self.base) as usize;
+        let all = self.at_base + past;
         if n < len && self.next == skip + len {
             self.next = skip + n;
         } else if n < len {
             self.lose(skip, (skip + n, len - n));
         }
         if n > 0 {
-            self.here.insert(skip, (id, ops));
+            self.here.insert(skip, (id, n.min(len), ops));
         }
         let alone = self.out().is_empty() && self.lost.is_empty();
         self.of = match n < len && alone {
-            true => self.done + self.here.values().map(|h| h.1.len()).sum::<usize>(),
+            true => self.done + self.here.values().map(|h| h.2.len()).sum::<usize>(),
             false => self.of.max(all).max(self.done + n),
         };
         None
@@ -274,8 +295,8 @@ impl Split {
         if self.applying.is_some() || self.hole.is_some() {
             return None;
         }
-        let (by, ops) = self.here.remove(&self.at)?;
-        self.applying = Some((id, ops.len()));
+        let (by, len, ops) = self.here.remove(&self.at)?;
+        self.applying = Some((id, len));
         Some((by, ops))
     }
 
@@ -361,7 +382,7 @@ mod tests {
     #[test]
     fn a_faster_peer_brings_more_and_takes_the_slow_ones_last_chunk() {
         let mut s = Split::default();
-        let (slow, fast) = (s.open(), s.open());
+        let (slow, fast) = (s.open(""), s.open(""));
         let theirs = at(40);
         assert_eq!(s.next(slow, &at(0), None, 10, true), Next::Ask(None, 10));
         for skip in [10, 20, 30] {
@@ -391,7 +412,7 @@ mod tests {
     fn a_lost_chunk_goes_to_another_peer() {
         for applying in [false, true] {
             let mut s = Split::default();
-            let (a, b) = (s.open(), s.open());
+            let (a, b) = (s.open(""), s.open(""));
             let theirs = at(100);
             s.next(a, &at(0), Some(&theirs), 10, true);
             let next = s.next(b, &at(0), Some(&theirs), 10, true);
@@ -414,7 +435,7 @@ mod tests {
     #[test]
     fn a_peer_holding_less_waits_and_the_other_brings_the_rest() {
         let mut s = Split::default();
-        let (more, less) = (s.open(), s.open());
+        let (more, less) = (s.open(""), s.open(""));
         s.next(more, &at(0), None, 10, true);
         s.next(less, &at(0), None, 10, true);
         s.came(less, ops(0), &at(5));
@@ -434,7 +455,7 @@ mod tests {
     #[test]
     fn a_peer_far_ahead_asks_for_the_chunk_that_blocks() {
         let mut s = Split::default();
-        let (stuck, fast) = (s.open(), s.open());
+        let (stuck, fast) = (s.open(""), s.open(""));
         let theirs = at(100_000);
         const AHEAD: usize = crate::ROUND;
         s.next(stuck, &at(0), Some(&theirs), 256, true);
@@ -454,7 +475,7 @@ mod tests {
     #[test]
     fn an_op_missing_between_chunks_is_asked_for_alone() {
         let mut s = Split::default();
-        let (a, b) = (s.open(), s.open());
+        let (a, b) = (s.open(""), s.open(""));
         let theirs = at(1000);
         s.next(a, &at(0), None, 256, true);
         s.next(b, &at(0), None, 256, true);
@@ -480,7 +501,7 @@ mod tests {
     #[test]
     fn a_hole_no_peer_fills_is_given_up_on() {
         let mut s = Split::default();
-        let (a, old) = (s.open(), s.open());
+        let (a, old) = (s.open(""), s.open(""));
         let theirs = at(1000);
         for held in [0, 9] {
             s.next(a, &at(0), Some(&theirs), 10, true);
@@ -507,7 +528,7 @@ mod tests {
     #[test]
     fn a_chunk_is_asked_for_again_only_once_late() {
         let mut s = Split::default();
-        let (a, b) = (s.open(), s.open());
+        let (a, b) = (s.open(""), s.open(""));
         let theirs = at(20);
         s.next(a, &at(0), Some(&theirs), 10, true);
         s.next(b, &at(0), Some(&theirs), 10, true);
@@ -528,9 +549,84 @@ mod tests {
     #[test]
     fn a_peer_before_parts_is_asked_for_none() {
         let mut s = Split::default();
-        let (a, old) = (s.open(), s.open());
+        let (a, old) = (s.open(""), s.open(""));
         s.next(a, &at(0), None, 10, true);
         assert_eq!(s.next(old, &at(0), None, 10, false), Next::Ask(None, 10));
         assert_eq!(s.came(old, ops(3), &at(3)), Some(ops(3)));
+    }
+
+    /// Two peers bring `hlcs`, cut as `Db::sync_ops_round` cuts, the first one chunk as the other brings four, each
+    /// with `words` lines more that are no op: the rounds asked, and the ops sent.
+    fn rounds(hlcs: &[usize], words: usize) -> (usize, usize) {
+        let mut s = Split::default();
+        let ids = [s.open(""), s.open("")];
+        let (theirs, mut mine) = (at(hlcs.len() as i64), 0);
+        let (mut asked, mut sent, mut out) = (0, 0, [None, None]);
+        for i in [0, 1, 1, 1, 1].into_iter().cycle() {
+            if let Some((from, skip, n)) = out[i].take() {
+                let past: &[usize] = &hlcs[from..];
+                let nth = |n: usize| past.get(n - 1).copied().unwrap_or(usize::MAX);
+                let brings = |h| (skip == 0 || h > nth(skip)) && h <= nth(skip + n);
+                let ops = (from..hlcs.len()).filter(|i| brings(hlcs[*i]));
+                let mut ops: Vec<String> = ops.map(|i| i.to_string()).collect();
+                sent += ops.len();
+                if !ops.is_empty() {
+                    ops.extend(vec![String::new(); words]);
+                }
+                s.came(ids[i], ops, &theirs);
+                while let Some((_, ops)) = s.turn(ids[i]) {
+                    for op in ops.iter().filter_map(|o| o.parse::<usize>().ok()) {
+                        assert!(op <= mine, "{op} applied before {mine}");
+                        mine = mine.max(op + 1);
+                    }
+                    s.applied();
+                }
+            }
+            if mine == hlcs.len() {
+                break;
+            }
+            let next = s.next(ids[i], &at(mine as i64), Some(&theirs), 100, true);
+            out[i] = match next {
+                Next::Ask(Some(p), n) => Some((p.base["e"] as usize, p.skip, n)),
+                Next::Ask(None, n) => Some((mine, 0, n)),
+                Next::Wait => None,
+            };
+            asked += usize::from(out[i].is_some());
+            assert!(asked < 1000, "stuck at {mine}");
+        }
+        (asked, sent)
+    }
+
+    /// Ops whose HLCs tie across a chunk's end go with it, and a sender's `purged` word comes beside each: either cost a
+    /// catch-up its split, every chunk after sent again (da_54x0fjo2).
+    #[test]
+    fn a_tie_or_a_word_at_a_chunks_end_costs_no_round() {
+        let plain: Vec<usize> = (0..2000).collect();
+        let (asked, sent) = rounds(&plain, 0);
+        assert_eq!(rounds(&plain, 1), (asked, sent));
+        for (at, n) in [(100, 1), (200, 5), (300, 50), (1000, 1)] {
+            let mut tied = plain.clone();
+            tied[at..at + n].fill(at - 1);
+            let (a, s) = rounds(&tied, 0);
+            assert!(a <= asked && s <= sent + 2 * n, "{n} at {at}: {a}, {s}");
+        }
+    }
+
+    /// Whichever session applies it, and though the sender's has ended.
+    #[test]
+    fn a_refusal_names_the_peer_that_sent_the_op() {
+        let mut s = Split::default();
+        let (a, b) = (s.open("a"), s.open("b"));
+        s.next(a, &at(0), None, 10, true);
+        s.next(b, &at(0), None, 10, true);
+        s.came(b, ops(10), &at(20));
+        s.close(b);
+        s.came(a, ops(10), &at(20));
+        let mut from = Vec::new();
+        while let Some((by, _)) = s.turn(a) {
+            from.extend(s.refused(a, by, &["bad".into()]));
+            s.applied();
+        }
+        assert_eq!(from, ["bad", "bad, from b"]);
     }
 }

@@ -1352,13 +1352,9 @@ async fn apply(
         };
         done += chunk.len();
         progress(chunk.len());
-        for why in &applied.refused {
-            eprintln!("refused from {}: {why}", rep.label);
-        }
         rep.refused += applied.refused.len();
-        if rep.refused_why.is_none() {
-            rep.refused_why = applied.refused.into_iter().next();
-        }
+        let why = split.with(|p, id| p.refused(id, by, &applied.refused));
+        rep.refused_why = rep.refused_why.take().or(why);
         (rep.held, rep.held_why) = (applied.held, applied.held_why);
         // Counted for the session that brought it.
         rep.got += split.with(|p, id| {
@@ -1434,9 +1430,9 @@ async fn sign(store: &impl Store, s: &mut SendStream, since: &Vector, n: usize) 
 struct Splitting(String, u64);
 
 impl Splitting {
-    fn new(ep: &Endpoint) -> Self {
+    fn new(ep: &Endpoint, label: &str) -> Self {
         let ep = ep.id().to_string();
-        let id = keeper(&ep, |k| k.split.open());
+        let id = keeper(&ep, |k| k.split.open(label));
         Splitting(ep, id)
     }
 
@@ -1465,7 +1461,7 @@ async fn exchange(
     rep: &mut Report,
     ep: &Endpoint,
 ) -> Result<()> {
-    let split = Splitting::new(ep);
+    let split = Splitting::new(ep, &rep.label);
     let size = if store.yields() { CHUNK } else { FIRST };
     let (mut last, mut quiet, mut size, mut ends) = (None, 0, size, false);
     let mut n = 0;

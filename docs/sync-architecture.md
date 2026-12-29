@@ -166,7 +166,10 @@ chunk as it ends its last, its size grown by how fast that came, so the faster
 member brings more; the last ops are shared out. One come early waits in memory, at
 most a round (8,192 ops), and all apply in order, each checked as any op is. A chunk whose
 session ends goes to another, and one later than an idle session would take
-itself is asked for again. Members holding not quite the same ops cut chunks a
+itself is asked for again. A chunk counts as long as it was asked for, whatever came
+beside it (a `purged` word, ops whose HLC ties with its last), and one cut short by such a tie
+ends no split (da_54x0fjo2). An op refused is logged as from the member that sent
+it, whichever session applies it. Members holding not quite the same ops cut chunks a
 few ops apart: what is missing between two is asked for alone, and once nothing is
 on its way a request goes by this copy's own vector again, so a wrong cut costs
 ops sent twice, never one lost. A session with nothing to ask for waits 2 s at most, then

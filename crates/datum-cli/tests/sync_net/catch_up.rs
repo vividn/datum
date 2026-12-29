@@ -457,18 +457,22 @@ fn without_keepalives_the_first_sync_after_an_import_loses_its_peer() {
     );
 }
 
-/// a and b holding the same 1,500 entries, and d, in their chain, none.
-fn two_ahead_of_one() -> (Copy, Copy, Copy) {
+/// a and b holding the same 1,500 entries, and d, in their chain, none; `purged`, an order before them that took an op.
+fn two_ahead_of_one(purged: bool) -> (Copy, Copy, Copy) {
     let (a, b, d) = (Copy::new(), Copy::new(), Copy::new());
     for joiner in [&b, &d] {
         let (mut inviting, ticket) = a.invite(&[]);
         joiner.ok(&["sync", "chain", "join", &ticket]);
         assert!(inviting.finish().0);
     }
+    if purged {
+        a.ok(&["occur", "tea"]);
+        a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+    }
     import(&a, 1500);
     let _a = a.serve(&["sync", "run"]);
     b.ok(&["sync"]);
-    assert_eq!(ops(&a), ops(&b));
+    assert_eq!(a.hash(), b.hash());
     (a, b, d)
 }
 
@@ -487,7 +491,17 @@ fn got_from(said: &str, copy: &Copy) -> usize {
 /// the most, and each op is sent about once, where both sent them all.
 #[test]
 fn the_faster_of_two_members_brings_the_most_of_a_catch_up() {
-    let (mut a, b, d) = two_ahead_of_one();
+    split_by_speed(false);
+}
+
+/// The same after a purge, whose word comes beside every chunk (da_54x0fjo2).
+#[test]
+fn a_catch_up_past_a_purge_is_split_too() {
+    split_by_speed(true);
+}
+
+fn split_by_speed(purged: bool) {
+    let (mut a, b, d) = two_ahead_of_one(purged);
     a.env.push(("DATUM_SYNC_TEST_SEND_DELAY_MS", "40"));
     let runs = [&a, &b].map(|c| logged(c, &["sync", "run"], "run.log"));
     let needed = ops(&a) - ops(&d);
@@ -510,7 +524,7 @@ fn the_faster_of_two_members_brings_the_most_of_a_catch_up() {
 /// d ends holding every op, once.
 #[test]
 fn a_member_lost_mid_catch_up_leaves_its_chunk_to_the_other() {
-    let (mut a, mut b, mut d) = two_ahead_of_one();
+    let (mut a, mut b, mut d) = two_ahead_of_one(false);
     a.env.push(("DATUM_SYNC_TEST_SEND_DELAY_MS", "20"));
     b.env.push(("DATUM_SYNC_TEST_SEND_DELAY_MS", "1"));
     d.env.push(("DATUM_SYNC_TIMEOUT_S", "8"));
@@ -543,7 +557,7 @@ fn a_member_lost_mid_catch_up_leaves_its_chunk_to_the_other() {
 /// never heard of x, applies every one, refusing none, whichever member's chunk came first.
 #[test]
 fn a_split_catch_up_brings_a_writers_admission_and_its_entries() {
-    let (mut a, mut b, d) = two_ahead_of_one();
+    let (mut a, mut b, d) = two_ahead_of_one(false);
     let x = Copy::new();
     let (mut inviting, ticket) = a.invite(&[]);
     x.ok(&["sync", "chain", "join", &ticket]);
@@ -570,4 +584,27 @@ fn a_split_catch_up_brings_a_writers_admission_and_its_entries() {
     );
     assert!(d.has("steps"));
     assert_eq!(d.hash(), a.hash());
+}
+
+/// An op d refuses is said to be from the member that sent it, whichever session applies it (da_54x0fjo2): a's ops are
+/// signed wrong here, b's are whole, and d ends holding b's.
+#[test]
+fn a_refused_op_names_the_member_that_sent_it() {
+    let (a, b, d) = two_ahead_of_one(false);
+    let db = rusqlite::Connection::open(a.db()).unwrap();
+    let sql =
+        "UPDATE ops SET body = json_set(body, '$.sig', 'x') WHERE hid IN (SELECT hid FROM entries)";
+    assert!(db.execute(sql, []).unwrap() >= 1500);
+    drop(db);
+    let runs = [&a, &b].map(|c| logged(c, &["sync", "run"], "run.log"));
+    let said = logged(&d, &["sync"], "sync.log");
+    let from = |c: &Copy| format!("refused from u{}@", c.port);
+    until("d holds b's ops", Duration::from_secs(60), || {
+        ops(&d) >= ops(&b)
+    });
+    drop((said, runs));
+    let said = log(&d, "sync.log");
+    eprintln!("{} from a", said.matches(&from(&a)).count());
+    assert!(said.contains(&from(&a)), "{said}");
+    assert!(!said.contains(&from(&b)), "{said}");
 }
