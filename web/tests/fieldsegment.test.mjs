@@ -46,6 +46,19 @@ const rect = (page, selector) =>
 		return { left, right, top, bottom, width, height };
 	});
 const near = (a, b, what, by = 1) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a}, not ${b}`);
+/** The radii, clockwise from the top left. */
+const corners = (page, selector) =>
+	page.locator(selector).evaluate((el) => {
+		const css = getComputedStyle(el);
+		return [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius];
+	});
+/** The state's end: two rounded corners, a quarter of its height each, and a straight edge between them. */
+async function roundedRectangle(page) {
+	const [topLeft, topRight, bottomRight, bottomLeft] = await corners(page, STATE);
+	assert.deepEqual([topLeft, bottomLeft], ['0px', '0px'], 'the state’s left is not square');
+	assert.equal(topRight, bottomRight);
+	near(parseFloat(topRight), (await rect(page, STATE)).height / 4, 'the state’s corner');
+}
 
 for (const [screen, { viewport, device }] of [
 	['desktop', DESKTOP],
@@ -75,9 +88,9 @@ for (const [screen, { viewport, device }] of [
 				near(said.top - bar.top, bar.bottom - said.bottom, 'the state is not centered');
 				near(said.left, point.left, 'the state’s start');
 				assert.ok(input.left >= said.right, 'the text starts under the state');
-				const drawn = (s) => page.locator(s).evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopRightRadius]);
-				assert.deepEqual(await drawn(STATE), ['rgb(0, 170, 0)', '999px']);
-				assert.equal((await drawn(FIELD))[1], '0px', 'a rounded pill');
+				assert.equal(await page.locator(STATE).evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(0, 170, 0)');
+				await roundedRectangle(page);
+				assert.deepEqual(await corners(page, FIELD), ['0px', '0px', '0px', '0px'], 'a rounded pill');
 
 				await page.locator(`${FIELD} button`).click();
 				await until(() => page.locator(`${BAR} .segments .pill`).count(), (n) => n === 0);
@@ -97,6 +110,7 @@ for (const [screen, { viewport, device }] of [
 					]),
 					['happy,sad', 'rgb(0, 170, 0)', 'rgb(170, 0, 170)']
 				);
+				await roundedRectangle(page);
 			});
 		});
 

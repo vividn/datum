@@ -42,8 +42,8 @@
 	entries (`entries`, #lib/bar.ts) it is the stub alone.
 
 	POINTED, it is no pill but a section of the prompt (da_ljl0j4av): a chosen
-	field, square on the left and a point on the right, and its state, round on
-	the right, a multi-state cut on the diagonal as collect's are.
+	field, square on the left and a point on the right, and its state, a rounded
+	rectangle's end on the right, a multi-state cut on the diagonal as collect's are.
 	vividn, 2026-12-24: «I'm thinking for field pills that they will look much
 	less like pills and more like a section on the prompt. so when they are
 	selected they slide in on the input bar from the left, take up the whole
@@ -53,7 +53,9 @@
 	point, «the triangle seems too pointy somehow», «yeah rounded tip»; and
 	«for multi state, use the diagonal lines so they look like the multi pills
 	in the state selection view of the collect widget. Let's also make the
-	state end rounded rather than pointed». Its press, hold and lock are any pill's.
+	state end rounded rather than pointed»; then, 2026-12-29 (da_qx9jzycl):
+	«for the state indicator in the input bar, let's use a rounded rectangle end
+	rather than the circle end». Its press, hold and lock are any pill's.
 
 	Its size is the command line's (`--input-font`), because beside the
 	caret that is what a pill has to read at; a caller that draws pills
@@ -343,7 +345,7 @@
 
 	.pill.pointed.state {
 		height: 90%;
-		border-radius: 0 999px 999px 0;
+		border-radius: 0 0.75rem 0.75rem 0;
 	}
 
 	.pill.pointed.state button {
