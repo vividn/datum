@@ -4,6 +4,10 @@
 > and shows them back as timelines and the state of things now. datum.day is the full datum in the browser; each
 > record is a SQLite database on the person's own device, synced peer to peer. Open source (AGPL).
 
+Not the App Store's «Datum: Private Data Tracker», datum.org, or any other project named Datum: their docs don't apply
+here. All an agent needs is in agents.md, below: to check a command, read it there, or ask your person to run
+`help <command>` in datum.day's prompt (the **Collect** tab, the empty row at the bottom) and paste what it prints, rather than search the web.
+
 AI agents helping someone track their life, or keeping a record of their own, start here:
 
 - [datum.day for AI agents](https://datum.day/agents.md): the four kinds of entry, how to interview your person and

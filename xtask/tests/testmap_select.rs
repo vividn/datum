@@ -5,13 +5,14 @@ use std::path::Path;
 use std::process::Command;
 
 const KEY: &str = "commands::install::tests::the_release_key_is_quoted_where_it_is_published";
-const DOCS: [&str; 11] = [
+const DOCS: [&str; 12] = [
     "alias_install::the_help_names_the_loops_commands",
     "docs_links::agents_md_is_terse",
     "docs_links::an_anchor_no_heading_has_is_broken",
     "docs_links::every_relative_link_in_the_docs_resolves",
     "readme_anti_drift::every_generated_block_has_markers_in_its_file",
     "readme_anti_drift::readme_autogen_sections_in_sync",
+    "readme_snippets::agents_md_opens_with_a_setup_to_paste_and_where",
     "readme_snippets::an_agent_doc_names_the_code_before_any_invite",
     "readme_snippets::an_agent_doc_offers_an_always_on_copy_by_the_same_commands",
     "readme_snippets::markdown_bash_snippets_run_against_datum_binary",

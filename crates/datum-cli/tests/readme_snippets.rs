@@ -483,6 +483,34 @@ fn an_agent_doc_offers_an_always_on_copy_by_the_same_commands() {
     }
 }
 
+/// A chat assistant that cannot run commands read only the top of the page (da_cfuogjoe), so its path comes first:
+/// where the prompt is, a setup to paste whose every line runs, and to leave off `datum`, all before the shell's.
+#[test]
+fn agents_md_opens_with_a_setup_to_paste_and_where() {
+    let doc = std::fs::read_to_string(workspace_root().join("web/static/agents.md")).unwrap();
+    let top: String = doc.lines().take(45).map(|l| format!("{l}\n")).collect();
+    for said in [
+        "not the App Store's",
+        "## Without a shell",
+        "**Collect** tab",
+        "**Leave off the word `datum`**",
+    ] {
+        assert!(top.contains(said), "the first 45 lines never say {said}");
+    }
+    assert!(doc.find("## Without a shell") < doc.find("## With a shell"));
+
+    let block = top.split("```\n").nth(1).expect("a block to paste");
+    let env = TestEnv::new();
+    for line in split_commands(block) {
+        let out = run_command(&tokenize(&line), &env, false);
+        assert!(
+            out.status.success(),
+            "{line}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
 fn run_snippets_in(rel: &str) {
     let doc_path = workspace_root().join(rel);
     let doc = std::fs::read_to_string(&doc_path)

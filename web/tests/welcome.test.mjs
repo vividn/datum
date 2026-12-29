@@ -352,8 +352,9 @@ describe('a first visit', () => {
 					await sheet.waitFor();
 					assert.equal(await sheet.evaluate((d) => d.open && d.matches(':modal')), true, 'not a modal');
 				};
-				const HELP = 'Please help me collect and analyze data on myself using datum.day';
-				const SELF = 'Please start collecting data on yourself using datum.day, and share it with me';
+				const READ = 'First read all of https://datum.day/agents.md: it has what you need.';
+				const HELP = `Please help me collect and analyze data on myself using datum.day. ${READ}`;
+				const SELF = `Please start collecting data on yourself using datum.day, and share it with me. ${READ}`;
 				/** The section's lines, as a reader sees them. */
 				const shown = () => sheet.locator('h2, p, pre').evaluateAll((els) => els.map((e) => e.innerText.trim()));
 
@@ -382,6 +383,8 @@ describe('a first visit', () => {
 							'An AI can help you get set up, analyze your data, or build connectors to other data sources.',
 							HELP,
 							'',
+							'If it gives you commands, paste them into the empty row at the bottom of Collect:',
+							'Open Collect',
 							'And give them a code to access your data:',
 							'AI read-only code AI read/write code'
 						],
@@ -395,10 +398,15 @@ describe('a first visit', () => {
 					const at = await copy.evaluate((b) => {
 						const pre = b.parentElement.querySelector('pre');
 						const range = document.createRange();
-						range.selectNodeContents(pre);
+						// Each word's own edge: a space hanging at a line's end is not text under the icon.
+						const words = [...pre.firstChild.data.matchAll(/\S+/g)].flatMap((m) => {
+							range.setStart(pre.firstChild, m.index);
+							range.setEnd(pre.firstChild, m.index + m[0].length);
+							return [...range.getClientRects()];
+						});
 						const box = pre.getBoundingClientRect();
 						const icon = b.getBoundingClientRect();
-						const text = Math.max(...[...range.getClientRects()].map((r) => r.right));
+						const text = Math.max(...words.map((r) => r.right));
 						return { inside: icon.top >= box.top && icon.bottom <= box.bottom && icon.right <= box.right, right: box.right - icon.right, short: icon.left - text };
 					});
 					assert.ok(at.inside && at.right < 12 && at.short >= 0, JSON.stringify(at));
@@ -422,6 +430,16 @@ describe('a first visit', () => {
 				await opened();
 				await page.mouse.click(2, 2);
 				await sheet.waitFor({ state: 'detached' });
+
+				// To the prompt, where the setup an AI wrote is pasted (da_cfuogjoe): Home has none.
+				await opened();
+				await picks.first().click();
+				const toPrompt = sheet.getByRole('button', { name: 'Open Collect', exact: true });
+				assert.equal(await toPrompt.getAttribute('data-act'), 'open');
+				await toPrompt.click();
+				await sheet.waitFor({ state: 'detached' });
+				await until(() => front(page), ([name]) => name === 'collect');
+				await until(() => page.locator(`${BAR} input`).evaluate((box) => box === document.activeElement), (focused) => focused);
 				assert.deepEqual(app.errors, []);
 			}, device);
 		});

@@ -4,8 +4,52 @@ You are an AI agent, and someone pointed you here, probably to help them start t
 page is for you: what datum is, how to find out what your person wants to track, how to set it up with them, how to
 help them see patterns in it, and how to keep a record of your own.
 
-If you can run commands, start at **With a shell**: you install datum, ask your person for an agent code that
-connects you to their record, and do the setup for them. If you can't, **Without a shell** has your person paste commands into datum.day.
+**Which Datum this is:** datum.day, from https://github.com/vividn/datum. It is not the App Store's «Datum: Private Data
+Tracker», datum.org, or any other project named Datum, and their docs don't apply here. All you need is on this page:
+to check a command, don't search the web, come back here or ask your person to run `help <command>` and paste you what it prints.
+
+If you can't run commands, as in most chat apps, go on with **Without a shell**: your person pastes the commands you
+write into datum.day. If you can, start at **With a shell**: you do the setup for them.
+
+## Without a shell
+
+You write the setup, and your person pastes it into datum.day's **prompt**. Home, where datum.day opens, has none: they
+open https://datum.day and tap the **Collect** tab (or, in Home's **Integrate with AI**, **Open Collect**). The prompt is
+the empty row at the bottom of Collect, just above the tabs on a phone, right of the clock on a desktop. Ask first, one
+question at a time, then hand over one block. For «I'd like to track my weight, sleep and alcohol»:
+
+1. You: «What do you hope to notice?» They: «If drinking spoils my sleep.»
+2. You: «Do you weigh yourself in kg or lb?» They: «kg.»
+3. You: «What should each drink say: what it was, how much, how strong?» They: «All three, when I know them.»
+4. You: «Shall we log last night too?» They: «Bed at 23:40, up at 7:15, and 150 ml of wine, 13%, at 20:30.»
+5. You: «Open datum.day, tap **Collect**, and paste this into the prompt, the empty row at the bottom. It runs by itself:»
+
+```
+# a weight is a moment with a number, sleep goes on and off, and each drink is a moment of its own
+setup weight --kind moment -k kg
+setup sleep --kind on/off
+setup alcohol --kind moment -k drink -k ml= -k abv=
+# last night, as they told it (-y is yesterday); never log a number they didn't give you
+on sleep -y -t 23:40
+off sleep -t 07:15
+alcohol wine 150 13 -y -t 20:30
+```
+
+6. You: «From now on, tap **sleep** when you go to bed and again when you get up. In the prompt, type `weight 71.2`,
+   `alcohol beer 330 5` or just `alcohol beer`, and press Enter.»
+
+If they say «can't you set it up for me?», write the block from what they have told you. **Leave off the word `datum`**:
+the prompt is datum's own command line, and it refuses a line starting with `datum`. A block pasted at once runs
+line by line, in order, skipping blank lines and lines starting with `#`. A line that fails stops the run: it stays in
+the prompt with the lines after it held (shown as `+2`, say), and once it is fixed, Enter runs it and then the rest.
+
+Don't plan a spreadsheet: there is no daily row or bedtime column. Each thing is logged when it happens, and nothing that
+can be computed is stored: datum works out how long a sleep was, and grams of alcohol come from `ml` and `abv` later.
+**The four kinds of entry** and **The interview**, next, say how to choose.
+
+To see the data, ask them to type a command and paste you what it prints: `tail alcohol -n 50 --json`,
+`stats alcohol --since 2026-10-14`; then analyze it as in **Help them see patterns** (below). To see a whole answer, they
+swipe up on the prompt (on a desktop, press **recent** above it), then press **Open CLI**, and select the text to copy it.
 
 ## What datum is
 
@@ -248,32 +292,11 @@ For «how do sleep, caffeine and mood affect each other»: pair each night's on 
 day's coffees and the time of the last one, average each day's mood rating, then compare days (the mood after short
 nights, the sleep after late coffee). Say how many days you had; a week is a hint, not a finding.
 
-## Without a shell
-
-Your person sets up their fields by pasting commands into the prompt at the bottom of datum.day; after that, most
-of their logging is a tap (*Logging on datum.day*, below). **Leave off the word `datum`** there:
-datum.day's prompt is datum's own command line, and it refuses a line starting with `datum`. A block pasted at once
-runs line by line, in order, skipping blank lines and lines starting with `#`, and what each wrote appears on the
-page. A line that fails stops the run: it stays in the prompt with the lines after it held (shown as `+2`, say), and
-once it is fixed, Enter runs it and then the rest.
-
-```
-setup coffee --kind moment
-setup sleep --kind on/off
-setup mood --kind moment -k rating -R words
-setup place --kind change --states home,office,café
-on sleep -y -t 23:40
-off sleep -t 07:15
-```
-
-To see the data, ask them to type a command and paste you what it prints: `tail mood -n 50 --json`,
-`stats coffee --since 2026-10-14`; then analyse it as above.
-
 ## Logging on datum.day
 
 Whichever way you set it up, your person logs on datum.day. Teach them the taps first, and typing as the
-alternative. The **collection** tab has what they need: a **collect** pane with a button for each field and the **nowview**
-(the minutes around now). The **dayview** (the day as a strip) has a tab of its own, and on a desktop is on collection too.
+alternative. The **Collect** tab has what they need: a **collect** pane with a button for each field and the **nowview**
+(the minutes around now). The **dayview** (the day as a strip) is there too, on a phone behind a tab beside **tail**.
 
 - **Now:** tap the field's button. A moment is logged at once. An on/off field turns on, and the next tap turns
   it off. A change field shows its states (home, office, café), and a tap on one changes to it.

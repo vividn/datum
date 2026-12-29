@@ -7,7 +7,9 @@
 	with a way back to them (da_lbzk9v11).
 -->
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { act } from '#lib/act.ts';
+	import { focusLine } from '#lib/bar.ts';
 	import { labelCheckArgv, renameArgv } from '#lib/calls.ts';
 	import { deviceName } from '#lib/clientId.ts';
 	import Copyable from '#lib/Copyable.svelte';
@@ -16,6 +18,7 @@
 	import { suggestedLabel } from '#lib/sync.ts';
 	import { newInvite, readSync, syncAct } from '#lib/syncView.ts';
 	import AgentForm from './AgentForm.svelte';
+	import { open as openLayout } from './shell.js';
 
 	let { db, open = $bindable(false), ondone }: { db: string; open?: boolean; ondone?: () => void } = $props();
 
@@ -39,9 +42,21 @@
 	/** The section open, or none: the two buttons. */
 	let section = $state<keyof typeof SECTIONS | null>(null);
 
-	/** Short: datum.day's head points an agent at /agents.md, which does the teaching (da-ozti7). */
-	const HELP = 'Please help me collect and analyze data on myself using datum.day';
-	const SELF = 'Please start collecting data on yourself using datum.day, and share it with me';
+	/**
+	 * Short: /agents.md does the teaching (da-ozti7). Its whole URL, since an assistant given only «datum.day»
+	 * searched for it and found other Datums (da_cfuogjoe).
+	 */
+	const READ = 'First read all of https://datum.day/agents.md: it has what you need.';
+	const HELP = `Please help me collect and analyze data on myself using datum.day. ${READ}`;
+	const SELF = `Please start collecting data on yourself using datum.day, and share it with me. ${READ}`;
+
+	/** To the prompt, for what the AI hands over (da_cfuogjoe): Home has none (da_3lfcvrct), and Collect does. */
+	async function toPrompt(): Promise<void> {
+		open = false;
+		await openLayout('collect');
+		await tick();
+		focusLine();
+	}
 
 	/** A code button pressed (da-f7orx, da-ozti7): whether the database is in a sync chain, and the kind of code. */
 	let agent = $state<{ chained: boolean; write: boolean } | null>(null);
@@ -90,6 +105,8 @@
 	{#if section === 'help'}
 		<p>An AI can help you get set up, analyze your data, or build connectors to other data sources.</p>
 		<Copyable text={HELP} label="Copy the prompt" />
+		<p>If it gives you commands, paste them into the empty row at the bottom of Collect:</p>
+		<p><button type="button" class="command" use:act={'open'} onclick={toPrompt}>Open Collect</button></p>
 		<p>And give them a code to access your data:</p>
 		{#if agent}
 			{#if !agent.chained}<p class="quiet">This database syncs with nothing yet: making a code starts its sync chain first, as sharing it would.</p>{/if}
