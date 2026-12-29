@@ -45,7 +45,7 @@ import { File as MemFile, OpenFile, type Fd, type PreopenDirectory } from './ven
 import { Instance } from './instance.js';
 import cliWasm from './wasm/datum-cli.wasm?url';
 import { buffered, cached, DATABASES, dbFiles, forgetCached, io, KEPT, MemoryHandle, opfsDirectory, Sink, staged, timed, unkept, type Handle } from './wasiFs.js';
-import { backupArgv, mergeArgv, opsExportArgv } from './calls.js';
+import { backupArgv, conflictsArgv, fieldsArgv, mergeArgv, nowArgv, opsExportArgv } from './calls.js';
 import { dbFlag } from './dbFlag.js';
 import { OPFS_DIR } from './databases.js';
 import { FROZEN_AT, type CliResult, type Stage, type StorageKind } from './dbProtocol.js';
@@ -222,6 +222,8 @@ interface Job {
 	queued: number;
 	/** The command word, what the job's cost is measured under. */
 	word: string;
+	/** One of `BAR_READS`. */
+	bar: boolean;
 	/** Never rejects: a failed job's rejection is handed to its caller. */
 	start: () => Promise<void>;
 	drop: () => void;
@@ -241,9 +243,9 @@ const cost = new Map<string, number>();
 
 /**
  * Where `job` stands in the line (da-icmo1): everything but a pane's refresh
- * — a line typed, a button pressed, the bar's own reads, a save — first, in
+ * — a line typed, a button pressed, a save — first, in
  * the order sent, so a read still follows the write before it; then the
- * panes, cheapest first by their command's last run. A command never run
+ * tail and the bar's reads (`BAR_READS`), then the other panes, cheapest first by their command's last run. A command never run
  * counts as cheap. First in, first out had nowview's half second answer
  * 12.9 s after a write, behind `stats`, and a typed `occur` 13 s after its
  * Enter. vividn: «This whole app must feel very snappy».
@@ -252,10 +254,21 @@ const cost = new Map<string, number>();
  * line before the panes its last round set off, so they waited out the whole
  * sync — the tail under its dimmed copy from the last visit, a nowview a tap
  * asked for dimmed until it ended. So each round lets the panes draw what it
- * brought, and what the reader asks goes before the next.
+ * brought, and what the reader asks goes before the next. One due goes ahead of
+ * the tail and the bar's reads too: a tail asked for without end held it (da_s9g93cv5).
  */
 const rank = (job: Job) =>
-	job.session ? (hidden || performance.now() - job.queued >= SESSION_WAITS_MS ? -0.5 : Infinity) : job.pane ? (cost.get(job.word) ?? 0) : -1;
+	job.session
+		? hidden || performance.now() - job.queued >= SESSION_WAITS_MS ? -0.95 : Infinity
+		: job.pane
+			? job.word === 'tail' ? -0.9 : (cost.get(job.word) ?? 0)
+			: job.bar ? -0.8 : -1;
+
+/**
+ * What the bar reads after every write (`refresh`, layout/engine.ts), behind the tail's listing: the write's echo has
+ * drawn the bar already (`guess`), and the tail is where the person looks for what they logged (da_s9g93cv5).
+ */
+const BAR_READS = [fieldsArgv(), nowArgv(), conflictsArgv()].map(String);
 
 /**
  * How long a session's run waits behind the panes (da_cnxxgkab): panes that
@@ -314,7 +327,7 @@ function enqueue<T>(job: () => Promise<T>, argv: string[] = [], pane = false, ke
 	return new Promise<T | null>((resolve, reject) => {
 		const stale = key === undefined ? -1 : jobs.findIndex((waiting) => waiting.key === key);
 		if (stale >= 0) jobs.splice(stale, 1)[0].drop();
-		jobs.push({ key, pane, session, queued: performance.now(), word: wordOf(argv), drop: () => resolve(null), start: () => job().then(resolve, reject) });
+		jobs.push({ key, pane, session, queued: performance.now(), word: wordOf(argv), bar: BAR_READS.includes(String(argv)), drop: () => resolve(null), start: () => job().then(resolve, reject) });
 		void pump();
 	});
 }

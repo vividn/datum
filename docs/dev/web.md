@@ -119,7 +119,7 @@ laid out the same way.
   tag (`Outcome::hex`, carried as `action_color` on `--show json`), fading, or
   a `FAILED` or a red `ERROR!` that opens the output on a tap. ON A PHONE that tab is in a plain strip in the output's shade, a row of the shell's between the input
   and the tabs (`LastStrip.svelte`, da_wf1dkjjt), the command's undo right after it (`undoable`, `undoNewest`, layout/engine.ts),
-  both fading, and then the row is empty. The ROUGH PATCH, whose swipe turns the root tabs (`.swipe-strip`, PaneFrame.svelte), is the gap
+  both at its right end, where a new one sweeps in as the line that ran sweeps out (`sweep`, `#lib/bar.ts`, da_s9g93cv5), both fading, and then the row is empty. The ROUGH PATCH, whose swipe turns the root tabs (`.swipe-strip`, PaneFrame.svelte), is the gap
   between the widgets and the time controls, 29px on a phone (24 on one up to 700px tall; da_su5inevc, da_k8vmb16m); a swipe is what it started on's. A flick up on the bar or on that strip opens the output
   section, and down closes it; the `❯` that did is gone (da_dkv7xpp7). On a phone the open output lies over the time controls, the input and
   the strip exactly (`--output-reach` in `routes/+layout.svelte`), and a pull past it uncovers them on the way to the full screen (`foot`, `#lib/log.ts`). No command widget opens over it (da_l7mntrg4):

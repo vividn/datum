@@ -314,3 +314,30 @@ test('a hidden page runs its write, then a session, and its panes once it shows 
 		{ ...DESKTOP, prepare: inWorker(QUEUE + SESSION) }
 	);
 });
+
+// Panes that list the tail again as fast as it is drawn held a session's run back all the same, once the tail went
+// ahead of the other panes (da_s9g93cv5): one that has waited its second goes ahead of the tail and the bar's reads.
+test('a session that has waited goes after what was typed, and ahead of the tail and the bar’s reads', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			await app.idle();
+			const ear = await listen(page);
+			await ear.hold('^count held', '^count typed', 1);
+			await page.evaluate(async () => {
+				const { runQuiet } = window.datum;
+				void runQuiet(['count', 'held']);
+				void runQuiet(['tail', '--json', '-n', '7'], undefined, undefined, 'asks', undefined, undefined, true);
+				void runQuiet(['fields', '--json']);
+				void runQuiet(['--version']);
+				// Past the session's wait (`SESSION_WAITS_MS`, #lib/cli.ts), all of them behind the held one.
+				await new Promise((resolve) => setTimeout(resolve, 1500));
+				void runQuiet(['count', 'typed']);
+			});
+			const reqs = await until(async () => requests(await ear.heard()), (reqs) => reqs.length >= 5 && reqs.every((r) => r.out !== undefined));
+			const order = reqs.sort((a, b) => a.out - b.out).map((r) => r.argv);
+			assert.deepEqual(order, ['count held', 'count typed', '--version', 'tail --json -n 7', 'fields --json'], show(reqs));
+		},
+		{ ...DESKTOP, prepare: inWorker(queue({}) + SESSION) }
+	);
+});

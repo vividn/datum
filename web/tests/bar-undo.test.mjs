@@ -9,7 +9,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, todayAt, withApp } from './support/app.mjs';
-import { DESKTOP, withBarShut } from './support/layout.mjs';
+import { DESKTOP, rested, withBarShut } from './support/layout.mjs';
 import { unfold } from './support/bar.mjs';
 
 before(startApp);
@@ -38,9 +38,12 @@ describe('the undo in the strip under the input', () => {
 			await page.locator(UNDO).waitFor();
 			assert.equal((await page.locator(UNDO).innerText()).trim(), 'undo');
 			assert.equal(await page.locator(`${UNDO} svg`).count(), 1, 'no icon');
+			await rested(page, page.locator(UNDO));
 			const [patch, last, undo] = await Promise.all([PATCH, LAST, UNDO].map((s) => page.locator(s).boundingBox()));
-			assert.ok(last.x <= 1 && undo.x >= last.x + last.width && undo.x - last.x - last.width < 10, `the command is ${JSON.stringify(last)}, the undo ${JSON.stringify(undo)}`);
-			assert.ok(undo.x + undo.width <= patch.x + patch.width, `the undo ends at ${undo.x + undo.width}`);
+			assert.ok(undo.x >= last.x + last.width && undo.x - last.x - last.width < 10, `the command is ${JSON.stringify(last)}, the undo ${JSON.stringify(undo)}`);
+			// At the strip's right end (da_s9g93cv5).
+			const room = patch.x + patch.width - undo.x - undo.width;
+			assert.ok(room >= 0 && room < 12, `the undo ends ${room}px from the right`);
 			assert.ok(undo.y >= patch.y - 0.5 && undo.y + undo.height <= patch.y + patch.height + 0.5, 'the undo is out of the strip');
 
 			await page.locator(UNDO).tap();

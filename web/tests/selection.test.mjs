@@ -467,8 +467,8 @@ async function phoneRows(app) {
 	// No CLI widget on `mobile` for `seedLines` to wait on: through the loud door, then idle.
 	await seedApart(app, (line) => page.evaluate((l) => window.datum.runLine(l), line));
 	await app.idle();
-	// The loud door leaves the last line's ghost up for a second of real
-	// time (`GHOST_MS`), the pills standing after it, and they slide 84px
+	// The loud door leaves the last line's ghost up till it answers, the
+	// pills standing after it, and they slide 84px
 	// left when it goes: a lock tap whose click came after that hit where
 	// the lock had been, and the pill stayed unlocked (da-hoysk).
 	await page.locator('.prompt-bar .ghost').waitFor({ state: 'detached' });
