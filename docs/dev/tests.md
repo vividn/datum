@@ -122,6 +122,9 @@ already out, or kept from before, on the main thread, and the worker never sees 
 One web test file, in `web/`: `only=$(mktemp) && echo tests/<file>.test.mjs > $only && DATUM_TEST_ONLY=$only pnpm test`. `pnpm test`
 takes no file argument, and plain `node --test` skips the test-levers check, the reaper and the flake list (da_lcbjl0lf).
 
+A Rust test that compares a spawned `datum`'s whole stderr passes on a laptop and fails in CI, which sets `RUST_BACKTRACE=1`: a
+backtrace follows the error. Read its first line, use `contains`, or spawn with `.env_remove("RUST_BACKTRACE")` (da_6oz35fuh).
+
 «Is this red mine?», of a web test: `scripts/base-test.sh tests/<file>.test.mjs [xN] [--staging]` runs it N times at the merge
 base (or staging's tip) and N at HEAD, each in a clean worktree, and shows both columns with the box's load (da_qtffywgm).
 A side whose lockfile or crates are not the checkout's gets its own offline install or wasm module, which can take minutes
