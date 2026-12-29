@@ -111,14 +111,12 @@ const clockOf = (d: EntryDoc): string => (d.shape === 'ALLDAY' ? (d.info_time ??
 /** Minutes under 100 of them (vividn's `<-90m`), else as the CLI spells a length. */
 const lengthOf = (secs: number): string => (secs % 60 || secs >= 6000 ? formatDur(secs) : `${secs / 60}m`);
 
-/** The entry pill's two lines: the field and the state after it, and the time; a change's state stands before its time (da_klr7u6jb). */
-export function entryWords(docs: EntryDoc[]): { field: string; state: string; when: string } {
+/** What the entry pill says: the field, the state, the clock time, and a period's duration. */
+export function entryWords(docs: EntryDoc[]): { field: string; state: string; when: string; dur?: string } {
 	const [d] = docs;
 	if (docs.length === 1) {
-		const [field, state] = [d.field ?? '', stateWord(d.state)];
-		if (d.shape === 'CHANGE') return { field, state: '', when: [state, clockOf(d)].filter(Boolean).join(' ') };
-		const dur = d.shape === 'PERIOD' && d.dur_seconds ? ` ←${lengthOf(d.dur_seconds)}` : '';
-		return { field, state, when: clockOf(d) + dur };
+		const dur = d.shape === 'PERIOD' && d.dur_seconds ? `←${lengthOf(d.dur_seconds)}` : '';
+		return { field: d.field ?? '', state: stateWord(d.state), when: clockOf(d), dur };
 	}
 	const fields = [...new Set(docs.map((e) => e.field))];
 	const times = docs.filter((e) => e.time).sort((a, b) => Date.parse(a.time!) - Date.parse(b.time!)).map(clockOf);

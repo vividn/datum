@@ -38,7 +38,10 @@
 	upper line, and have the pill have an outer layer that is the color of the
 	field and then the main part of the fill shows the state color» (`--rim`
 	and `--fill`); «the actual ref (e.g. _3) is very difficult to see
-	currently». What goes on the line is still the hid. Until datum has said the
+	currently». Then, 2026-12-29 (da_jjy4z2ma): «on the entry pill move the time
+	above the picture. This aligns with how absolute times are displayed
+	elsewhere in the app. if there is a dur, show it below the picture», so the
+	words beside a picture are the field over the state. What goes on the line is still the hid. Until datum has said the
 	entries (`entries`, #lib/bar.ts) it is the stub alone.
 
 	POINTED, it is no pill but a section of the prompt (da_ljl0j4av): a chosen
@@ -137,8 +140,8 @@
 {#snippet lock()}<svg class="glyph lock" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
 		><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
 	>{/snippet}
-{#snippet saying()}{#if words}<span class="said"
-			><span><b>{words.field}</b>{words.state && ` ${words.state}`}</span>{#if words.when}<span class="when">{words.when}</span>{/if}</span
+{#snippet saying()}{#if words}{@const below = drawn ? words.state : [words.when, words.dur].filter(Boolean).join(' ')}<span class="said"
+			><span><b>{words.field}</b>{drawn || !words.state ? '' : ` ${words.state}`}</span>{#if below}<span class="below">{below}</span>{/if}</span
 		>{/if}{/snippet}
 
 <span
@@ -169,9 +172,11 @@
 					><path d="M2 3h12l-4.5 5.5V13l-3-1.5v-3z" /></svg
 				>{/if}{#if isLength(pill) && !keyed}<LengthArrow ahead={pill.text.startsWith('+')} />{/if}<span class="label"
 				style:color={docs.length > 1 && docs[i].field_color ? fieldInk(docs[i].field_color!) : undefined}>{#if parts}<StateParts {parts} />{:else}{keyed ? 'dur=' : ''}{section.text}{/if}</span
-			>{#if !section.rest}{#if drawn}<span class="window" aria-hidden="true"
+			>{#if !section.rest}{#if drawn}<span class="view"
+						>{#if words?.when}<span class="edge">{words.when}</span>{/if}<span class="window" aria-hidden="true"
 						>{#if 'dot' in drawn}<i class="dot" style:background={drawn.dot}></i>{:else}{#each drawn.blocks as block}<i style:background={block}
 								></i>{/each}{/if}</span
+					>{#if words?.dur}<span class="edge">{words.dur}</span>{/if}</span
 					>{/if}{@render saying()}{#if closes && !pointed}<span class="x" aria-hidden="true">×</span>{:else if locked}{@render lock()}{/if}{/if}</button
 		>{/each}{/if}{#if docs.length > 1}<button
 			type="button"
@@ -394,8 +399,7 @@
 		background: color-mix(in srgb, var(--page) 20%, transparent);
 	}
 
-	/* THE ENTRY PILL: 48px, its picture 36 of them, so the pill is a thin rim
-	   round it, in the input's 52px row (`--input-height`, routes/+layout.svelte). */
+	/* THE ENTRY PILL: 48px, its picture what the time above it and a duration below it leave, in the input's 52px row (`--input-height`, routes/+layout.svelte). */
 	.pill.entry {
 		position: relative;
 		align-items: stretch;
@@ -450,22 +454,47 @@
 		border-right: none;
 	}
 
+	/* The time, the picture and a duration, inside the pill's rim, and a locked one's ring. */
+	.view {
+		box-sizing: border-box;
+		display: flex;
+		flex: none;
+		flex-direction: column;
+		align-items: center;
+		block-size: 48px;
+		padding-block: 4px;
+		margin-inline-start: 5px;
+	}
+
+	.pill.locked .view {
+		padding-block: 6px;
+	}
+
+	.edge {
+		font-size: 11px;
+		line-height: 10px;
+	}
+
 	/* Framed, as a block may be the pill's own color; the baseline shows where one is null. */
 	.window {
 		box-sizing: border-box;
 		display: flex;
-		flex: none;
+		flex: 1;
+		min-block-size: 0;
 		border: 2px solid var(--page);
 		inline-size: 40px;
-		block-size: 36px;
-		margin-inline-start: 5px;
-		border-radius: 8px;
+		border-radius: 6px;
 		overflow: hidden;
 		background: linear-gradient(color-mix(in srgb, var(--ink) 35%, transparent) 0 0) center / 100% 1.5px no-repeat var(--page);
 	}
 
 	.window i {
 		flex: 1;
+	}
+
+	/* A dot needs no more than the time above it takes. */
+	.window:has(.dot) {
+		inline-size: 34px;
 	}
 
 	/* A period's own block, between the two states around it. */
@@ -501,7 +530,7 @@
 		text-overflow: ellipsis;
 	}
 
-	.said .when {
+	.said .below {
 		font-size: 14px;
 	}
 

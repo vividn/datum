@@ -1,6 +1,6 @@
 // The bar's entry pill, in a browser (da_z5tzbnl4): its ref on a stub, a
-// picture of the entry in its states' own colors, and its field, state and
-// time; several entries are one pill with no picture.
+// picture of the entry in its states' own colors, its time above that and its
+// duration below, and its field and state; several entries are one pill with no picture.
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -70,6 +70,12 @@ for (const [screen, viewport] of Object.entries({ desktop: { width: 1280, height
 			const look = getComputedStyle(p);
 			const lines = [...p.querySelectorAll('.said > span')];
 			const label = getComputedStyle(p.querySelector('.label'));
+			const over = (side) => {
+				const at = [...p.querySelectorAll('.edge')].filter((e) => (side < 0 ? box(e).bottom <= box(picture).top : box(e).top >= box(picture).bottom));
+				const middle = (el) => (box(el).left + box(el).right) / 2;
+				if (at.some((e) => Math.abs(middle(e) - middle(picture)) > 0.5 || box(e).top < box(p).top + 4 || box(e).bottom > box(p).bottom - 4)) return 'astray';
+				return at.map((e) => e.textContent).join();
+			};
 			return {
 				stub: [...p.querySelectorAll('.label, .comma')].map((e) => e.textContent).join(''),
 				refs: [...p.querySelectorAll('.label')].map((l) => getComputedStyle(l).color),
@@ -79,9 +85,10 @@ for (const [screen, viewport] of Object.entries({ desktop: { width: 1280, height
 				inRow: box(p).top >= row.top && box(p).bottom <= row.bottom,
 				/** Neither line is cut, and both are inside the pill. */
 				fits: lines.every((l) => l.scrollWidth <= l.clientWidth && box(l).top >= box(p).top && box(l).bottom <= box(p).bottom),
-				/** How much of the pill's height its lines take. */
-				filled: lines.reduce((sum, l) => sum + box(l).height, 0) / box(p).height,
 				window: picture && box(picture).height,
+				/** The time above the picture and the duration below it, on its center and clear of the rim. */
+				above: picture && over(-1),
+				under: picture && over(1),
 				/** Each block's colors: none is the bare baseline, several a multi-state's stripes. */
 				blocks: picture ? [...picture.children].map((i) => [...new Set(i.style.background.match(/rgb\([^)]*\)/g))]) : null,
 				dot: !!picture?.querySelector('.dot'),
@@ -89,14 +96,14 @@ for (const [screen, viewport] of Object.entries({ desktop: { width: 1280, height
 				main: look.backgroundImage === 'none' ? [look.backgroundColor] : [...new Set(look.backgroundImage.match(/rgb\([^)]*\)/g))],
 				rim: getComputedStyle(p, '::after').boxShadow.match(/rgba?\([^)]*\)/g)[1],
 				fill: p.style.getPropertyValue('--pill'),
-				words: p.querySelector('.said > span').textContent,
-				when: p.querySelector('.when').textContent
+				words: lines[0].textContent,
+				below: lines[1]?.textContent ?? ''
 			};
 		});
 	}
 
 	describe(screen, () => {
-		test('one entry: its ref, a picture 36px tall in a pill of 48 in the states’ own colors, and its two lines, for each kind', async (t) => {
+		test('one entry: its ref, a picture in the states’ own colors under its time and over its duration, and its field and state, for each kind', async (t) => {
 			await seeded(async ({ page }, at, all) => {
 				const colors = Object.fromEntries(
 					Object.entries(all).map(([f, states]) => [f, Object.fromEntries(Object.entries(states).map(([s, c]) => [s, rgb(c)]))])
@@ -104,39 +111,41 @@ for (const [screen, viewport] of Object.entries({ desktop: { width: 1280, height
 				const { coffee, sleep, activity, run, body } = colors;
 				const parallel = [body.vertical, body.sit];
 				assert.equal(new Set([activity.work, activity.lunch, activity.field, body.walk, body.lie, body.field, ...parallel]).size, 8);
-				// `was`: the pill's width at 375px before da_klr7u6jb.
+				// `was`: the pill's width at 375px before da_jjy4z2ma.
 				const cases = [
-					['coffee', '15:05', { was: 202, blocks: [[coffee.field]], dot: true, words: 'coffee', when: '15:05' }],
-					['sleep', '01:00', { was: 225, blocks: [[], [sleep.field]], words: 'sleep on', when: '01:00' }],
-					['sleep', '07:00', { was: 236, blocks: [[sleep.field], []], words: 'sleep off', when: '07:00' }],
-					['activity', '12:30', { blocks: [[activity.work], [activity.lunch]], main: [activity.lunch], words: 'activity', when: 'lunch 12:30' }],
-					['run', '15:30', { was: 226, blocks: [[], [run.field], []], words: 'run on', when: '15:30 ←90m' }],
-					['body', '16:00', { was: 236, blocks: [[], [body.walk]], main: [body.walk], words: 'body', when: 'walk 16:00' }],
-					['body', '17:00', { was: 328, blocks: [[body.walk], parallel, [body.walk]], words: 'body vertical,sit', when: '17:00 ←3m' }],
-					['body', '18:00', { was: 328, blocks: [[body.walk], parallel], main: parallel, words: 'body', when: 'vertical,sit 18:00' }],
-					['body', '19:00', { blocks: [parallel, [body.lie], parallel], words: 'body lie', when: '19:00 ←5m' }]
+					['coffee', '15:05', { was: 152, blocks: [[coffee.field]], dot: true, words: 'coffee' }],
+					['sleep', '01:00', { was: 180, blocks: [[], [sleep.field]], words: 'sleep', below: 'on' }],
+					['sleep', '07:00', { was: 189, blocks: [[sleep.field], []], words: 'sleep', below: 'off' }],
+					['activity', '12:30', { was: 191, blocks: [[activity.work], [activity.lunch]], main: [activity.lunch], words: 'activity', below: 'lunch' }],
+					['run', '15:30', { was: 183, blocks: [[], [run.field], []], words: 'run', below: 'on', under: '←90m' }],
+					['body', '16:00', { was: 183, blocks: [[], [body.walk]], main: [body.walk], words: 'body', below: 'walk' }],
+					['body', '17:00', { was: 252, blocks: [[body.walk], parallel, [body.walk]], words: 'body', below: 'vertical,sit', under: '←3m' }],
+					['body', '18:00', { was: 250, blocks: [[body.walk], parallel], main: parallel, words: 'body', below: 'vertical,sit' }],
+					['body', '19:00', { was: 174, blocks: [parallel, [body.lie], parallel], words: 'body', below: 'lie', under: '←5m' }]
 				];
 				const refs = JSON.parse((await page.evaluate(() => window.datum.runQuiet(['ids', '--ref', '--json']))).stdout);
-				for (const [field, clock, { was = Infinity, ...want }] of cases) {
+				for (const [field, clock, { was, ...want }] of cases) {
 					const hid = at(field, clock);
 					const seen = await pillOf(page, [hid]);
 					const stub = Object.keys(refs).find((r) => refs[r] === hid);
 					const wanted = {
 						dot: false,
+						below: '',
+						above: clock,
+						under: '',
 						main: [colors[field].field],
 						rim: want.main ? colors[field].field : 'rgba(0, 0, 0, 0)',
 						...want,
 						stub,
 						height: 48,
-						window: 36,
+						window: want.under ? 20 : 30,
 						inRow: true,
 						fits: true,
 						fill: all[field].field
 					};
 					assert.deepEqual(Object.fromEntries(Object.keys(wanted).map((k) => [k, seen[k]])), wanted, `${field} ${clock}`);
-					if (was < Infinity) t.diagnostic(`${field} ${clock}: ${Math.round(seen.width)}px wide, ${was} before`);
+					t.diagnostic(`${field} ${clock}: ${Math.round(seen.width)}px wide, ${was} before`);
 					assert.ok(seen.width < was, `${field} ${clock} is ${seen.width}px wide, ${was} before`);
-					assert.ok(seen.filled > 0.75, `${field} ${clock}'s lines fill ${seen.filled} of its height`);
 					if (process.env.DATUM_SHOTS) await page.locator('.prompt-bar').screenshot({ path: `${process.env.DATUM_SHOTS}/${screen}-${field}-${clock.slice(0, 2)}.png` });
 				}
 			});
@@ -164,13 +173,13 @@ for (const [screen, viewport] of Object.entries({ desktop: { width: 1280, height
 				const three = await pillOf(page, [at('run', '15:30'), at('coffee', '15:05'), at('activity', '12:30')]);
 				assert.equal(await page.locator(PILL).count(), 1);
 				assert.deepEqual(
-					[three.stub, three.blocks, three.words, three.when, three.fill, three.height],
+					[three.stub, three.blocks, three.words, three.below, three.fill, three.height],
 					['_5, _6, _7', null, 'run, coffee, activity', '12:30 – 15:30', 'var(--ink)', 48]
 				);
 				assert.equal(new Set(three.refs).size, 3);
 
 				const cups = await pillOf(page, [at('coffee', '08:12'), at('coffee', '10:40'), at('coffee', '15:05')]);
-				assert.deepEqual([cups.blocks, cups.words, cups.when, cups.fill], [null, 'coffee ×3', '08:12, 10:40, 15:05', colors.coffee.field]);
+				assert.deepEqual([cups.blocks, cups.words, cups.below, cups.fill], [null, 'coffee ×3', '08:12, 10:40, 15:05', colors.coffee.field]);
 
 				// A ref drops its own entry; the words take the pill away.
 				await page.locator(`${PILL} button.remove`).first().click();
