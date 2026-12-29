@@ -77,8 +77,8 @@ count, first (`fieldbasics.test.mjs`, da_of9w066u).
 A web test's `getByRole` skips what is `aria-hidden` or `display: none`, never what is only `inert`: a box kept on screen
 inert for a slide out is found beside its successor, so the app marks it `aria-hidden` too (the leaving bar, da_j2a70qai).
 
-The bar's output strip runs newest first from its left, by Open CLI and Clear (da_y1ey0y09): in a web test the newest is
-`.group:first-child`, and the older commands mount behind it, on the right.
+The bar's output strip runs newest first from its right end, `direction: rtl` (da_s9g93cv5): in a web test the newest is
+`.group:first-child`, the older commands mount behind it, on the left, and `scrollLeft` is 0 at the newest, negative before it.
 
 A web test that answers a read through `setRunner` after a reload loses to a widget that asks it as it mounts: `readOnly`
 (`sync status`) is asked once a database, and Collect asks on mount. Boot on a `desk` without that widget (da_mn7qoa2c).

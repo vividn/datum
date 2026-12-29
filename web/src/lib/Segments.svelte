@@ -9,7 +9,8 @@
 <script lang="ts">
 	import { quartOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
-	import type { Pill as Chosen } from '#lib/bar.ts';
+	import { get } from 'svelte/store';
+	import { sweeping, type Pill as Chosen } from '#lib/bar.ts';
 	import Pill from '#lib/Pill.svelte';
 
 	let { pills, closes, disabled }: { pills: Chosen[]; closes?: () => void; disabled?: boolean } = $props();
@@ -17,7 +18,8 @@
 	/** As long as the bar's own slide (`SLIDE_MS`, routes/+layout.svelte), and eased about as it is. */
 	const SLIDE_MS = 200;
 	function slide(node: HTMLElement, _: undefined, { direction }: { direction: string }) {
-		if (closes || prefersReducedMotion.current) return { duration: 0 };
+		// Run, it goes with the line it headed (`sweep`).
+		if (closes || prefersReducedMotion.current || (direction === 'out' && get(sweeping))) return { duration: 0 };
 		const rest = parseFloat(getComputedStyle(node).marginLeft);
 		const width = node.offsetWidth;
 		// A state chosen with its field comes in after it.

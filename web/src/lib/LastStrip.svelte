@@ -6,6 +6,7 @@
 	It is plain, in the output section's shade, empty too (da_su5inevc), vividn, 2026-12-24: «the just entered data still
 	appears below the input bar. Let's turn that bar the slightly lighter shade like we use for the output bar». The rough
 	patch it was is over the time controls (PaneFrame.svelte), and no swipe here changes the page.
+	Both stand at its right end, and a new one sweeps in from there as the line that ran sweeps out over it (da_s9g93cv5).
 	A flick up anywhere on it opens the output, which covers it (da_dkv7xpp7, PromptBar.svelte).
 
 	At its left, THE FIELD AS A FILTER (da_ljl0j4av) while an entry is selected and the field is context (`roleOf`,
@@ -16,7 +17,7 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fly } from 'svelte/transition';
 	import { act } from '#lib/act.ts';
-	import { ACTION_MS, ERROR_MS, marks, pills } from '#lib/bar.ts';
+	import { ACTION_MS, ERROR_MS, marks, pills, SWEEP_MS } from '#lib/bar.ts';
 	import { roleOf } from '#lib/commands.ts';
 	import { REFUSED_UNDO, undoable, undoNewest, undoRefused } from '#lib/layout/engine.ts';
 	import { grip } from '#lib/grip.ts';
@@ -29,6 +30,11 @@
 	let { inert = false }: { inert?: boolean } = $props();
 
 	const context = $derived($pills.filter((p) => roleOf(p, $pills) === 'context'));
+	/** The last answer the strip has had, drawn or under the open output, which closing does not sweep in again. */
+	let had = $marks;
+	$effect(() => void (had = $marks));
+	const arrive = (node: HTMLElement) =>
+		fly(node, { x: '100%', opacity: 1, duration: had === $marks || prefersReducedMotion.current ? 0 : SWEEP_MS });
 	/** Down from the bar, and back up to it. */
 	const drop = () => ({ y: '-100%', duration: prefersReducedMotion.current ? 0 : 200 });
 </script>
@@ -38,9 +44,9 @@
 		<span class="filter" in:fly={drop()} out:fly={drop()}><Pill {pill} context /></span>
 	{/each}
 	{#if $marks && !context.length && !$output && !$inLog && !$outputless}
-		<!-- Keyed on the object, so a second command restarts the fade. -->
+		<!-- Keyed on the object, so a second command restarts the fade; `global`, as the first makes the `if` too. -->
 		{#key $marks}
-			<div class="last" style="--fade: {$marks.failed ? ERROR_MS : ACTION_MS}ms">
+			<div class="last" in:arrive|global style="--fade: {$marks.failed ? ERROR_MS : ACTION_MS}ms">
 				<OutputTab />
 				{#if $undoable}
 					<button
@@ -75,6 +81,7 @@
 			--ground: var(--output-ground);
 			background: var(--ground);
 			touch-action: none;
+			overflow-x: clip;
 		}
 
 		/* Under the open output, which covers it. */
@@ -96,6 +103,7 @@
 		min-width: 0;
 		z-index: 5;
 		display: flex;
+		justify-content: flex-end;
 		gap: 0.4rem;
 		padding-inline-end: 0.4rem;
 		animation: mark-fade var(--fade) ease-out forwards;
@@ -108,7 +116,7 @@
 		min-width: 0;
 		max-width: none;
 		height: 100%;
-		border-width: 0 1px 0 0;
+		border-width: 0 0 0 1px;
 		border-radius: 0;
 	}
 

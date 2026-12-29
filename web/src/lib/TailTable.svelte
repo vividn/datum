@@ -130,13 +130,14 @@
 -->
 <script lang="ts">
 	import { onDestroy, tick, untrack } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import { ansiSpans, type AnsiSpan } from './ansi.js';
 	import AnsiText from './AnsiText.svelte';
 	import StateCell from './StateCell.svelte';
 	import EntrySheet from './EntrySheet.svelte';
 	import { entryActs } from './entryActs.js';
 	import { fieldPill, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
-	import { fields } from './layout/engine.js';
+	import { fields, gone } from './layout/engine.js';
 	import { knowReadOnly, readOnly } from './readonly.js';
 	import { act } from './act.js';
 	import { ICONS } from './layout/icons.js';
@@ -697,7 +698,42 @@
 			const cells = Object.fromEntries(table.columns.map((column) => [column.key, column.cells[i] ?? '']));
 			const spans = Object.fromEntries(Object.entries(cells).map(([key, cell]) => [key, ansiSpans(cell)]));
 			return { hid: row.hid, time: row.time, cells, spans, row };
-		});
+		}).filter(stands);
+	}
+
+	/** Not taken away by the last write: a listing read before it still has the row. */
+	function stands(row: Shown): boolean {
+		return !isSelected($gone, row.hid);
+	}
+
+	/** How long the rows around a deleted one take to close over it. */
+	const CLOSE_MS = 150;
+
+	/**
+	 * A deleted row goes with the echo that says so, and those around it close over it (da_s9g93cv5), vividn,
+	 * 2026-12-29: «It should immediately disappear from tail (or have a very quick selection animation where the entries
+	 * around it collapse it)». The cells move and not the rows, whose places the scroll is read from.
+	 */
+	$effect.pre(() => {
+		if ($gone.length) untrack(() => void close());
+	});
+	async function close(): Promise<void> {
+		const next = rows.filter(stands);
+		if (!tbody || !scroller || next.length === rows.length) return;
+		const { top, bottom, height } = scroller.getBoundingClientRect();
+		const were = new Map([...tbody.rows].map((tr) => [tr.dataset.hid, tr.getBoundingClientRect().top]));
+		const homed = atHome(), a = anchor((hid) => next.some((row) => row.hid === hid));
+		rows = next;
+		await tick();
+		if (!homed || !home()) await keep(a);
+		await tick();
+		if (prefersReducedMotion.current || !tbody) return;
+		for (const tr of tbody.rows) {
+			const now = tr.getBoundingClientRect().top;
+			const by = (were.get(tr.dataset.hid) ?? now) - now;
+			if (by && now > top - height && now < bottom)
+				for (const cell of tr.cells) cell.animate({ transform: [`translateY(${by}px)`, 'none'] }, { duration: CLOSE_MS, easing: 'ease-out' });
+		}
 	}
 
 	/**

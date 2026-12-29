@@ -1,4 +1,4 @@
-// The bar's output as a strip of commands, the newest at the left (da_y1ey0y09).
+// The bar's output as a strip of commands, the newest at the right (da_s9g93cv5).
 // One of 3 files split from bar.test.mjs by topic, so each stays well inside
 // test.mjs's 300 s file cap (da-5rpcr); the helpers they share are
 // support/bar.mjs.
@@ -34,7 +34,7 @@ const launchable = new Map(
 // Some commands produce multiple documents, so these appear side by side, so
 // make sure that it is clear where the boundaries between different commands
 // are. As new outputs are appended, animate the old ones sliding to the left».
-describe('the output is a strip of commands, the newest at the left', () => {
+describe('the output is a strip of commands, the newest at the right', () => {
 	/** The strip as drawn: what it shows, and each group's command, box, documents and rule, oldest first. */
 	const strip = (page) =>
 		page.locator(`${BAR} .roll`).evaluate(async (roll) => {
@@ -50,7 +50,7 @@ describe('the output is a strip of commands, the newest at the left', () => {
 			};
 			return {
 				view: span(roll),
-				atEnd: roll.scrollLeft <= 2,
+				atEnd: roll.scrollLeft >= -2,
 				groups: [...roll.querySelectorAll('.group')].reverse().map((g) => ({
 					line: g.querySelector('.echo').innerText.replace(/^❯ /, ''),
 					...span(g),
@@ -74,9 +74,8 @@ describe('the output is a strip of commands, the newest at the left', () => {
 		});
 	const inView = (s, g) => g.left >= s.view.left - 1 && g.right <= s.view.right + 1;
 
-	// vividn, 2026-12-21: «reverse the order, so the buttons and the most recent entries are on the left side to
-	// match the tab going over there».
-	test('commands in a row: newest to oldest, left to right, the newest in view, and the old ones slid right', async () => {
+	// vividn, 2026-12-29: «flip again the expanded output bar to be right aligned instead of left aligned».
+	test('commands in a row: oldest to newest, left to right, the newest in view, and the old ones slid left', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await watchSlides(page);
@@ -90,14 +89,14 @@ describe('the output is a strip of commands, the newest at the left', () => {
 			const s = await strip(page);
 			assert.deepEqual(s.groups.map((g) => g.line), lines.slice(-s.groups.length));
 			for (let i = 1; i < s.groups.length; i += 1)
-				assert.ok(s.groups[i].right <= s.groups[i - 1].left, `${s.groups[i].line} is not left of ${s.groups[i - 1].line}`);
+				assert.ok(s.groups[i].left >= s.groups[i - 1].right, `${s.groups[i].line} is not right of ${s.groups[i - 1].line}`);
 			// Five do not fit a phone, so the row rests at its newest end.
-			assert.ok(s.groups[0].right > s.view.right, 'the strip never overflowed — nothing to prove');
+			assert.ok(s.groups[0].left < s.view.left, 'the strip never overflowed — nothing to prove');
 			assert.ok(s.atEnd, 'the strip is not at its newest end');
 			assert.ok(inView(s, s.groups.at(-1)), `the newest is out of view: ${JSON.stringify(s)}`);
-			// Each arrival played the old ones sliding right, from the left.
+			// Each arrival played the old ones sliding left, from the right.
 			for (const slide of await page.evaluate(() => window.__slides))
-				assert.ok(parseFloat(/translateX\((-?[\d.]+)px\)/.exec(slide)[1]) < 0, slide);
+				assert.ok(parseFloat(/translateX\((-?[\d.]+)px\)/.exec(slide)[1]) > 0, slide);
 			assert.deepEqual(app.errors, []);
 		}, PHONE);
 	});
@@ -507,8 +506,8 @@ describe('the output is a strip of commands, the newest at the left', () => {
 				const [g, next] = document.querySelectorAll('.prompt-bar .group');
 				return {
 					first: first.slide.playState,
-					moved: -parseFloat(/translateX\((-?[\d.]+)px\)/.exec(second.from)[1]),
-					room: g.getBoundingClientRect().width + parseFloat(getComputedStyle(next).marginLeft)
+					moved: parseFloat(/translateX\((-?[\d.]+)px\)/.exec(second.from)[1]),
+					room: g.getBoundingClientRect().width + parseFloat(getComputedStyle(next).marginRight)
 				};
 			});
 			assert.equal(read.first, 'idle', 'the slide in flight was left playing');
@@ -595,12 +594,12 @@ describe('the output is a strip of commands, the newest at the left', () => {
 			assert.equal(both.docs.length, 2, 'the two documents are not in one group');
 			for (const doc of both.docs) assert.ok(doc.left >= both.frame.left && doc.right <= both.frame.right, 'a document is outside its frame');
 			assert.ok(both.docs[1].left >= both.docs[0].right, 'the documents are not side by side');
-			// The boundary: the next command's frame, before the first of this
+			// The boundary: the next command's frame, past the last of this
 			// one's documents, and its time at the top of the row beside it.
 			assert.equal(next.line, 'occur water');
 			assert.ok(next.rule >= 1, 'no frame around the next command');
-			assert.ok(next.frame.right < both.frame.left, 'the two frames touch');
-			assert.ok(next.right < both.docs[0].left, 'the next group ends inside this one');
+			assert.ok(next.frame.left > both.frame.right, 'the two frames touch');
+			assert.ok(next.left > both.docs[1].right, 'the next group begins inside this one');
 			assert.ok(next.head >= 0 && next.head < 8, `the next command's head is not at the top: ${next.head}`);
 			assert.deepEqual(app.errors, []);
 		});
@@ -609,7 +608,7 @@ describe('the output is a strip of commands, the newest at the left', () => {
 	// vividn, 2026-11-09: «logging something or doing something that causes a
 	// new CLI entry to be made should scroll the output section over to the far
 	// right (if you've panned back into the past) so that you can see the new
-	// entry come in» (da-4fy4c). The far left since da_y1ey0y09: the newest's end.
+	// entry come in» (da-4fy4c).
 	test('scrolled back, the older commands mount and the reader stays put; a new command takes the strip to its end, with its slide', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
@@ -627,14 +626,14 @@ describe('the output is a strip of commands, the newest at the left', () => {
 				.catch(() => {});
 			assert.ok((await groups()) < lines.length, `all ${lines.length} commands were mounted at the end`);
 
-			// Back to the oldest end of what is mounted, the right, as a finger or a wheel would
+			// Back to the oldest end of what is mounted, the left, as a finger or a wheel would
 			// scroll: more mount behind it, and the group the reader was at stays where it was.
 			const roll = page.locator(`${BAR} .roll`);
 			await strip(page); // at rest: the last arrival's slide is a transform
 			const held = await roll.evaluate(async (el) => {
 				const count = () => el.querySelectorAll('.group').length;
 				const was = count();
-				el.scrollTo({ left: el.scrollWidth });
+				el.scrollTo({ left: -el.scrollWidth });
 				const first = el.querySelector('.group:first-child');
 				const left = first.getBoundingClientRect().left;
 				for (let i = 0; i < 120 && count() === was; i += 1) await new Promise((r) => requestAnimationFrame(r));
@@ -647,13 +646,13 @@ describe('the output is a strip of commands, the newest at the left', () => {
 			// kept on the group they were at, so it takes another to reach the first.
 			for (let i = 0; i < 10 && (await strip(page)).groups[0].line !== 'occur coffee'; i += 1) {
 				const was = await groups();
-				await roll.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+				await roll.evaluate((el) => el.scrollTo({ left: -el.scrollWidth }));
 				await page.waitForFunction((was) => document.querySelectorAll('.prompt-bar .group').length > was, was);
 			}
-			await roll.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+			await roll.evaluate((el) => el.scrollTo({ left: -el.scrollWidth }));
 			await page.waitForFunction(() => {
 				const el = document.querySelector('.prompt-bar .roll');
-				return el.scrollLeft >= el.scrollWidth - el.clientWidth - 1;
+				return -el.scrollLeft >= el.scrollWidth - el.clientWidth - 1;
 			});
 			const back = await strip(page);
 			assert.deepEqual(back.groups.map((g) => g.line), lines);
@@ -732,8 +731,8 @@ describe('the output is a strip of commands, the newest at the left', () => {
 				assert.ok(Math.abs(ends[0].box.left - out.x) < 4, `not at the output's left end: ${JSON.stringify([out, ends[0].box])}`);
 				assert.ok(ends[0].box.top >= out.y - 0.5 && ends[1].box.bottom <= out.y + out.height + 0.5, `not on the output section: ${JSON.stringify([out, ends])}`);
 				assert.ok(ends[0].box.height + ends[1].box.height > out.height - 10, `not half the section each: ${JSON.stringify([out, ends])}`);
-				const groups = await page.locator(`${BAR} .group`).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left));
-				assert.ok(Math.min(...groups) >= ends[0].box.right - 0.5, `the newest stands under them: ${groups} before ${ends[0].box.right}`);
+				const newest = await page.locator(OUT).boundingBox();
+				assert.ok(newest.x >= ends[0].box.right - 0.5, `the newest stands under them: ${newest.x} before ${ends[0].box.right}`);
 
 				await page.getByRole('button', { name: 'hold to clear' }).click({ delay: 4500 });
 				await page.waitForFunction(() => !document.querySelector('.echo'));
@@ -835,10 +834,10 @@ describe('the output is a strip of commands, the newest at the left', () => {
 			const roll = page.locator(`${BAR} .roll`);
 			/** The strip at rest at its newest end, or `back` px short of it. */
 			const place = async (back = 0) => {
-				await roll.evaluate((el, back) => el.scrollTo({ left: back }), back);
+				await roll.evaluate((el, back) => el.scrollTo({ left: -back }), back);
 				await page.waitForFunction((back) => {
 					const el = document.querySelector('.prompt-bar .roll');
-					return Math.abs(back - el.scrollLeft) <= 2 && !el.querySelector('.track').getAnimations().length;
+					return Math.abs(back + el.scrollLeft) <= 2 && !el.querySelector('.track').getAnimations().length;
 				}, back);
 			};
 			await place();
@@ -1000,7 +999,7 @@ describe('the output is a strip of commands, the newest at the left', () => {
 			await page.locator(`${BAR} .roll`).evaluate(async (roll) => {
 				// The strip mounts its older groups as it is scrolled to them.
 				for (let i = 0; i < 20 && !/occur tea/.test(roll.innerText); i += 1) {
-					roll.scrollLeft = roll.scrollWidth;
+					roll.scrollLeft = -roll.scrollWidth;
 					await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 				}
 			});
@@ -1068,7 +1067,7 @@ describe('the output is a strip of commands, the newest at the left', () => {
 			await app.reload();
 			await page.locator(`${BAR} .roll`).evaluate(async (roll) => {
 				for (let i = 0; i < 20 && !/occur tea/.test(roll.innerText); i += 1) {
-					roll.scrollLeft = roll.scrollWidth;
+					roll.scrollLeft = -roll.scrollWidth;
 					await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 				}
 			});

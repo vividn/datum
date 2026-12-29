@@ -1098,9 +1098,9 @@ function app(page, errors, query, clean, internal) {
 		/**
 		 * Watch the bar's ghost from BEFORE a press, so a test reads the
 		 * ghost it showed even when it is already gone (da-ehpe5): the
-		 * ghost lives GHOST_MS from the press, and a loaded runner can take
-		 * longer than that to land the press (1490ms seen), so a wait begun
-		 * after it waits 30s for a ghost that came and went.
+		 * ghost lives from the press till the command answers, which can be
+		 * less than a round trip here, so a wait begun after it waits 30s for
+		 * a ghost that came and went.
 		 *
 		 * Hands back `saw(line)`, which waits for a ghost reading `line`
 		 * and answers every moment a ghost was in the page: its `line`, the
@@ -1108,10 +1108,8 @@ function app(page, errors, query, clean, internal) {
 		 * many ghosts were up (`count`) — and `look`, what the ghost element
 		 * was as it was INSERTED, read once per element (da-vp0qc): `nth`
 		 * says which element, `shade` its colour beside the box's `typed`
-		 * and `placeholder`, `animations` and `age` its fade, `fade` that
-		 * fade's opacity sought to 350 and 700ms and its `total`, `echoes`
-		 * the CLI widget's echo count then. Seeking puts the fade back where it
-		 * was, in the same task, so nothing is drawn of it.
+		 * and `placeholder`, `animations` how many it plays, `echoes` the CLI
+		 * widget's echo count then.
 		 */
 		async watchGhosts() {
 			await page.evaluate(() => {
@@ -1120,24 +1118,14 @@ function app(page, errors, query, clean, internal) {
 				const looks = new WeakMap();
 				let nth = 0;
 				const lookOf = (ghost, input) => {
-					const fades = ghost.getAnimations();
-					const [fade] = fades;
-					const look = {
+					return {
 						nth: ++nth,
 						shade: getComputedStyle(ghost).color,
 						typed: getComputedStyle(input).color,
 						placeholder: getComputedStyle(input, '::placeholder').color,
-						animations: fades.length,
-						age: fade?.currentTime ?? 0,
+						animations: ghost.getAnimations().length,
 						echoes: document.querySelectorAll('.cli .echo').length
 					};
-					if (fade?.currentTime != null) {
-						const was = fade.currentTime;
-						const at = (ms) => ((fade.currentTime = ms), Number(getComputedStyle(ghost).opacity));
-						look.fade = { 350: at(350), 700: at(700), total: fade.effect.getComputedTiming().endTime };
-						fade.currentTime = was;
-					}
-					return look;
 				};
 				window.__datumGhostWatch = new MutationObserver(() => {
 					const ghost = document.querySelector('.prompt-bar .ghost');

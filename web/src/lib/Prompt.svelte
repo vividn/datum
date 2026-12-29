@@ -30,12 +30,10 @@
 	`starting…` stays: that one says STATE, not example, and the box takes
 	input under it all the same, run once datum is ready (da-xlbte).
 
-	`ghost` is a command the reader did not type, shown for about a second
-	where the placeholder was and fading out of it (da-jprg). A span over
-	the box rather than the placeholder itself because Firefox animates
-	neither a transition nor a keyframe on `::placeholder` — measured
-	2026-09-14 on chromium 1223, webkit 2336 and firefox 1538, where only
-	the first two interpolate. It is never the input's value: the box is
+	`ghost` is a command the reader did not type, shown where the placeholder
+	was from the press till it answers (da-jprg), when it and the pills that
+	went with it sweep out to the right (`sweep`, #lib/bar.ts, da_s9g93cv5).
+	It is never the input's value: the box is
 	the reader's, and the moment they touch a key the ghost is gone.
 
 	THE PILLS ride just after the typed text (da-xfa4). vividn: "move the -t
@@ -47,7 +45,7 @@
 	width comes from a hidden MIRROR span in the box's own font, which
 	every engine can measure. The mirror carries the ghost's line while a
 	ghost is up, so the pills are part of the ghost and go back leftward
-	when it fades. Each instance measures its OWN text, so a widget's pills
+	when it goes. Each instance measures its OWN text, so a widget's pills
 	sit past what was typed in the widget.
 
 	THE PILLS ARE ELEMENTS OF THE LINE (da-0eqgg). vividn, 2026-11-06: «you
@@ -134,7 +132,6 @@
 		removePill,
 		role as barRole,
 		segments,
-		spent,
 		submitLine,
 		text,
 		typed as words,
@@ -642,23 +639,6 @@
 		}
 	}
 
-	/**
-	 * A spent pill fades on its ghost's own clock (da-d7ndh). The delay of
-	 * `-age` says where the ghost was when the press landed, but each
-	 * animation starts at the next frame it gets, and on a loaded CI runner
-	 * that left the pill 53ms behind its ghost. Taking the ghost's start
-	 * time leaves nothing to drift. A ghost just drawn has none until its
-	 * animation is ready, so the pill waits for that: left to start by itself
-	 * it began up to 200ms behind (da_43wrgj63). A ghost gone first rejects.
-	 * With no ghost up, or no motion (no animations at all), the delay stands.
-	 */
-	function withGhost(node: HTMLElement): void {
-		const ghost = node.closest('.run')?.querySelector('.ghost')?.getAnimations()[0];
-		const fade = node.getAnimations()[0];
-		if (!fade || !ghost) return;
-		fade.effect?.updateTiming({ delay: 0 });
-		ghost.ready.then(() => (fade.startTime = ghost.startTime), () => {});
-	}
 </script>
 
 <!-- A word of a field's with keys, where the caret is not: its key's box, or plain text. -->
@@ -736,8 +716,7 @@
 		<!-- The box's own font, out of the flow and out of the way: only its
 		     width is wanted. -->
 		<span class="mirror" aria-hidden="true" bind:clientWidth={textWidth}>{mirrored}</span>
-		<!-- Keyed on the object, so a second press restarts the fade rather
-		     than joining the first one's. Hidden while there is anything in
+		<!-- Hidden while there is anything in
 		     the box: the ghost has the placeholder's slot and nothing else. -->
 		<!-- The key frames, drawn over the text by a copy of it: only the
 		     outlines and a default's ghost are seen. One line, so no
@@ -747,9 +726,7 @@
 			<span class="frames" aria-hidden="true"><span>{#each pieces as piece}{#if piece.frame}<span class="frame" class:required={piece.frame.required} data-key={piece.frame.name}>{piece.text}{#if piece.frame === trailing}<span class="default">{trailing.default}</span>{/if}</span>{:else}{piece.text}{/if}{/each}</span></span>
 		{/if}
 		{#if $ghost && !$text && !$words}
-			{#key $ghost}
-				<span class="ghost" aria-hidden="true">{$ghost.line}</span>
-			{/key}
+			<span class="ghost" aria-hidden="true">{$ghost.line}</span>
 		{/if}
 		{#each $segments as segment, i}
 			{#if i !== seat && i >= heads.length && !(tokens && i === base)}
@@ -794,19 +771,6 @@
 				onpointerdown={(event) => (event.preventDefault(), keyboard(), void moveTo(base, segOf(base).length))}><span></span></span
 			>
 		{/if}
-		<span class="slot" style:order={2 * args.length + 1}>
-			<!-- Spent, not live: no × and no lock, out of the argv and out of
-			     the time cursor, fading with the ghost of the command it went
-			     into. A different class for a different thing, so a reader of
-			     `.pill` — a test included — is never handed one. A field and
-			     its state slide out instead (Segments.svelte). -->
-			{#each $spent.filter((p) => !bubbled(p) && p.kind !== 'field' && p.kind !== 'state') as pill (pill.id)}
-				<span class="spent {pill.kind}" style:--pill={pill.color} style:animation-delay="-{pill.age}ms"
-					use:withGhost
-					>{pill.text}</span
-				>
-			{/each}
-		</span>
 		</span>
 	</span>
 	<!-- SEND (da-1pzwl): Enter without a keyboard. vividn: «Let's add a
@@ -1048,8 +1012,7 @@
 	/* Where the placeholder is, in the placeholder's font — the same
 	   position, no second row, no layout shift — and out of the way of the
 	   caret and of a click. It arrives near the brightness of a typed line
-	   (vividn: "a slightly dimmed version") and fades to nothing: arriving
-	   dim and fading dimmer is a change too small to read. */
+	   (vividn: "a slightly dimmed version"). */
 	.ghost {
 		position: absolute;
 		inset: 0;
@@ -1060,7 +1023,6 @@
 		pointer-events: none;
 		color: var(--ink);
 		font-size: var(--input-font);
-		animation: ghost-fade 1s forwards;
 	}
 
 	/* The copy the frames are drawn on: the box's text, where the box has
@@ -1199,78 +1161,7 @@
 		font-size: var(--input-font);
 	}
 
-	/* SOLID, and the size of what is typed beside them. vividn, on the
-	   deployed build: "We need to make the pills much more prominent, they
-	   are almost invisible right now. Solid background color… increase
-	   their font size to be the same as the input bar." So the kind's
-	   colour — the colour the outline used to be — FILLS the pill and the
-	   page's own ground is the ink on it (`--page`'s contract), which is
-	   the one pairing the palette already names.
-
-	   `--pill` is that colour, and the only thing a kind sets: the fill,
-	   the ink and the locked ring are all derived from it here, so a new
-	   kind stays one line. */
-	.spent {
-		--pill: var(--accent);
-		display: inline-flex;
-		align-items: center;
-		border: none;
-		border-radius: 999px;
-		color: var(--page);
-		background: var(--pill);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: var(--input-font);
-		line-height: 1;
-		white-space: nowrap;
-	}
-
-	.spent {
-		gap: 0.3em;
-		padding: 0.25rem 0.55rem;
-		pointer-events: none;
-		opacity: 0.6;
-		animation: spent-fade 1s forwards;
-	}
-
-	/* HELD, then gone (da-jrozq). vividn: "stay fully opaque for 250-500 ms,
-	   and then quickly fade rather than starting to fade immediately". So
-	   400ms at full strength and an ease-in over the rest, which keeps it
-	   near full and drops it at the end. The SHAPE only: the whole is still
-	   GHOST_MS (#lib/bar.ts), which the timers taking it away keep to. */
-	@keyframes ghost-fade {
-		0%,
-		40% {
-			opacity: 1;
-			animation-timing-function: ease-in;
-		}
-		100% {
-			opacity: 0;
-		}
-	}
-
-	/* From the spent pill's own opacity, not from 1: it is a receipt
-	   fading, and it never brightens on its way out. The ghost's shape, so
-	   the two go together — and a pill spent after the press joins the
-	   ghost part-way through: on the ghost's own clock (`withGhost`),
-	   or by a negative delay of its `age` when no ghost is up. */
-	@keyframes spent-fade {
-		0%,
-		40% {
-			opacity: 0.6;
-			animation-timing-function: ease-in;
-		}
-		100% {
-			opacity: 0;
-		}
-	}
-
-	/* No fade for a reader who asked for no motion: it is shown, and the
-	   store's own timer takes it away at the same moment (#lib/bar.ts). */
 	@media (prefers-reduced-motion: reduce) {
-		.ghost,
-		.spent {
-			animation: none;
-		}
 		input.easing {
 			transition: none;
 		}
