@@ -26,7 +26,9 @@ pub fn run_cli(args: &[&str], db: &Db) -> anyhow::Result<()> {
 /// `datum` as a child process, kept off the runner's own files: HOME is a
 /// scratch dir of this test's own (by its thread, so a test's spawns share
 /// one identity), and DATUM_DB, DATUM_HOME, DATUM_CONFIG_HOME and the XDG
-/// dirs are unset, so they derive from it, or from a HOME the test sets. A
+/// dirs are unset, so they derive from it, or from a HOME the test sets. No
+/// one listens at its DATUM_SYNC_PKARR, so none reads or writes the real
+/// relays (da_pvx4o1wo): a test that needs one names its [`pkarr::Relay`]. A
 /// test's own `.env()` after this wins. Every spawn of the binary goes
 /// through here; `main.rs`'s `every_spawn_has_a_scratch_home` refuses a
 /// bare one (da_3gbkx9tn).
@@ -41,7 +43,8 @@ pub fn datum() -> std::process::Command {
         .join(name);
     let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_datum"));
     std::fs::create_dir_all(&home).unwrap();
-    c.env("HOME", home);
+    c.env("HOME", home)
+        .env("DATUM_SYNC_PKARR", "http://127.0.0.1:9/pkarr");
     for key in [
         "DATUM_DB",
         "DATUM_HOME",

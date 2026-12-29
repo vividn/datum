@@ -771,6 +771,16 @@ fn a_device_signed_in_lists_the_chains_devices_and_vault_with_no_member_online()
     assert!(why.contains("needs your passkey"), "{why}");
 }
 
+/// A copy's commands reach no real pkarr relay unless a test names one
+/// (da_pvx4o1wo).
+#[test]
+fn a_fresh_copy_names_a_loopback_pkarr_relay() {
+    let c = Copy::new().cmd(&["sync"]);
+    let relay = c.get_envs().find(|(k, _)| *k == "DATUM_SYNC_PKARR");
+    let relay = relay.and_then(|(_, v)| v?.to_str()).unwrap_or_default();
+    assert!(relay.starts_with("http://127.0.0.1:"), "{relay:?}");
+}
+
 /// The account door (da_ir81dq4s, docs/sync-vault.md §1.8): a device signed in
 /// by passkey, holding only a pending join, reads the vault's bundles with the
 /// member that pushed them offline, and admits itself by the account key
