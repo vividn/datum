@@ -434,5 +434,15 @@ test('sees no list', () => assert.equal(process.env.DATUM_TEST_ONLY ?? process.e
 		assert.doesNotMatch(out, /other\.test\.mjs/);
 		assert.equal(code, 0, out);
 		assert.equal(readFileSync(ran, 'utf8'), 'tests/picked.test.mjs\n');
+		assert.doesNotMatch(out, /expected to fail/);
+	});
+
+	test("a fail-before list says its files run on the PR's parent and are expected to fail there", (t) => {
+		const dir = join(mkdtempSync(join(tmpdir(), 'datum-only-')), 'fail-before-web');
+		t.after(() => rmSync(dirname(dir), { recursive: true, force: true }));
+		mkdirSync(dir);
+		writeFileSync(join(dir, 'only'), 'tests/picked.test.mjs\n');
+		const { out } = suite({ 'picked.test.mjs': always }, '', { DATUM_TEST_ONLY: join(dir, 'only') });
+		assert.match(out, /^test: fail-before: these run on the PR's parent, where they are expected to fail/m);
 	});
 });

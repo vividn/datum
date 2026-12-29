@@ -253,6 +253,8 @@ const only = onlyList && new Set(readFileSync(onlyList, 'utf8').split('\n').filt
 const selected = all.filter((f) => !only || only.has(f));
 const files = shardFiles(selected, shard, known);
 if (only) console.log(`test: ${selected.length} of ${all.length} files, the ones this change reaches (${onlyList})`);
+// The list scripts/fail-before.sh writes: its timeouts read as a red in a running job's log (da_rfan81vj).
+if (only && /fail-before-web\/only$/.test(onlyList)) console.log("test: fail-before: these run on the PR's parent, where they are expected to fail; nothing here is a red");
 if (process.env.DATUM_TEST_COVERAGE) {
 	// Absolute, for the processes a test spawns somewhere else.
 	process.env.DATUM_TEST_COVERAGE = resolve(process.env.DATUM_TEST_COVERAGE);
