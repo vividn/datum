@@ -545,7 +545,21 @@ fn time_forms_the_docs_call_equal_write_the_same_row() {
             format!("on g at=2026-01-05T10:00 {d}"),
             format!("on g -t 2026-01-05T10:00 {d}"),
         );
+        // da_m6365nue: beside a day the key is that day's clock, in any order.
+        let clock = format!("on g -d 2026-01-05 -t 10:00 {d}");
+        assert!(cell(&clock).is_ok(), "{clock}");
+        same(format!("on g -d 2026-01-05 at=10:00 {d}"), clock.clone());
+        same(format!("on g -d 2026-01-05 {d} at=10:00"), clock.clone());
+        same(format!("on g -d 2026-01-05 at=\"10:00\" {d}"), clock);
+        for day in ["-d 2026-01-05", "-D"] {
+            let refused = format!("on g {day} -t now {d}");
+            same(format!("on g {day} at=now {d}"), refused);
+        }
     }
+    // A null is no duration, so a whole day takes it.
+    let bare = cell("on g -d 2026-01-05");
+    assert!(bare.is_ok(), "{bare:?}");
+    assert_eq!(cell("on g -d 2026-01-05 dur=null"), bare);
     for d in ON_A_DAY {
         let day = format!("on g -t 2026-01-05 {d}");
         same(format!("on g -d 2026-01-05 {d}"), day.clone());
@@ -560,7 +574,7 @@ fn time_forms_the_docs_call_equal_write_the_same_row() {
     for d in ["", "dur=30m", "dur=+30m", "dur=+11h", "dur=0"] {
         same(format!("on g at=now {d}"), format!("on g -t now {d}"));
         same(format!("on g at=-2h {d}"), format!("on g -t -2h {d}"));
-        // Quoted, the key is read later, by a parse of its own.
+        // Quoted, the key reads the same.
         same(format!("on g at=\"now\" {d}"), format!("on g -t now {d}"));
         same(format!("on g at=\"-2h\" {d}"), format!("on g -t -2h {d}"));
         same(

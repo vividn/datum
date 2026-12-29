@@ -233,35 +233,32 @@ pub(super) fn infer_typed_value(
             }),
         };
     }
+    // Quoted, an `at=` is read as a time all the same.
+    let value = match path {
+        "at" => value.trim_matches('"'),
+        _ => value,
+    };
     // da-johpu: the flags alone are a day and the key alone a shift, of the
     // midnight that day is stored as. So the two are asked as one line, the
-    // key one more `-t`; quoted, it is read as one all the same.
+    // key one more `-t`.
     if let (true, Some(flags)) = (path == "at", compat.time_flags) {
-        let value = value.trim_matches('"');
         let key = parse_time(value, time_ctx(compat));
         if let (Ok(flags), Ok(key)) = (flags.builder_anchored(TimeCtx::now()), key) {
             let names_day = key.date.is_some();
-            flags.with_time_arg(key).shift_needs_clock()?;
-            // da_tz9b1sq2: a key naming a day is that whole day, as `-t` is.
-            if let (true, Some((day, _))) = (names_day, instant(value, compat, false)) {
+            let line = flags.with_time_arg(key).shift_needs_clock()?;
+            // da_tz9b1sq2: a key naming a day is that whole day, as `-t` is,
+            // and so is one that leaves the flags' day without a clock (`now`).
+            let whole = names_day || line.is_only_date();
+            if let (true, Some((day, _))) = (whole, instant(value, compat, false)) {
                 let mut day = day.to_v2_json();
                 day["day"] = true.into();
                 return Ok(Some(day));
             }
         }
     }
-    // da-s6ech: a full-day time takes a duration in whole days alone, by
-    // the slot, `dur=` or an alias's `-k dur=`: `outside -D 3d` is three
-    // days, and `start walk -y 13:00`, a mistyped `-t`, is no 13h day.
-    if let (true, Some(flags)) = (path == "dur", compat.time_flags) {
-        let only_date = flags
-            .builder(TimeCtx::now())
-            .is_ok_and(|b| b.is_only_date());
-        if only_date && value != "null" && !is_whole_days(value) {
-            return Err(ParseError::InvalidTime(format!(
-                "a full-day time takes a duration in days; {value} is not"
-            )));
-        }
+    // da-s6ech: held to whole days once the line's time is known.
+    if let (true, Some(part_day)) = (path == "dur", compat.part_day) {
+        part_day.replace((!is_whole_days(value)).then(|| value.to_string()));
     }
     // da-job98: a wall time a fall-back night repeats is two instants, and
     // which is the person's to say, as of `-t` (da-6i7l1).

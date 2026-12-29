@@ -34,6 +34,7 @@ mod accumulate;
 mod classify;
 mod coerce;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
@@ -43,7 +44,7 @@ use crate::input::consolidate_keys::consolidate_keys;
 use crate::input::flag_registry::{FlagAction, FlagSpec};
 use crate::input::flexible_positional::FlexibleTarget;
 use crate::input::TimeArgs;
-use crate::time::DatumTime;
+use crate::time::{DatumTime, TimeCtx};
 
 use accumulate::alter_datum_data;
 pub use classify::split_key_value;
@@ -239,6 +240,8 @@ pub(crate) struct Compat<'a> {
     /// A joined remainder holding words after `--`: an untyped key stores it
     /// as the text typed.
     pub(crate) verbatim: bool,
+    /// Where a `dur` that is no count of whole days is left, as typed.
+    pub(crate) part_day: Option<&'a RefCell<Option<String>>>,
 }
 
 /// Resolve `DataArgs` into the final `DatumData` object.
@@ -265,7 +268,9 @@ pub const COMMAND_CHANGES: &[&str] = &[
 /// own (v2's `changeDatumCommand`). The data already read stays; a `switch`
 /// clears the state for the words after it to fill.
 pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String>)> {
+    let part_day = RefCell::default();
     let compat = Compat {
+        part_day: Some(&part_day),
         base: args.base.as_ref(),
         time_flags: args.time_flags.as_ref(),
         types: Some(&args.types),
@@ -522,6 +527,24 @@ pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String
             for rem in &remainder_data {
                 alter_datum_data(&mut datum_data, rkey, Some(rem), None, true, false, compat)?;
             }
+        }
+    }
+
+    // da-s6ech: a full-day time takes a duration in whole days alone, by
+    // the slot, `dur=` or an alias's `-k dur=`: `outside -D 3d` is three
+    // days, and `start walk -y 13:00`, a mistyped `-t`, is no 13h day.
+    // da_m6365nue: an `at=` key, before `dur=` or after, has the say `-t` has.
+    if let (Some(value), Some(flags)) = (part_day.take(), &args.time_flags) {
+        let full_day = match datum_data.get("at") {
+            Some(at) if !at.is_null() => at["day"] == true,
+            _ => flags
+                .builder(TimeCtx::now())
+                .is_ok_and(|b| b.is_only_date()),
+        };
+        if full_day {
+            return Err(ParseError::InvalidTime(format!(
+                "a full-day time takes a duration in days; {value} is not"
+            )));
         }
     }
 
