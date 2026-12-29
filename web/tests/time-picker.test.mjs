@@ -24,8 +24,8 @@ const says = (page, want) => until(() => pills(page), (p) => p.join() === want.j
 const iso = (page, back) => page.evaluate((back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), back);
 const setTime = (page, h, m) => page.evaluate(([h, m]) => window.datum.cursor.set(new Date(new Date().setHours(h, m, 0, 0))), [h, m]);
 const shoot = (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/time-menu-${name}.png` });
-/** Slid all the way up. */
-const risen = (page) => page.locator(MENU).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+/** Slid all the way up: Svelte runs an empty animation before the slide, so wait until none is left, not for those there now. */
+const risen = (page) => page.waitForFunction((menu) => !document.querySelector(menu).getAnimations().length, MENU);
 const closed = (page) => page.locator(MENU).waitFor({ state: 'detached' });
 
 for (const [name, how] of [['phone', PHONE], ['wide', WIDE]]) {
