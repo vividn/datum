@@ -8,11 +8,10 @@
 // and what a field's sections, opened from its page, write on its spec.
 //
 // The claim that rots if nobody watches it is the first one: the five
-// glyphs are the CLI's, not the web's. `track_action_label` in
-// crates/datum-core/src/track.rs paints `ATTEND●`/`▬`/`▨`/`¢`/`▤` where a
-// SINGLE document names itself — the write echo and `get` — so a pictogram
-// here that drifted from it would teach the wrong shape for the field's
-// rows. The test below ends one field's ignoring per verb through the real CLI and reads the glyph back out of `get --show json`.
+// glyphs are the CLI's, not the web's. `kind_symbol` in
+// crates/datum-core/src/track.rs, which a field with no symbol of its own
+// draws, so a pictogram here that drifted from it would teach the wrong shape
+// for the field's rows. On/off's ■ is ahead of the CLI's until da_vdfdy831. The test below ends one field's ignoring per verb through the real CLI and reads the glyph back out of `get --show json`.
 // Not out of `tail`: a table names no action at all (da-ftg8p), because a
 // column only a declaration fills re-lays-out every row around it.
 
@@ -20,7 +19,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import {
-	cycle, declareArgv, editedSpec, GLYPHS, keyRows, modeOf, specArgv, stateRows, trackLabel, VERBS, kindAsked, wide
+	cycle, declareArgv, editedSpec, GLYPHS, keyRows, modeOf, specArgv, stateRows, VERBS, kindAsked, wide
 } from '../src/lib/track.ts';
 import { stripAnsi } from './support/tail.mjs';
 import { rested } from './support/layout.mjs';
@@ -317,8 +316,8 @@ describe('in the app', () => {
 
 	// The claim this file exists for. One field per verb, declared through
 	// the real CLI, and the action cell `tail` paints for each declaration
-	// read back: the web's table has to BE those five glyphs.
-	test('the five pictograms are the glyphs the CLI prints for the row each one writes', async () => {
+	// read back: the web's table has to BE those glyphs, on/off's aside.
+	test('the pictograms are the glyphs the CLI prints for the row each one writes, but on/off’s until da_vdfdy831', async () => {
 		await withApp(async (app) => {
 			for (const { verb } of VERBS) await app.run(declareArgv(`f_${verb}`, { verb, color: '', description: '', states: [] }));
 			// Declared, none has a row; the one that ends an ignoring names itself (da_d2hmrs7h).
@@ -328,8 +327,8 @@ describe('in the app', () => {
 			await app.clock.forward(1000);
 			await app.run(['attend', fields]);
 			for (const { verb, glyph } of VERBS) {
-				assert.equal(await actionWord(app, `f_${verb}`), `ATTEND${glyph}`, `the ${verb} pictogram is not the CLI's`);
-				assert.equal(trackLabel(verb), `ATTEND${glyph}`);
+				if (verb === 'start') assert.equal(glyph, '■');
+				assert.equal(await actionWord(app, `f_${verb}`), `ATTEND${verb === 'start' ? '▬' : glyph}`, `the ${verb} pictogram is not the CLI's`);
 			}
 			// And the table names none of them: no `action` column at all.
 			const { columns } = await app.tailRows();

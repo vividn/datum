@@ -121,11 +121,12 @@ describe('the icons', () => {
 		assert.equal(iconOf({ name: 'db backup', label: 'backup', press: 'backups' }), ICONS.db);
 	});
 
-	test('a verb wears the glyph the CLI prints for the row it writes', () => {
+	test('a verb wears its kind\'s glyph, and off the empty square to on\'s filled one', () => {
 		// track.ts's table is the one track.test.mjs holds to the CLI's render; every kind has its button (da-0cf4z).
 		const command = { occur: 'moment', start: 'on', switch: 'change', add: 'record', allday: 'allday' };
 		assert.deepEqual(TRACK_VERBS.map((v) => v.verb).filter((verb) => !(verb in command)), [], 'a kind with no button');
 		for (const { verb, glyph } of TRACK_VERBS) assert.equal(ICONS[command[verb]], glyph, verb);
+		assert.deepEqual([ICONS.on, ICONS.off], ['■', '□']);
 	});
 });
 

@@ -42,6 +42,9 @@ test("a field's page: the tail, its log, alias and entry buttons, and the foot b
 
 			await open('sleep');
 			assert.deepEqual(await listed('data-log'), ['off', 'on']);
+			const markOf = (log) => page.locator(`${W} [data-log="${log}"] button`).getAttribute('data-glyph');
+			assert.deepEqual([await markOf('on'), await markOf('off')], ['■', '□']);
+			assert.equal(await page.locator(`${W} [data-kind="start"] .glyph`).innerText(), '■', 'the ON/OFF kind');
 			// da_aehsgw3w: no Entries; the configure buttons after the actions; the default (sleep is on: off) primary and largest.
 			assert.equal(await page.locator(`${W} [data-configure="entries"]`).count(), 0);
 			assert.deepEqual(
@@ -170,7 +173,7 @@ test('the primary button: at the left, its face the symbol, its name the field a
 			await named('coffee now');
 
 			await open('sleep');
-			assert.equal(await primary.getAttribute('data-glyph'), '▬', 'off, a press turns it on');
+			assert.equal(await primary.getAttribute('data-glyph'), '■', 'off, a press turns it on');
 			await named('sleep now');
 			await step('dur').click();
 			await named('sleep now');

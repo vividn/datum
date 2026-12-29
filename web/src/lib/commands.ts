@@ -148,8 +148,8 @@ export const ENTRY_COMMANDS = ['update', 'retime', 'delete', 'get', 'history', '
  * name of the command beneath them».
  *
  * One character is a GLYPH, drawn as text: a log command's is the CLI's own, so
- * the button shows the shape the row it writes will show (`ATTEND●`/`▬`/
- * `▨`/`¢`/`▤` in datum-core's track.rs; `■` is the end of a `▬`). No two share
+ * the button shows its kind's symbol (`kind_symbol` in datum-core's track.rs);
+ * off's is on's square, empty (vividn, 2026-12-29). No two share
  * a mark; a subcommand wears its command's. Anything longer is the path of
  * a 16×16 line DRAWING, for the shapes no font every device carries.
  * Undo's is UndoIcon.svelte's, on a 24×24 box, which draws it wherever undo is.
@@ -157,8 +157,8 @@ export const ENTRY_COMMANDS = ['update', 'retime', 'delete', 'get', 'history', '
 export const ICONS: Record<string, string> = {
 	undo: UNDO_MARK.paths.map((p) => p.d).join(''),
 	moment: '●',
-	on: '▬',
-	off: '■',
+	on: '■',
+	off: '□',
 	change: '▨',
 	record: '¢',
 	allday: '▤',

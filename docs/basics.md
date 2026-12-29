@@ -30,7 +30,7 @@ Data come in a few kinds, by how they relate to time:
   timeline. Moments have no state and no duration, but can store extra data. Ex. medication, alarm, weight, coffee
 
   ![coffee, a moment: four dots on one working day](img/kind-moment.svg)
-- ▬ **on/off**: on/off data have just 2 states, true and false. Represented by blocks of a single color on the
+- ■ **on/off**: on/off data have just 2 states, true and false. Represented by blocks of a single color on the
   timeline. For things that happen for a while and then stop happening. Ex. sleep, screentime, work
 
   ![screentime, on/off: blocks where the screen is on, gaps where it is off](img/kind-onoff.svg)

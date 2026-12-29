@@ -7,11 +7,10 @@
 // look like, and what answering one runs — or, on a field that already
 // has a spec, what saving the edited one runs (da-ci85o).
 //
-// The GLYPHS are the CLI's, not the web's: `track_action_label` in
-// crates/datum-core/src/track.rs paints `ATTEND●`/`▬`/`▨`/`¢`/`▤` beside the row
-// that ends a field's ignoring on every surface that has an action column, so a pictogram
-// here that drifted from it would teach the wrong shape for the field's
-// rows. `tests/track.test.mjs` runs all five through
+// The GLYPHS are the CLI's, not the web's: `kind_symbol` in
+// crates/datum-core/src/track.rs, which a field with no symbol of its own draws,
+// so a pictogram here that drifted from it would teach the wrong shape for the
+// field's rows. `tests/track.test.mjs` runs all five through
 // the real CLI and holds this table to what it renders.
 //
 // Pure, and away from the markup as `fields.ts` is: node loads this file
@@ -27,7 +26,7 @@ export type Verb = 'occur' | 'start' | 'switch' | 'add' | 'allday';
 /** One of the five, as the modal draws it. */
 export interface VerbChoice {
 	verb: Verb;
-	/** The glyph the CLI prints after `ATTEND` for a field declared this way. */
+	/** The glyph the CLI draws for a field declared this way. */
 	glyph: string;
 	/** The kind's name, the glossary's (AGENTS.md), the one a newcomer chooses by (da-fu29p), shared with the tutorial's games and docs/basics.md. */
 	what: string;
@@ -43,7 +42,7 @@ export interface VerbChoice {
  */
 export const VERBS: VerbChoice[] = [
 	{ verb: 'occur', glyph: '●', what: 'moment', label: 'MOMENT', line: 'a point in time' },
-	{ verb: 'start', glyph: '▬', what: 'on/off', label: 'ON/OFF', line: 'events that start and stop' },
+	{ verb: 'start', glyph: '■', what: 'on/off', label: 'ON/OFF', line: 'events that start and stop' },
 	{ verb: 'switch', glyph: '▨', what: 'change', label: 'CHANGE', line: 'transition through distinct states' },
 	{ verb: 'add', glyph: '¢', what: 'record', label: 'RECORD', line: 'values with no time attached' },
 	{ verb: 'allday', glyph: '▤', what: 'all day', label: 'ALLDAY', line: 'single value for an entire day' }
@@ -118,10 +117,6 @@ export interface Premade {
 /** `example` as `choice` gives it: what a tap on one of its choices fills the form with. */
 export const chosen = (example: Example, choice?: string): Example =>
 	choice && example.choices?.[choice] ? { ...example, ...example.choices[choice] } : example;
-
-/** The action word the CLI prints for the row that ends the ignoring of a field declared with `verb`. */
-export const trackLabel = (verb: Verb): string =>
-	`ATTEND${VERBS.find((v) => v.verb === verb)?.glyph ?? ''}`;
 
 /** One state row of Appearance: a state, its colour, what it means and its glyph (empty for none). */
 export interface StateRow {

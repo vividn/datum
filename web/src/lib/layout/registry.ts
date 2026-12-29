@@ -907,7 +907,7 @@ At the foot, a field of your own: type its name and press **setup**, or Enter. W
 
 ## Its kind
 
-Five buttons choose what logging the field makes: **●** moment, a point in time; **▬** on/off, events that start and stop; **▨** change, transition through distinct states; **¢** record, values with no time attached; **▤** all day, single value for an entire day.
+Five buttons choose what logging the field makes: **●** moment, a point in time; **■** on/off, events that start and stop; **▨** change, transition through distinct states; **¢** record, values with no time attached; **▤** all day, single value for an entire day.
 
 ## A field's page
 
