@@ -32,14 +32,14 @@ web() {
     git checkout -q -f --detach "$parent" && cp -r "$out/lay/." . || return 1
     cd web && pnpm install --frozen-lockfile || return 1
     # The run's exit says nothing here (its build makes the parent's module):
-    # its closing table does, `<secs> s <mark> tests/<file>`, a space for a
+    # its `slowest first` table does, `<secs> s <mark> tests/<file>`, a space for a
     # pass, ↻ for a retry's, ✗ for a fail. A file it skips (a debug widget's) or
     # that never completed has no row.
     DATUM_TEST_ONLY="$out/only" DATUM_TEST_BAIL=0 pnpm test 2>&1 | tee "$out/log"
     grep -q 'slowest first' "$out/log" || return 1
     while read -r st f; do
         t=${f#web/}
-        mark=$(awk -v t="$t" '$2 == "s" && $NF == t { print (NF == 3 ? "pass" : $3) }' "$out/log")
+        mark=$(awk -v t="$t" '/^test: / { on = /slowest first/ } on && $2 == "s" && $NF == t { print (NF == 3 ? "pass" : $3) }' "$out/log")
         if [ "$st" = A ]; then why=added; else why=changed; fi
         case $mark in
             pass) mark=passes ;;

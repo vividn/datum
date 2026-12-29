@@ -1,5 +1,5 @@
 //! scripts/fail-before.sh's web half (da_s8nla3ax) on a fixture repo whose `pnpm
-//! test` only prints the runner's closing table: each file is named with its own
+//! test` only prints the runner's closing tables: each file is named with its own
 //! outcome, so one the parent's run skipped never reads as one that failed.
 
 use std::os::unix::fs::PermissionsExt;
@@ -35,6 +35,10 @@ fn each_web_file_is_named_with_its_outcome_on_the_parent() {
          echo '    12.3 s ✗ tests/fails.test.mjs'\n\
          echo '     2.0 s ↻ tests/retried.test.mjs'\n\
          echo '     1.0 s   tests/passes.test.mjs'\n\
+         echo 'test: 1 s of 15 s of file walls outside top-level tests (…), the largest first:'\n\
+         echo '     0.3 s outside tests/fails.test.mjs'\n\
+         echo '     0.2 s outside tests/retried.test.mjs'\n\
+         echo '     0.1 s outside tests/passes.test.mjs'\n\
          exit 1\n",
     );
     std::fs::set_permissions(dir.join("bin/pnpm"), std::fs::Permissions::from_mode(0o755)).unwrap();
