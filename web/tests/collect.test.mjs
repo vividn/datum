@@ -237,7 +237,7 @@ describe('collect', () => {
 			await page.locator(`${VIEW} [data-open-field="coffee"]`).waitFor();
 			assert.equal(await page.locator(`${VIEW} [data-state]`).count(), 0);
 			// A moment has no off: its pill, which is back (da-dswuc), alone on the first row.
-			assert.deepEqual(await page.locator(`${VIEW} .spot.open[data-role="head"] button`).allInnerTexts(), ['coffee\n×']);
+			assert.deepEqual(await page.locator(`${VIEW} .spot.open[data-role="head"] button`).allInnerTexts(), ['coffee']);
 			assert.equal(await page.locator(`${VIEW} .spot.open[data-role="head"] .pill.field button`).count(), 1);
 			assert.deepEqual(await page.locator(`${DRAWER} .panel button`).allInnerTexts(), ['+ data']);
 			const [strip, view] = await Promise.all([`${WIDGET} [data-strip]`, VIEW].map((s) => page.locator(s).first().boundingBox()));

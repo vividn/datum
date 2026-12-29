@@ -602,11 +602,11 @@ export interface Opened {
  * left, the top one of a tie, so they fill column by column and a row fallen
  * behind takes two narrow ones. An outlined item keeps `gap` clear inside its
  * outline on each side, as the active section does. `end` is the right edge of
- * the furthest. A first item taller than `rowH` (`h`, its words wrapped) takes
+ * the furthest. A first item taller than `rowH` (`h`) takes
  * that much more height at the top.
  */
 export function opened(items: Opening[], o: { height: number; rowH: number; gap: number }): { stands: Opened[]; end: number } {
-	// A first item wrapped onto more lines (da_l7v7psqb) is that much taller, and every other item stands that much lower.
+	// A first item taller than a row (da_l7v7psqb, da_37iind1m) puts the rows under it that much lower, and its own row's items at its middle.
 	const over = Math.max(0, (items[0]?.h ?? o.rowH) - o.rowH);
 	const height = o.height - over;
 	const n = Math.max(1, Math.floor((height + o.gap) / (o.rowH + o.gap)));
@@ -615,7 +615,7 @@ export function opened(items: Opening[], o: { height: number; rowH: number; gap:
 	const stands = items.map((item, i): Opened => {
 		const row = i === 0 ? 0 : ends.indexOf(Math.min(...ends));
 		const [left, pad] = [ends[row], item.outlined ? o.gap : 0];
-		const top = row * pitch + (pitch - o.rowH) / 2 + (i === 0 ? 0 : over);
+		const top = row * pitch + (pitch - o.rowH) / 2 + (i === 0 ? 0 : row ? over : over / 2);
 		const h = o.rowH + (i === 0 ? over : 0);
 		ends[row] = left + item.w + 2 * pad + o.gap;
 		const outline = item.outlined ? `M${left} ${top - o.gap / 2}H${left + item.w + 2 * pad}V${top + h + o.gap / 2}H${left}Z` : null;

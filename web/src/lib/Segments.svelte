@@ -2,6 +2,9 @@
 	THE BAR'S FIRST SECTIONS (da_ljl0j4av): the chosen field, flush at the left edge and the bar's full height, and its
 	state after it at 90%, starting under the field's point. They slide in from the left and back out; the look and
 	vividn's words are Pill.svelte's. Which pills these are is the line's to say (`head`, Prompt.svelte).
+
+	Collect heads an open field's rows with them too, smaller (da_37iind1m): with `closes` a press on the field is that,
+	the state is the one it is in, shown and not pressed, and neither slides.
 -->
 <script lang="ts">
 	import { quartOut } from 'svelte/easing';
@@ -9,12 +12,12 @@
 	import type { Pill as Chosen } from '#lib/bar.ts';
 	import Pill from '#lib/Pill.svelte';
 
-	let { pills }: { pills: Chosen[] } = $props();
+	let { pills, closes, disabled }: { pills: Chosen[]; closes?: () => void; disabled?: boolean } = $props();
 
 	/** As long as the bar's own slide (`SLIDE_MS`, routes/+layout.svelte), and eased about as it is. */
 	const SLIDE_MS = 200;
 	function slide(node: HTMLElement, _: undefined, { direction }: { direction: string }) {
-		if (prefersReducedMotion.current) return { duration: 0 };
+		if (closes || prefersReducedMotion.current) return { duration: 0 };
 		const rest = parseFloat(getComputedStyle(node).marginLeft);
 		const width = node.offsetWidth;
 		// A state chosen with its field comes in after it.
@@ -24,7 +27,14 @@
 </script>
 
 <span class="segments"
-	>{#each pills as pill (pill.id)}<span class="link" in:slide out:slide><Pill {pill} pointed /></span>{/each}</span
+	>{#each pills as pill (pill.id)}{@const field = !!closes && pill.kind === 'field'}{@const still = !!closes && !field}<span
+			class="link"
+			data-back={field ? '' : undefined}
+			data-open-field={field ? pill.text : undefined}
+			data-current={still ? '' : undefined}
+			in:slide
+			out:slide><Pill {pill} pointed closes={field ? closes : undefined} {still} {disabled} /></span
+		>{/each}</span
 >
 
 <style>

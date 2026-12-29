@@ -105,7 +105,7 @@ laid out the same way.
   scroll (text and pills are ONE strip in one scrollport, `.field` and
   `.run` in Prompt.svelte). A chosen field is no pill there but the row's first section, flush left and its full height
   with a pointed end, its state the second at 90%, round, and its keys boxes after them, solid where required
-  (`Segments.svelte`, da_ljl0j4av); words typed before it stand before it, so the bar as shown is what runs. While an
+  (`Segments.svelte`, da_ljl0j4av; an open field in Collect heads its rows with the same two at 80%, da_37iind1m); words typed before it stand before it, so the bar as shown is what runs. While an
   entry is selected the field is a filter chip in the strip under the bar (`LastStrip.svelte`), on a wide screen before
   the box; the output is the last command's result as one
   section per document (`+N` opens a modal when they do not fit), each

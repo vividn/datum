@@ -2,7 +2,8 @@
 // 2026-11-10: «Show the pill that is creating that view right now (like field
 // or hid), with an x on it. then in the state selection view, you don't need
 // to display both back and a field indicator, just the field pill. 2 birds»,
-// and «yes, tapping the pill anywhere closes it».
+// and «yes, tapping the pill anywhere closes it». A field's is the bar's segment
+// since da_37iind1m, with no ×.
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,17 +43,17 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 	describe(screen, () => {
 		const press = (locator) => (screen === 'phone' ? locator.tap() : locator.click());
 
-		test("a field's view stands under the field's pill with its ×, no back and no name beside it; a press on its word or its × closes it", async () => {
+		test("a field's view stands under the field's segment with no ×, no back and no name beside it; a press on its word or beside it closes it", async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				await seeded(app);
-				for (const part of ['.label', '.x']) {
+				for (const part of ['.label', 'button']) {
 					// Pressed where it stands: the rows pan sideways.
 					await page.locator(`${VIEW} [data-field="mood"]`).dispatchEvent('click');
 					await page.locator(`${VIEW} [data-state="good"]`).waitFor();
-					const pill = `${HEAD} .pill`;
+					const pill = `${HEAD} .pill.field`;
 					const [here, bar] = await Promise.all([look(page, pill), look(page, '.prompt-bar .pill.field')]);
-					assert.deepEqual({ ...here, fill: undefined }, { kind: 'field', words: 'mood', x: true, lock: false, fill: undefined });
+					assert.deepEqual({ ...here, fill: undefined }, { kind: 'field', words: 'mood', x: false, lock: false, fill: undefined });
 					assert.equal(here.fill, bar.fill, "drawn in the bar's field pill's color");
 					// Back and the field's name are the pill now, and off is a state (da-qryu8): the head holds no other button.
 					const others = await page.locator(HEAD).evaluate((h) => [...h.querySelectorAll('button')].filter((b) => !b.closest('.pill')).length);

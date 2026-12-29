@@ -57,6 +57,9 @@
 	«for the state indicator in the input bar, let's use a rounded rectangle end
 	rather than the circle end». Its press, hold and lock are any pill's.
 
+	STILL, it is shown and not pressed: the state an open field is in, in
+	collect's head row (da_37iind1m).
+
 	Its size is the command line's (`--input-font`), because beside the
 	caret that is what a pill has to read at; a caller that draws pills
 	somewhere else sets that number for itself.
@@ -89,10 +92,12 @@
 		 * no lock, since it stands for the bar's pill and is not another.
 		 */
 		closes?: () => void;
+		/** Shown alone: no button, no lock. */
+		still?: boolean;
 		disabled?: boolean;
 	}
 
-	let { pill, context = false, pointed = false, closes, disabled = false }: Props = $props();
+	let { pill, context = false, pointed = false, closes, still = false, disabled = false }: Props = $props();
 
 	const locked = $derived(!!pill.locked && !closes);
 	/** A length says `dur=25m` under a field with positional keys, `←25m` otherwise (`saysKey`, da-wdcbo). */
@@ -142,6 +147,7 @@
 	class:locked
 	class:context
 	class:pointed
+	class:still
 	class:multi={parts}
 	style:--last={parts?.at(-1)?.color}
 	style:--chars={pointed ? [...pill.text].length : undefined}
@@ -151,8 +157,8 @@
 	style:--over={entryInk}
 	data-pill={pill.id}
 	title={context ? `narrowed to ${pill.text}` : undefined}
-	use:holds={{ run: closes ? undefined : () => toggleLockPill(pill.id), still: true }}
-	>{#each sectionsOf(pill) as section, i}{#if entry && i}<span class="comma">{', '}</span>{/if}<button
+	use:holds={{ run: closes || still ? undefined : () => toggleLockPill(pill.id), still: true }}
+	>{#if still}<span class="face"><span class="label">{#if parts}<StateParts {parts} />{:else}{sectionsOf(pill)[0].text}{/if}</span></span>{:else}{#each sectionsOf(pill) as section, i}{#if entry && i}<span class="comma">{', '}</span>{/if}<button
 			type="button"
 			class="remove"
 			aria-label={closes ? `close ${pill.text}` : locked ? `locked: unlock ${pill.text}` : section.rest ? `drop ${section.text}` : `remove ${pill.text}`}
@@ -166,8 +172,8 @@
 			>{#if !section.rest}{#if drawn}<span class="window" aria-hidden="true"
 						>{#if 'dot' in drawn}<i class="dot" style:background={drawn.dot}></i>{:else}{#each drawn.blocks as block}<i style:background={block}
 								></i>{/each}{/if}</span
-					>{/if}{@render saying()}{#if closes}<span class="x" aria-hidden="true">×</span>{:else if locked}{@render lock()}{/if}{/if}</button
-		>{/each}{#if docs.length > 1}<button
+					>{/if}{@render saying()}{#if closes && !pointed}<span class="x" aria-hidden="true">×</span>{:else if locked}{@render lock()}{/if}{/if}</button
+		>{/each}{/if}{#if docs.length > 1}<button
 			type="button"
 			class="all"
 			aria-label={closes ? `close ${pill.text}` : locked ? `locked: unlock ${pill.text}` : `remove ${pill.text}`}
@@ -324,7 +330,12 @@
 		box-shadow: none;
 	}
 
-	.pill.pointed button {
+	.face {
+		display: flex;
+		align-items: center;
+	}
+
+	.pill.pointed :is(button, .face) {
 		min-width: 0;
 		height: 100%;
 		padding: 0 0.25rem 0 0.65rem;
@@ -348,7 +359,7 @@
 		border-radius: 0 0.75rem 0.75rem 0;
 	}
 
-	.pill.pointed.state button {
+	.pill.pointed.state :is(button, .face) {
 		padding: 0 0.9rem 0 calc(var(--under, 0px) + 0.35rem);
 	}
 
@@ -364,7 +375,7 @@
 		background: var(--last);
 	}
 
-	.pill.pointed.multi button {
+	.pill.pointed.multi :is(button, .face) {
 		padding-left: 0;
 	}
 
@@ -528,7 +539,7 @@
 		background: none;
 	}
 
-	.pill.pointed:hover {
+	.pill.pointed:not(.still):hover {
 		filter: brightness(0.85);
 	}
 </style>

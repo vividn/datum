@@ -48,6 +48,14 @@ describe('opened', () => {
 		assert.equal(end, GAP + 50 + 2 * GAP);
 	});
 
+	test('beside a first item taller than a row, its own row stands at its middle and the others under it', () => {
+		const { stands } = opened([{ w: 100, h: 42 }, { w: 40 }, { w: 40 }, { w: 40 }, { w: 200 }], O);
+		assert.deepEqual(stands.map((s) => s.row), [0, 1, 2, 1, 2]);
+		assert.ok(stands[1].top >= stands[0].top + 42);
+		const { stands: one } = opened([{ w: 100, h: 42 }, { w: 40 }], { ...O, height: 48 });
+		assert.equal(one[1].top + 15, one[0].top + 21);
+	});
+
 	test('a room shorter than two rows is one row', () => {
 		assert.deepEqual(opened([{ w: 10 }, { w: 10 }, { w: 10 }], { ...O, height: 40 }).stands.map((s) => s.row), [0, 0, 0]);
 	});
@@ -174,32 +182,32 @@ describe('a field opened in collect', () => {
 	before(startApp);
 	after(stopApp);
 
-	test("its first row in a dotted outline: the field's pill, which is back (da-dswuc), and the state it is in as the CLI paints it; off is the first state (da-qryu8)", async () => {
+	test("its first row is the bar's segments, not outlined: the field's, which is back (da-dswuc), and the state it is in; off is the first state (da-qryu8)", async () => {
 		await opening(['setup mood --verb switch --states false,good,bad,meh', 'switch mood bad -t 13:00'], 'mood', async (app, button) => {
 			const { page } = app;
 			await button.click();
 			await page.locator(HEAD).waitFor();
 			const parts = await page.locator(HEAD).evaluate((head) =>
-				[...head.children].map((el) => ({
-					what: ['back', 'current', 'off'].find((k) => el.hasAttribute(`data-${k}`)),
+				[...head.querySelectorAll('.segments > *')].map((el) => ({
+					what: ['back', 'current'].find((k) => el.hasAttribute(`data-${k}`)),
 					field: el.dataset.openField,
 					text: el.textContent.trim(),
 					left: el.getBoundingClientRect().left,
-					background: getComputedStyle(el.querySelector('.pill') ?? el).backgroundColor
+					color: getComputedStyle(el.querySelector('.pill')).getPropertyValue('--pill')
 				}))
 			);
 			assert.deepEqual(parts.map((p) => p.what), ['back', 'current']);
 			assert.ok(parts.every((p, i) => i === 0 || p.left > parts[i - 1].left), 'not left to right');
 			assert.equal(parts[0].field, 'mood', 'back is not the field');
-			assert.equal(parts[0].text, 'mood×');
+			assert.equal(parts[0].text, 'mood');
 			assert.equal(parts[1].text, 'bad');
 			// The colours `fields --json` resolves: the field's behind its pill, the state's behind the state.
 			const row = JSON.parse((await app.run(['fields', '--json'])).stdout).find((r) => r.field === 'mood');
 			const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
-			assert.equal(parts[0].background, rgb(row.color));
-			assert.equal(parts[1].background, rgb(row.state_colors.bad));
-			assert.equal(await page.locator(`${HEAD} [data-current]`).evaluate((el) => el.tagName), 'SPAN', 'the state it is in is a button');
-			assert.ok(await outlined(page, HEAD), 'the first row is not in the dotted outline');
+			assert.equal(parts[0].color, row.color);
+			assert.equal(parts[1].color, row.state_colors.bad);
+			assert.equal(await page.locator(`${HEAD} [data-current] button`).count(), 0, 'the state it is in is a button');
+			assert.equal(await outlined(page, HEAD), false, 'the first row is in a dotted outline');
 			// Its rows below: the spec's states, the one it is in outlined with a ! in front, the others neither.
 			assert.deepEqual(await listed(page, 'meh'), ['off', 'good', 'bad', 'meh']);
 			assert.equal(await page.locator(`${OPEN} [data-off]`).textContent(), 'off', 'off says ! while the field is on');
@@ -208,6 +216,66 @@ describe('a field opened in collect', () => {
 			assert.equal(await page.locator(`${OPEN} [data-state="bad"] [data-repeat]`).evaluate((el) => getComputedStyle(el).color), 'rgb(255, 0, 0)', 'the ! is not the repeat red');
 			assert.ok(await outlined(page, `${OPEN} [data-state="bad"]`), 'the state it is in is not outlined');
 			assert.equal(await outlined(page, `${OPEN} [data-state="good"]`), false, 'a state it is not in is outlined');
+		});
+	});
+
+	// vividn, 2026-12-29 (da_37iind1m): «let's replace the dotted line section with something that looks similar to what
+	// appears on the input bar», «though it can be a bit smaller in the collect widget than it is in the input bar».
+	for (const screen of [{ width: 375, height: 812 }, { width: 1280, height: 720 }]) {
+		test(`its first row is the bar's segments at 80%, the same shape, and a tap on the field's is back (${screen.width}x${screen.height})`, async () => {
+			const lines = ['setup mood --verb switch --states false,good,bad', 'switch mood bad -t 13:00', 'setup work --verb start', 'start work -t 14:00'];
+			await opening(lines, 'mood', async (app) => {
+				const { page } = app;
+				await page.setViewportSize(screen);
+				/** Each segment under `within`, in its own bar's or row's terms: its box, its point's, and its end's rounding. */
+				const segments = (within) =>
+					page.locator(`${within} .segments`).evaluate((el) =>
+						[...el.querySelectorAll('.pill')].map((p) => {
+							const box = (e) => e && (({ width, height }) => ({ width, height }))(e.getBoundingClientRect());
+							return { text: p.textContent, ...box(p), tip: box(p.querySelector('.tip')), end: getComputedStyle(p).borderTopRightRadius };
+						})
+					);
+				const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a}, not ${b}`);
+				for (const [field, state] of [['mood', 'bad'], ['work', 'on']]) {
+					// An on/off field opens at a hold.
+					await page.locator(`${VIEW} [data-field="${field}"]`).click({ button: field === 'work' ? 'right' : 'left' });
+					await page.locator(HEAD).waitFor();
+					// The same pair on the bar, to measure against.
+					await page.evaluate((text) => window.datum.bar.setPills([...window.datum.bar.pills(), { id: 'other', kind: 'state', text }]), state);
+					await until(() => page.evaluate(() => document.querySelectorAll('.prompt-bar .segments .pill').length === 2 && !document.getAnimations().some((a) => a.effect?.target?.closest?.('.segments'))), (still) => still);
+					const [here, bar] = [await segments(HEAD), await segments('.prompt-bar')];
+					assert.deepEqual(here.map((s) => s.text), [field, state]);
+					here.forEach((s, i) => {
+						near(s.height, 0.8 * bar[i].height, `${s.text}'s height`);
+						near(s.width, 0.8 * bar[i].width, `${s.text}'s width`);
+						assert.equal(s.end, bar[i].end, `${s.text}'s end`);
+					});
+					near(here[0].tip.width, 0.8 * bar[0].tip.width, 'the point');
+					assert.equal(await outlined(page, HEAD), false, 'the first row is in a dotted outline');
+					await page.locator(`${HEAD} .pill.field button`).click();
+					await page.locator(OPEN).waitFor({ state: 'detached' });
+				}
+			});
+		});
+	}
+
+	test('a long name in its first row is cut at half the row beside a state, and at the whole row while off', async () => {
+		const LONG = 'a_field_with_a_name_of_forty_characters_';
+		await opening([`setup ${LONG} --verb switch --states false,good`, `switch ${LONG} good -t 13:00`], LONG, async (app, button) => {
+			const { page } = app;
+			await page.setViewportSize({ width: 375, height: 812 });
+			/** The field's segment as a share of the row, a gap in from each side of the room. */
+			const share = async () => {
+				await page.locator(HEAD).waitFor();
+				return page.locator(`${HEAD} .pill.field`).evaluate((p, gap) => p.getBoundingClientRect().width / (p.closest('.room').clientWidth - 2 * gap), GAP);
+			};
+			await button.click();
+			await until(share, (s) => Math.abs(s - 0.5) < 0.01);
+			await page.locator(`${OPEN} [data-off]`).click();
+			await page.locator(OPEN).waitFor({ state: 'detached' });
+			await app.idle();
+			await button.click();
+			await until(share, (s) => Math.abs(s - 1) < 0.01);
 		});
 	});
 
@@ -297,7 +365,7 @@ describe('a field opened in collect', () => {
 			const chip = await page.locator(`${HEAD} [data-current]`).evaluate((el) => {
 				const comma = el.querySelector('.comma');
 				const under = getComputedStyle(comma, '::before');
-				return { text: el.textContent, fill: getComputedStyle(el).backgroundColor, clips: getComputedStyle(el).overflow, next: under.backgroundColor, skew: under.transform };
+				return { text: el.textContent, fill: getComputedStyle(el.querySelector('.label')).backgroundColor, clips: getComputedStyle(el.querySelector('.pill')).overflow, next: under.backgroundColor, skew: under.transform };
 			});
 			assert.deepEqual(chip, { text: 'good,bad', fill: rgb(row.state_colors.good), clips: 'hidden', next: rgb(row.state_colors.bad), skew: 'matrix(1, 0, -1, 1, 0, 0)' });
 		});

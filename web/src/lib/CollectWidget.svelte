@@ -56,9 +56,10 @@
 	(da-u7tij, vividn, 2026-11-05: «still show the now section so you can see
 	the animation right after changing states»), in the rows the fields stand
 	in at rest and at their zoom (da-r48y9, vividn, 2026-11-07: «looks and
-	behaves much more like the field view»): the first row in a dotted outline,
-	the field's pill with its × (back, da-dswuc), the state it is in painted as the CLI paints one, and off
-	where the spec allows it, a yellow `!` before it while the field is off; then
+	behaves much more like the field view»): the first row is
+	the input bar's segments, a little smaller (Segments.svelte, da_37iind1m, vividn, 2026-12-29: «let's replace the
+	dotted line section with something that looks similar to what appears on the input bar»): the field, a tap on
+	which is back, and the state it is in; then off where the spec allows it, a yellow `!` before it while the field is off; then
 	a change field's STATES, its spec's in their order and every other it has
 	used, the last used first (`datum states`), each to the row whose end is
 	furthest left (`opened`), the one it is in outlined with the `!` too. Its KEYS are a drawer on the far edge,
@@ -205,6 +206,7 @@
 	import { grammar, pressWithPills } from '#lib/layout/engine.ts';
 	import { previewOf } from './preview.js';
 	import { labelOf, withPills } from './selection.js';
+	import Segments from './Segments.svelte';
 	import StateParts from './StateParts.svelte';
 	import { shellJoin } from './shellSplit.js';
 	import {
@@ -902,8 +904,8 @@
 	// ---- a field OPEN, in collect's rows (da-r48y9) ------------------------
 	//
 	// vividn, 2026-11-07: «so that it looks and behaves much more like the field
-	// view»: its first row in a dotted outline, the field's pill (back), the state it
-	// is in as the CLI paints one, and off where the spec allows it; then the
+	// view»: its first row the bar's segments, the field (back) and the state it
+	// is in (da_37iind1m); then off where the spec allows it, the
 	// spec's states in its order, and every other it has used, most recent
 	// first, placed as the fields are (`opened`).
 
@@ -979,7 +981,7 @@
 		const keys = picking ? ['open', ...stated.map((s) => `o:${s}`)] : [];
 		// The first row may wrap where the room is narrow (da_l7v7psqb): its height is its own, and the states' rows are theirs.
 		const rowH = Math.max(24, ...keys.slice(1).map((k) => sizes.get(k)?.h ?? 0));
-		const on = (i: number) => i === 0 || (!!picking && isIn(picking, stated[i - 1]));
+		const on = (i: number) => i > 0 && !!picking && isIn(picking, stated[i - 1]);
 		// The items measured, from the first: each stands where those before it put it, and one not yet where a width of 0 does, hidden.
 		const unmeasured = keys.findIndex((k) => !sizes.has(k));
 		const ready = unmeasured < 0 ? keys.length : unmeasured;
@@ -1068,6 +1070,14 @@
 	/** The open field's state now, as the transition draws it: its states, `on`, or null for off; undefined where none is known. */
 	const fromOf = (b: FieldButton): string[] | null | undefined =>
 		!b.active ? null : (b.set ?? (b.current === true ? ['on'] : b.current === undefined ? undefined : [b.current]));
+	/** The state `b` is in, one or several (da-o5jfh), as the bar's state segment. */
+	const nowPill = (b: FieldButton, states: string[]): Pill => ({
+		id: STATE_ID,
+		kind: 'state',
+		text: shellJoin([states.join(',')]),
+		sections: [{ text: states.map(named).join(',') }],
+		color: b.stateColors[states[0]] ?? b.color
+	});
 	/** The transition tapped: the states gathered logged, as a state's tap logs one. */
 	const transit = (button: FieldButton, states: string[]) => (typesKeys('change', button) ? choose(button, asOne(button, states), true) : leave(button, ['change']));
 
@@ -1291,6 +1301,8 @@
 	const fitted = $derived(rows && unit && paneH ? ((paneH + GAP) / (rows + 0.5) - GAP) / unit : 1);
 	/** The rows' zoom as drawn: `zoom`, inside the bounds whatever was stored, or a pinch's while it moves. */
 	let scale = $derived(bounded(zoom ?? fitted));
+	/** The first row's size against the input bar's (da_37iind1m, «a bit smaller»): it shrinks with the rows' zoom, and never outgrows this. */
+	const headZoom = $derived(0.8 * Math.min(1, scale));
 	/**
 	 * The fingers down on modify mode's cover, and a pinch of two of them: how far apart they began, and the
 	 * zoom then (da-l1z6h). Only there (da-xi4up, vividn, 2026-11-10: «We can allow pinch zooming when in
@@ -1565,11 +1577,9 @@
 <svelte:window onkeydown={onWindowKeyDown} onpointerup={up} onpointercancel={up} />
 
 <!-- One leg of the transition: a state, or several, each in its color as the state buttons are, off empty (null). -->
-{#snippet leg(button: FieldButton, states: string[] | null, current = false)}
+{#snippet leg(button: FieldButton, states: string[] | null)}
 	{#if states === null}<span class="leg" data-leg="off">off</span>{:else}{@const color = button.stateColors[states[0]] ?? button.color}<span
 			class="leg"
-			class:current
-			data-current={current ? '' : undefined}
 			class:multi={states.length > 1}
 			data-leg={states.join(',')}
 			style:background={color}
@@ -1752,17 +1762,18 @@
 							data-row={stand?.row}
 							style:left="{openAt(stand?.x ?? 0, key)}px"
 							style:top="{stand?.top ?? 0}px"
-							style:max-width={i ? null : `${paneW - 4 * GAP}px`}
+							style:max-width={i ? null : `${paneW - 2 * GAP}px`}
 							style:visibility={i < laid.ready ? null : 'hidden'}
 							use:sized={key}
 						>
 							{#if i === 0}
-								<!-- The first row (vividn, 2026-11-07): the field's pill, which is back and the field at once (da-dswuc, vividn, 2026-11-10: «just the field pill. 2 birds»), and the state it is in drawn as the CLI paints one, or the transition, which starts with it (da-qryu8). -->
+								<!-- The first row: the field's segment, which is back and the field at once (da-dswuc, vividn, 2026-11-10: «just the field pill. 2 birds»), and the state it is in, or the transition, which starts with it (da-qryu8). -->
 								{@const opener = $pills.find((p) => p.kind === 'field' && p.text === here.field) ?? { id: FIELD_ID, kind: 'field', text: here.field, color: here.color }}
-								<span class="opener" data-back data-open-field={here.field}><PillChip pill={opener} closes={back} {disabled} /></span>
-								<!-- One state or several (da-o5jfh), painted as the transition's legs are. -->
 								{@const now = fromOf(here)}
-								{#if now && !moving}{@render leg(here, now, true)}{/if}
+								<!-- A segment is cut at 40% of `--within` (Pill.svelte): 2.5 rows make that the whole row, 1.25 half of it, beside a state. Over `headZoom`, as `zoom` scales it too. -->
+								<span class="segs" class:alike={now && (here.stateColors[now[0]] ?? here.color) === here.color} style:zoom={headZoom} style:--within="{((paneW - 2 * GAP) * (now ? 1.25 : 2.5)) / headZoom}px"
+									><Segments pills={now && !moving ? [opener, nowPill(here, now)] : [opener]} closes={back} {disabled} /></span
+								>
 								{#if moving}
 									<!-- The transition, while a hold's states are on the bar (da-rou2i): now → them (→ back, with a length). -->
 									{@const from = fromOf(here)}
@@ -2613,10 +2624,22 @@
 		width: max-content;
 	}
 
-	/* The state it is in, painted as the CLI paints a state: its colour, the CLI's ink over it. */
-	.current {
-		padding: 0 0.3em;
-		font-size: 0.85rem;
+	/* The bar's segments, at `headZoom` of its height, and their z-indexes kept in. */
+	.segs {
+		display: flex;
+		max-width: 100%;
+		height: var(--input-height);
+		isolation: isolate;
+	}
+
+	/* A state in its field's own color, as an on/off field's on: a hairline along the point, or it is lost in it. */
+	.segs.alike :global(.pill.field) {
+		overflow: visible;
+	}
+
+	.segs.alike :global(.tip) {
+		overflow: visible;
+		filter: drop-shadow(2px 0 0 var(--page));
 	}
 
 	/* A flex box, so it is exactly its button's size and nothing of a line box. */
