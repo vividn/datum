@@ -70,7 +70,10 @@ by an import or a path (1 hop) or naming a module that imports it (2 hops; vivid
 staging reds were two hops out), those reading src/ or the build as data, the whole-page tests for any `web/src/`
 change, and those reading the whole build for a `docs/` one too (`WHOLE_PAGE`: every word a page draws, every
 file a build emits, which no import shows, da_0m700k3c), and the lists and rules above; three
-hops or more is staging's. A changed file with no reader at either is named in the PR's fail-before comment with the map's
+hops or more is staging's. Beside them run the 15 test files the map says ran the most of the functions the diff
+changes (`MAP_READERS`, da_qyjyh468), as a test that taps and reads the page names no source file; with no map on the
+`testmap` branch, or a line outside every function (a `<style>`), none.
+A double-outline sweep file (`act-taps-*`) among them runs live. A changed file with no reader at either is named in the PR's fail-before comment with the map's
 count of the tests reaching it, for a reviewer to ask for them (da_g6wye27f). `select` prints each file's hops. A `Web-Tests: all` commit trailer, or the
 `web-tests/all` label, selects by the map instead, below, or every web test file when the diff touches `crates/` too,
 to which the map has no edge (da_0chgsysg, da_odo711qe). Adding the label runs the PR's current head again, with no

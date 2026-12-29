@@ -30,7 +30,7 @@
 // doc DOC_READERS (da-ptjm7), and beside nothing else the web reads, only them, with no need of the map
 // (da-ako1r). Any `web/src/` change runs WHOLE_PAGE beside its selection, a `docs/` one READS_BUILD. A `use:act` line added or taken out under web/src, a sweep
 // test or the default layout (SWEPT) runs the double-outline sweep's files, the sweep live (da-isvl4), listed in
-// OUT_DIR/SWEEP, beside FULL too. Everything runs for any
+// OUT_DIR/SWEEP, beside FULL too; one the map ranks (MAP_READERS, below) runs live alone. Everything runs for any
 // other change that can reach the web, a `web/src/` or support file no set
 // holds, or a map missing or more than MAX_BEHIND commits behind the base.
 //
@@ -52,7 +52,9 @@
 // read src/ or the build as data (READS_TREE), and the rules and lists above.
 // A test naming a file that imports the changed one runs too (2 hops,
 // `importersOf`; vividn, 2026-12-10: two of twelve staging reds were exactly
-// two hops out). Three hops or more run on staging's full suite. A changed file with
+// two hops out). Three hops or more run on staging's full suite, but for the MAP_READERS
+// test files the map says ran the most of the changed functions (`mapReaders`, da_qyjyh468:
+// a test that only taps and reads the page names no source file). A changed file with
 // neither is named on the PR with the map's count of the tests reaching it
 // (OUT_DIR/UNNAMED, scripts/fail-before-comment.py), so a reviewer can ask for
 // the map: #2728 broke two of CliEntry.svelte's 121 on staging (da_g6wye27f).
@@ -469,6 +471,32 @@ export function narrowing(map, changedLines) {
 	};
 }
 
+/** How many of the map's top readers a PR's narrow selection adds (da_qyjyh468). */
+export const MAP_READERS = 15;
+
+/**
+ * The test files, of `tests` and not in `picked`, that the map says ran the most of the functions `changed` touches, each
+ * with why, MAP_READERS at most, ties by name: a test reaching the code through the page, by tapping and reading the
+ * screen, names no source file. `changedLines` is `narrowing`'s, already in the map's coordinates.
+ */
+export function mapReaders(map, changed, changedLines, tests, picked) {
+	const { tests: names, sets, fns } = map.functions;
+	const touched = changed
+		.map((path) => path.replace(/^web\//, ''))
+		.filter((p) => fns[p])
+		.flatMap((p) => {
+			const lines = changedLines(p);
+			return fns[p].filter(([first, last]) => lines.some((l) => first <= l && l <= last));
+		});
+	const ran = new Map();
+	for (const [, , set] of touched) for (const i of sets[set]) ran.set(names[i], (ran.get(names[i]) ?? 0) + 1);
+	return [...ran]
+		.filter(([t]) => tests.includes(t) && !picked.has(t))
+		.sort(([a, n], [b, m]) => m - n || (a < b ? -1 : 1))
+		.slice(0, MAP_READERS)
+		.map(([t, n]) => [t, `the map: ran ${n} of ${touched.length} changed functions`]);
+}
+
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 /** A source map's `mappings`, per generated line: `[column, source index, source line from 0]` in column order. */
@@ -749,7 +777,7 @@ function select(mapPath, base, out) {
 	const all = process.env.DATUM_WEB_TESTS === 'all' || trailer;
 	const everything = all && changed.some((p) => p.startsWith('crates/'));
 	if (all) console.log(`${everything ? 'every web test file' : 'by the map'}, as asked (${trailer ? 'a Web-Tests: all trailer' : 'DATUM_WEB_TESTS=all'})`);
-	else console.log("the narrow rule (da-6akb0qt1): what this PR adds or edits and the tests naming a changed file or a module importing it, up to two hops; staging's full run tests the rest (a `Web-Tests: all` trailer or the web-tests/all label selects by the map, or every file when crates/ changed, a `Web-Tests: <file>, <file>` one adds those)");
+	else console.log(`the narrow rule (da-6akb0qt1): what this PR adds or edits and the tests naming a changed file or a module importing it, up to two hops, and the ${MAP_READERS} others the map says ran the most of the changed functions; staging's full run tests the rest (a \`Web-Tests: all\` trailer or the web-tests/all label selects by the map, or every file when crates/ changed, a \`Web-Tests: <file>, <file>\` one adds those)`);
 	// Only a web change has readers to find: a crate's or a doc's reads no test file.
 	const reading = !all && changed.some((p) => p.startsWith('web/'));
 	const readers = all ? undefined : reading ? readersOf(tests, (t) => readFileSync(join(web, t), 'utf8')) : new Map();
@@ -788,6 +816,20 @@ function select(mapPath, base, out) {
 		const added = files.filter((t) => !picked.has(t));
 		for (const t of added) picked.set(t, 'a Web-Tests: trailer names it');
 		console.log(`\`Web-Tests: ${value}\` added: ${added.join(' ') || 'nothing, each was picked already'}`);
+	}
+	if (reading && map?.functions) {
+		try {
+			const top = mapReaders(map, changed, changedLines(map, base), tests, picked);
+			for (const [t, why] of top) picked.set(t, why);
+			// A sweep's file skips itself on a PR unless SWEEP is written: #2978's first reader was act-taps-dialogs, with no use:act changed.
+			const live = top.map(([t]) => t).filter((t) => SWEEP.test(t));
+			if (live.length) {
+				console.log(`the double-outline sweep's files among the map's readers run live: ${live.join(' ')}`);
+				writeFileSync(join(out, 'SWEEP'), live.map((t) => `${t}\n`).join(''));
+			}
+		} catch (e) {
+			console.log(`::warning::the map's top readers could not be read, so the narrow rule alone selects: ${e.message}`);
+		}
 	}
 	if (unnamed?.length) writeFileSync(join(out, 'UNNAMED'), unnamed.map((l) => `${l}\n`).join(''));
 	const whole = WHOLE_PAGE.filter((t) => picked.has(t));

@@ -37,10 +37,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Above this many web files a selection is treated as the whole suite. It sits
-# above every narrow-rule selection seen, 25 to 70 of 348 files over 15 PRs
+# above every narrow-rule selection seen, 25 to 70 of 348 files over 15 PRs, and
+# the 15 the test map adds to one (MAP_READERS in web/scripts/testmap.mjs)
 # (vividn, 2026-12-22: the local gate runs what CI runs): at 20 every one was over
 # it, and a can met in CI the reds its own gate had skipped (#2754).
-MAX_LOCAL_WEB_FILES=80
+MAX_LOCAL_WEB_FILES=95
 
 full="${MQ_FULL:-}"
 dry=

@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
 	DOC_READERS,
+	MAP_READERS,
 	MAX_BEHIND,
 	READS_SRC,
 	READS_TESTS,
@@ -31,6 +32,7 @@ import {
 	hunksOf,
 	linesOf,
 	linesThatCount,
+	mapReaders,
 	importersOf,
 	importsOf,
 	namedBy,
@@ -521,7 +523,7 @@ function selected(t, edit, { narrow = false, texts = {}, trailers = [''], status
 	mkdirSync(join(work, 'web/scripts'), { recursive: true });
 	copyFileSync(fileURLToPath(new URL('../scripts/testmap.mjs', import.meta.url)), join(work, 'web/scripts/testmap.mjs'));
 	for (const p of [`web/${SOURCE}`, ...paths]) put(p, TEXT);
-	for (const f of Object.keys(FILES)) put(`web/${f}`, texts[f] ?? '');
+	for (const f of Object.keys({ ...FILES, ...texts })) put(`web/${f}`, texts[f] ?? '');
 	git('add', '.');
 	git('commit', '-q', '-m', 'base');
 	const commit = git('rev-parse', 'HEAD');
@@ -645,13 +647,37 @@ test('the narrow rule runs a changed test file itself, zero hops, with the rules
 test('select runs the narrow rule unless a Web-Tests: all trailer or DATUM_WEB_TESTS=all asks for the map', (t) => {
 	const texts = { 'tests/deep.test.mjs': "import { deep } from '../src/lib/a.ts';" };
 	const edit = (s) => s.replace('return x;', 'return x + 1;');
-	const narrow = selected(t, edit, { narrow: true, texts })();
+	const near = selected(t, edit, { narrow: true, texts });
+	const narrow = near(null);
 	assert.deepEqual(narrow.tests, ['tests/deep.test.mjs']);
 	assert.match(narrow.stdout, /tests\/deep\.test\.mjs ← web\/src\/lib\/a\.ts: names it \(1 hop\)/);
 	assert.match(narrow.stdout, /1 of \d+ web test files run/);
 	assert.equal(narrow.unnamed, '');
+	// With the map's functions, the boot tests too, which only ran the changed one (da_qyjyh468).
+	const beside = near();
+	assert.deepEqual(beside.tests, ['tests/deep.test.mjs', ...BOOTS]);
+	assert.match(beside.stdout, /tests\/deep\.test\.mjs ← web\/src\/lib\/a\.ts: names it \(1 hop\)/);
+	for (const b of BOOTS) assert.ok(beside.stdout.includes(`  ${b} ← the map: ran 1 of 1 changed functions\n`), beside.stdout);
+	// A sweep's file it ranks runs live, the only one in SWEEP: #2978's red was act-taps-dialogs', with no use:act changed.
+	const phone = 'tests/act-taps-phone.test.mjs';
+	const desktop = 'tests/act-taps-desktop.test.mjs';
+	const ranked = functionsOf([{ source: SOURCE, first: 3, last: 5, tests: new Set([phone, ...BOOTS]) }]);
+	const sweeping = (edit) => selected(t, edit, { narrow: true, texts: { ...texts, [phone]: '', [desktop]: '' } })(ranked);
+	const swept = sweeping(edit);
+	assert.deepEqual(swept.tests, ['tests/deep.test.mjs', phone, ...BOOTS]);
+	assert.equal(readFileSync(join(swept.out, 'SWEEP'), 'utf8'), `${phone}\n`);
+	assert.ok(!existsSync(join(beside.out, 'SWEEP')));
+	// With a use:act changed every sweep file is picked before the map ranks any, so SWEEP keeps them all.
+	const acted = sweeping((s) => s.replace('return x;', 'return x; // use:act'));
+	assert.equal(readFileSync(join(acted.out, 'SWEEP'), 'utf8'), `${desktop}\n${phone}\n`);
+	assert.doesNotMatch(acted.stdout, /act-taps-\w+\.test\.mjs ← the map/);
+	assert.match(acted.stdout, /boot\.test\.mjs ← the map: ran 1 of 1/);
+	// Functions it cannot read cost only these.
+	const broken = near({});
+	assert.deepEqual(broken.tests, narrow.tests);
+	assert.match(broken.stdout, /::warning::the map's top readers could not be read/);
 	// #2728's shape: nothing names a.ts, the map's tests reach it, and the PR's comment says how many (da_g6wye27f).
-	const none = selected(t, edit, { narrow: true })();
+	const none = selected(t, edit, { narrow: true })(null);
 	assert.deepEqual(none.tests, []);
 	const line = `web/src/lib/a.ts: no test names it or a file importing it; the coverage map has ${BY_FILE.length} reaching it`;
 	assert.equal(none.unnamed, `${line}\n`);
@@ -668,6 +694,25 @@ test('select runs the narrow rule unless a Web-Tests: all trailer or DATUM_WEB_T
 	assert.deepEqual(asked.tests, BOOTS);
 	assert.match(asked.stdout, /by the map, as asked \(a Web-Tests: all trailer\)/);
 	assert.match(selected(t, edit, { texts })().stdout, /by the map, as asked \(DATUM_WEB_TESTS=all\)/);
+});
+
+test("the map's top readers rank by the changed functions each ran, ties by name, 15 at most, none picked already or gone (da_qyjyh468)", () => {
+	const top = (ran, { picked = new Map(), gone = [] } = {}) => {
+		const functions = functionsOf(ran.map((tests, i) => ({ source: SOURCE, first: 10 * i + 1, last: 10 * i + 5, tests: new Set(tests.map((t) => `tests/${t}.test.mjs`)) })));
+		const tests = functions.tests.filter((t) => !gone.includes(t));
+		// Every function but the last is changed, and a file the map has no function of.
+		const lines = ran.slice(1).map((_, i) => 10 * i + 3);
+		return mapReaders({ functions }, [`web/${SOURCE}`, 'web/src/new.ts', 'docs/a.md'], () => lines, tests, picked).map(([t, why]) => `${t.slice(6, -9)} ← ${why}`);
+	};
+	const why = (n, of) => `the map: ran ${n} of ${of} changed functions`;
+	const ran = [['b', 'c'], ['c', 'a'], ['far', 'a']];
+	assert.deepEqual(top(ran), [`c ← ${why(2, 2)}`, `a ← ${why(1, 2)}`, `b ← ${why(1, 2)}`]);
+	assert.deepEqual(top(ran, { picked: new Map([['tests/c.test.mjs', 'named']]), gone: ['tests/a.test.mjs'] }), [`b ← ${why(1, 2)}`]);
+	const many = Array.from({ length: MAP_READERS + 5 }, (_, i) => `t${String(i).padStart(2, '0')}`);
+	assert.equal(MAP_READERS, 15);
+	assert.deepEqual(top([many, []]), many.slice(0, 15).map((t) => `${t} ← ${why(1, 1)}`));
+	// One picked already takes no place of the 15.
+	assert.equal(top([many, []], { picked: new Map([['tests/t00.test.mjs', 'named']]) }).at(-1), `t15 ← ${why(1, 1)}`);
 });
 
 test('«all» on a diff touching crates/ is every web test file, which the map has no edge to say (da_0chgsysg)', (t) => {
@@ -688,14 +733,15 @@ test('«all» on a diff touching crates/ is every web test file, which the map h
 test('a Web-Tests: trailer naming test files adds them to the selection, and a name of none is refused (da_dynmxg7z)', (t) => {
 	const texts = { 'tests/deep.test.mjs': "import { deep } from '../src/lib/a.ts';" };
 	const edit = (s) => s.replace('return x;', 'return x + 1;');
-	const asked = (trailers, status) => selected(t, edit, { narrow: true, texts, trailers, status })();
+	// With no functions in the map, the narrow rule and the trailers alone pick.
+	const asked = (trailers, status, functions = null) => selected(t, edit, { narrow: true, texts, trailers, status })(functions);
 	const two = asked(['Web-Tests: boot, web/tests/other.test.mjs']);
 	assert.deepEqual(two.tests.sort(), ['tests/boot.test.mjs', 'tests/deep.test.mjs', 'tests/other.test.mjs']);
 	assert.match(two.stdout, /`Web-Tests: boot, web\/tests\/other\.test\.mjs` added: tests\/boot\.test\.mjs tests\/other\.test\.mjs\n/);
 	assert.match(two.stdout, /tests\/boot\.test\.mjs ← a Web-Tests: trailer names it/);
 	// Two commits' add up, beside `all` too; one picked already adds nothing.
 	assert.deepEqual(asked(['Web-Tests: boot', 'Web-Tests: other']).tests.sort(), two.tests);
-	assert.deepEqual(asked(['Web-Tests: all', 'Web-Tests: other']).tests.sort(), [...BOOTS, 'tests/other.test.mjs']);
+	assert.deepEqual(asked(['Web-Tests: all', 'Web-Tests: other'], 0, FUNCTIONS).tests.sort(), [...BOOTS, 'tests/other.test.mjs']);
 	assert.match(asked(['Web-Tests: deep']).stdout, /added: nothing/);
 	assert.match(asked(['Web-Tests: boot, bootz'], UNKNOWN_TEST).stderr, /names no web test file: bootz\. /);
 	assert.doesNotMatch(two.stdout, /::warning::/);
