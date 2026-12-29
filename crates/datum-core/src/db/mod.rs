@@ -110,6 +110,13 @@ use rusqlite::{params, Connection};
 
 use crate::error::{DatumError, Result};
 
+#[cfg(test)]
+thread_local! {
+    /// Run once by this thread's next open that lays the schema, between its
+    /// backup and its migration: a test holds it there (da_f4izj1lz).
+    pub(crate) static AFTER_BACKUP: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+}
+
 #[cfg(feature = "test-util")]
 thread_local!(static FILES_OPENED: Cell<usize> = const { Cell::new(0) });
 
@@ -737,14 +744,28 @@ impl Db {
         // Snapshot BEFORE the first write. A migration that runs without
         // its backup is the failure this guards against, so a backup
         // error aborts the open rather than being logged and ignored.
-        let from = crate::migrations::peek_schema_version(&self.conn)?;
         let to = crate::migrations::CURRENT_SCHEMA_VERSION;
+        let mut from = crate::migrations::peek_schema_version(&self.conn)?;
+        // Held until the migration is in: an opener that waited here finds
+        // it done, and takes no backup of its own (da_f4izj1lz).
+        let _lock = match db_path {
+            Some(path) if from < to => {
+                let lock = crate::migrations::lock_migration(path);
+                from = crate::migrations::peek_schema_version(&self.conn)?;
+                lock
+            }
+            _ => None,
+        };
         let backup_path = match db_path {
             Some(path) if from < to => Some(crate::migrations::backup_before_migration(
                 &self.conn, path, from, to,
             )?),
             _ => None,
         };
+        #[cfg(test)]
+        if let Some(hold) = AFTER_BACKUP.take() {
+            hold();
+        }
 
         if from < to {
             kit::drop_kit_indexes(&self.conn)?;

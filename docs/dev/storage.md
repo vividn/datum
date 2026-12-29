@@ -158,6 +158,11 @@ that does not read never blocks one after it (da-29om3): a torn last line
 (so a torn line an append has followed is no longer last: `.rejected`).
 Native only: the browser's database is one process's at a time.
 
+## One migration, one backup
+An open that finds an older schema takes `<db>.migrate.lock` (`lock_migration`, `migrations/engine.rs`, da_f4izj1lz),
+looks at the version again, backs the file up and migrates, so openers that race wait and take no backup of their own.
+The steps run from the version read inside their transaction, so none runs twice even where the lock can't be taken.
+
 ## A reader writes nothing
 A command `reads()` names (`crates/datum-cli/src/lib.rs`), run by a process
 that cannot write the database or its directory, opens it read-only

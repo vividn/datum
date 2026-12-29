@@ -1,6 +1,6 @@
 //! The files datum keeps beside a database — `.writing`, `.spool`,
-//! `.spool.lock`, `.spool.rejected`, `.spool.torn` and the spool's `.tmp` —
-//! are opened never through a symbolic link (da-bv58i). Where several users
+//! `.spool.lock`, `.spool.rejected`, `.spool.torn`, the spool's `.tmp` and
+//! `.migrate.lock` — are opened never through a symbolic link (da-bv58i). Where several users
 //! or processes share a directory, a link planted at one steered datum into
 //! whatever it named: a write through a link at `.writing` overwrote another
 //! database, and a drain through one at `.spool` copied it out into

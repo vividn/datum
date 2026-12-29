@@ -1399,6 +1399,69 @@ fn a_migration_that_keeps_failing_keeps_one_snapshot_per_state() {
     assert!(backups_beside(&path).contains(&kept[0]));
 }
 
+/// da_f4izj1lz: a second open while the first is between its backup and its
+/// commit waits for it, then takes no backup and runs no step.
+#[test]
+fn two_racing_opens_take_one_backup_and_run_each_step_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("datum.db");
+    legacy_file_db(&path, 30);
+    let steps = |path: &std::path::Path| {
+        let db = Db::open(path.to_str().unwrap()).unwrap();
+        db.last_migration().map_or(0, |r| r.applied.len())
+    };
+
+    let (done, second) = std::sync::mpsc::channel();
+    let second = std::rc::Rc::new(second);
+    let (held, theirs) = (second.clone(), path.clone());
+    crate::db::AFTER_BACKUP.set(Some(Box::new(move || {
+        std::thread::spawn(move || done.send(steps(&theirs)).unwrap());
+        // Unserialized, the second open finishes here; serialized, it can't.
+        let early = held.recv_timeout(std::time::Duration::from_secs(2));
+        assert!(early.is_err(), "the second open did not wait: {early:?}");
+    })));
+
+    assert_eq!(steps(&path), (CURRENT_SCHEMA_VERSION - 30) as usize);
+    assert_eq!(second.recv().unwrap(), 0, "the second open ran steps");
+    assert_eq!(backups_beside(&path).len(), 1);
+}
+
+/// da_f4izj1lz: a migration that waited for the write lock while another
+/// connection migrated goes on from the version it finds, not the one it
+/// read before it waited.
+#[test]
+fn a_migration_that_waited_for_the_lock_runs_no_step_again() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("datum.db");
+    legacy_file_db(&path, CURRENT_SCHEMA_VERSION - 1);
+
+    let first = Connection::open(&path).unwrap();
+    let second = crate::db::write::whole(&first, |tx| {
+        let mut second = Connection::open(&path).unwrap();
+        let second = std::thread::spawn(move || {
+            second
+                .busy_handler(Some(|_| {
+                    WAITING.store(true, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    true
+                }))
+                .unwrap();
+            migrate_to_current(&second).unwrap()
+        });
+        while !WAITING.load(Ordering::SeqCst) {
+            assert!(!second.is_finished(), "the second never waited");
+            std::thread::yield_now();
+        }
+        (MIGRATIONS.last().unwrap().apply)(tx)?;
+        set_schema_version(tx, CURRENT_SCHEMA_VERSION)?;
+        Ok(second)
+    })
+    .unwrap();
+    assert_eq!(second.join().unwrap(), Vec::<String>::new());
+}
+
 /// da-95klk: a v48 file whose `sync_local` already has v48→v49's columns
 /// opens, reaches the current schema with both, and reads its entries, as
 /// one with neither does. The one found in the wild was written by the pause

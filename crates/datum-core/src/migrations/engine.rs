@@ -187,17 +187,22 @@ pub fn apply_migrations(
     if current == target {
         return Ok(vec![]);
     }
-    if current > target {
-        return Err(DatumError::IncompatibleSchema(format!(
-            "database schema version {current} is newer than this binary supports \
+    let refuse_newer = |version: u32| match version > target {
+        true => Err(DatumError::IncompatibleSchema(format!(
+            "database schema version {version} is newer than this binary supports \
              (expected ≤ {target}); {}",
             newer_schema_remedy(conn)
-        )));
-    }
+        ))),
+        false => Ok(()),
+    };
+    refuse_newer(current)?;
     // Every step in one transaction, by design: a migration is all or nothing.
     crate::db::write::whole(conn, |tx| {
         let mut applied = Vec::new();
-        let mut version = current;
+        // Read again under the lock: another connection may have migrated
+        // while this one waited for it (da_f4izj1lz).
+        let mut version = read_schema_version(tx)?.unwrap_or(current);
+        refuse_newer(version)?;
         while version < target {
             let next = migrations
                 .iter()
@@ -319,9 +324,13 @@ pub fn migrate_to_current(conn: &Connection) -> Result<Vec<String>> {
     let current = match read_schema_version(conn)? {
         Some(v) => v,
         None => {
-            let inferred = infer_legacy_version(conn)?;
-            set_schema_version(conn, inferred)?;
-            inferred
+            // In one transaction, so the stamp never lands on a version
+            // another connection migrated to meanwhile (da_f4izj1lz).
+            crate::db::write::whole(conn, |tx| {
+                let version = peek_schema_version(tx)?;
+                set_schema_version(tx, version)?;
+                Ok(version)
+            })?
         }
     };
     apply_migrations(conn, MIGRATIONS, current, CURRENT_SCHEMA_VERSION)
@@ -364,6 +373,40 @@ pub struct MigrationReport {
 /// CLI built for WASI), where each is a full copy against the browser's
 /// storage quota (da-hse93).
 pub const MAX_PRE_MIGRATION_BACKUPS: usize = if cfg!(target_os = "wasi") { 2 } else { 5 };
+
+/// Wait for, and take, the lock on migrating `db_path`: `<db>.migrate.lock`,
+/// held from the look at the version to the migration's commit, so openers
+/// that race take one backup between them (da_f4izj1lz). Not SQLite's write
+/// lock: its backup API refuses to read through a connection that holds it,
+/// and the openers waiting out a large copy would time out as busy. The file
+/// takes the database's permission bits, so whoever may open the one may lock
+/// the other, and stays. The wait has no time limit, by design: a large copy
+/// takes minutes, and the holder's exit lets the lock go.
+///
+/// `None` where it can't be locked: the migration goes on, since the lock
+/// only spares a backup, and [`apply_migrations`] runs no step twice without
+/// it. Always `None` in datum.day, whose database is one process's.
+pub(crate) fn lock_migration(db_path: &std::path::Path) -> Option<std::fs::File> {
+    if cfg!(target_os = "wasi") {
+        return None;
+    }
+    let mut path = db_path.as_os_str().to_owned();
+    path.push(".migrate.lock");
+    let file = crate::db::sidecar::open(
+        path.as_ref(),
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true),
+    )
+    .ok()?;
+    // Refused where the file is another user's, who set them.
+    if let Ok(db) = std::fs::metadata(db_path) {
+        let _ = file.set_permissions(db.permissions());
+    }
+    file.lock().ok()?;
+    Some(file)
+}
 
 /// Snapshot the database file before migrating it. Returns the snapshot's
 /// path: the one written, or an identical one already beside the file.

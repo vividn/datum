@@ -26,6 +26,7 @@ const RUNTIME: &[&str] = &[
     ".sync",
     ".sync.lock",
     ".spool.lock",
+    ".migrate.lock",
 ];
 
 pub fn rename(new: &str, cli_db: Option<&str>) -> Result<()> {
