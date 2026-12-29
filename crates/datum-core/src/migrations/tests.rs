@@ -3,7 +3,7 @@
 //! Per-step round-trip coverage lives in `tests/migration_roundtrip.rs`;
 //! the whole-chain walk lives in `tests/migration_chain.rs`.
 
-use super::engine::{claim_backup_path, fill_snapshot, is_claimed};
+use super::engine::{claim_backup_path, fill_snapshot, is_claimed, name_whole};
 use super::support::has_column;
 use super::*;
 use crate::db::Db;
@@ -1218,7 +1218,57 @@ fn a_backup_that_fails_leaves_no_snapshot() {
         let e = backup_before_migration(&conn, &path, 30, CURRENT_SCHEMA_VERSION).unwrap_err();
         assert!(e.to_string().contains("refusing to migrate"), "{e}");
     }
-    assert_eq!(backups_beside(&path), Vec::<std::path::PathBuf>::new());
+    assert_eq!(copies_to_purge(&path), Vec::<std::path::PathBuf>::new());
+}
+
+/// da_ejexe3io: a process killed as it fills a snapshot leaves the file
+/// claimed, part written. It is no snapshot to retention, which would push
+/// out a whole one for it, nor to `pre_migration_backups`; the next migration
+/// reports it, and a purge removes it, holding data as it does.
+#[test]
+fn a_snapshot_killed_mid_fill_is_neither_counted_nor_listed() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("datum.db");
+    legacy_file_db(&path, 30);
+    let whole: Vec<_> = (0..MAX_PRE_MIGRATION_BACKUPS)
+        .map(|i| {
+            let name = format!("datum.db.pre-v{i}-to-v29-20200101T00000{i}Z.bak");
+            let whole = dir.path().join(name);
+            std::fs::write(&whole, b"").unwrap();
+            whole
+        })
+        .collect();
+    // Where a kill mid-fill stops: claimed, some pages in, no more.
+    let (killed, mut claimed) = claim_backup_path(&path, 30, CURRENT_SCHEMA_VERSION).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    claimed.write_all(&bytes[..bytes.len() / 2]).unwrap();
+    drop(claimed);
+
+    assert!(prune_pre_migration_backups(&path).is_empty());
+    assert_eq!(pre_migration_backups(&path), whole);
+
+    let db = Db::open(path.to_str().unwrap()).unwrap();
+    let report = db.last_migration().unwrap();
+    assert_eq!(report.unfinished, std::slice::from_ref(&killed));
+    assert_eq!(report.pruned, whole[..1], "one new whole one, one old out");
+    assert_eq!(version_of(report.backup_path.as_ref().unwrap()), 30);
+    assert!(copies_to_purge(&path).contains(&killed));
+}
+
+/// da_ejexe3io: a finished snapshot replaces nothing at its final name.
+#[test]
+fn naming_a_snapshot_whole_replaces_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (partial, whole) = (dir.path().join("x.bak.partial"), dir.path().join("x.bak"));
+    std::fs::write(&partial, b"new").unwrap();
+    std::fs::write(&whole, b"theirs").unwrap();
+    assert!(name_whole(&partial, &whole).is_err());
+    assert_eq!(std::fs::read(&whole).unwrap(), b"theirs");
+    std::fs::remove_file(&whole).unwrap();
+    name_whole(&partial, &whole).unwrap();
+    assert_eq!(std::fs::read(&whole).unwrap(), b"new");
+    assert!(!partial.exists());
 }
 
 /// da-tkgov: the snapshot copies the pages as they are, so a page that does

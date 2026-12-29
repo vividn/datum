@@ -135,7 +135,7 @@ impl crate::db::Db {
     pub(crate) fn after_wipe(&self) -> Result<()> {
         for snapshot in self
             .path()
-            .map(crate::migrations::pre_migration_backups)
+            .map(crate::migrations::copies_to_purge)
             .unwrap_or_default()
         {
             std::fs::remove_file(&snapshot).map_err(|e| {

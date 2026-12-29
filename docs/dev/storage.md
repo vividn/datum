@@ -179,3 +179,8 @@ there would skip the op log, unsigned and never synced. Add no second guard; a r
 A backup's entry lines are followed by every op the database holds, its history (da_iewtbe66), and
 `db restore` applies them as `db ops import` does. Code that reads a backup's lines as entries takes
 `--current`, or the header's `entry_count`.
+
+## A migration's snapshot is named once it is whole
+`backup_before_migration` fills `<db>.pre-v<from>-to-v<to>-<stamp>.bak.partial` and names it `.bak` only once it is
+whole (da_ejexe3io). Retention counts the `.bak` alone. A process killed mid-fill leaves the `.partial`, which each
+later migration reports and only a purge removes: one still being filled looks the same.

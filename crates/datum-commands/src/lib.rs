@@ -81,4 +81,11 @@ pub fn announce_migration(db: &datum_core::db::Db) {
             datum_core::db::MAX_PRE_MIGRATION_BACKUPS
         );
     }
+    for path in &report.unfinished {
+        eprintln!(
+            "note: {} is an unfinished pre-migration backup, not a whole copy; unless another \
+             upgrade is still running, it can be deleted",
+            path.display()
+        );
+    }
 }

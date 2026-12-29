@@ -2329,7 +2329,7 @@ impl Db {
         };
         let snapshots = self
             .path()
-            .map(crate::migrations::pre_migration_backups)
+            .map(crate::migrations::copies_to_purge)
             .unwrap_or_default();
         let (_, queued) = self.spool_discard_after(|| self.force_recreate_schema())?;
         let mut said = format!(

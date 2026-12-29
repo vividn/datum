@@ -353,6 +353,9 @@ pub struct MigrationReport {
     pub applied: Vec<String>,
     /// Older snapshots removed by retention after this migration.
     pub pruned: Vec<std::path::PathBuf>,
+    /// Snapshots beside the file that were never finished
+    /// ([`unfinished_snapshots`]).
+    pub unfinished: Vec<std::path::PathBuf>,
 }
 
 /// How many pre-migration snapshots to keep alongside a database. Older
@@ -390,16 +393,19 @@ pub fn backup_before_migration(
             dest.display()
         ))
     };
-    let (dest, claimed) =
+    let (partial, claimed) =
         claim_backup_path(db_path, from, to).map_err(|(dest, e)| refuse(&dest, &e))?;
+    let dest = partial.with_extension("");
     // A failure removes the file claimed, and only while the name is still
     // it: anything else there is not ours to remove.
-    fill_snapshot(conn, db_path, &dest, &claimed).map_err(|e| {
-        if is_claimed(&dest, &claimed) {
-            let _ = std::fs::remove_file(&dest);
-        }
-        refuse(&dest, &e)
-    })?;
+    fill_snapshot(conn, db_path, &partial, &claimed)
+        .and_then(|()| name_whole(&partial, &dest).map_err(|e| e.to_string()))
+        .map_err(|e| {
+            if is_claimed(&partial, &claimed) {
+                let _ = std::fs::remove_file(&partial);
+            }
+            refuse(&dest, &e)
+        })?;
     // A migration that fails leaves the file as it was, so the next open
     // snapshots the same bytes again, and retention never runs (da-wd5ip).
     // Keep the newest snapshot of this `from` when it holds exactly these
@@ -409,7 +415,8 @@ pub fn backup_before_migration(
         "{}.pre-v{from}-to-",
         db_path.file_name().unwrap_or_default().to_string_lossy()
     );
-    let newest = backups_by_stamp(dest.parent().unwrap_or(std::path::Path::new(".")), &prefix)
+    let dir = dest.parent().unwrap_or(std::path::Path::new("."));
+    let newest = backups_by_stamp(dir, &prefix, ".bak")
         .into_iter()
         .filter(|(_, path)| *path != dest)
         .max();
@@ -425,9 +432,12 @@ pub fn backup_before_migration(
     Ok(dest)
 }
 
-/// `<db file name>.pre-v<from>-to-v<to>-<UTC timestamp>.bak`, next to the
-/// database, with a `-<n>` disambiguator if that name is taken, created
-/// here as a new empty file. The name is predictable to the second, so
+/// `<db file name>.pre-v<from>-to-v<to>-<UTC timestamp>.bak.partial`, next to
+/// the database, with a `-<n>` disambiguator before the `.bak` if that name
+/// or the one without [`PARTIAL`] is taken, created here as a new empty file.
+/// It loses the suffix once whole ([`name_whole`]), so one whose process was
+/// killed is never taken for a snapshot (da_ejexe3io). The name is
+/// predictable to the second, so
 /// anything already at it, a dangling link included, makes it taken: the
 /// create is `O_CREAT | O_EXCL` (and `O_NOFOLLOW`), which never follows a
 /// link, so the snapshot is never written through one planted at its name
@@ -454,17 +464,45 @@ pub(super) fn claim_backup_path(
         options.custom_flags(libc::O_NOFOLLOW).mode(0o600);
     }
     for n in 1.. {
-        let candidate = match n {
+        let whole = match n {
             1 => dir.join(format!("{base}.bak")),
             n => dir.join(format!("{base}-{n}.bak")),
         };
-        match options.open(&candidate) {
-            Ok(file) => return Ok((candidate, file)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err((candidate, e)),
+        let mut partial = whole.clone().into_os_string();
+        partial.push(PARTIAL);
+        let partial = std::path::PathBuf::from(partial);
+        match options.open(&partial) {
+            // Looked for only once the partial is claimed: another process
+            // that just finished at this name has named its own whole by then.
+            Ok(file) if std::fs::symlink_metadata(&whole).is_err() => return Ok((partial, file)),
+            Ok(_) => {
+                let _ = std::fs::remove_file(&partial);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err((partial, e)),
         }
     }
     unreachable!("an unbounded range ends")
+}
+
+/// What a snapshot's name ends in until it is whole.
+const PARTIAL: &str = ".partial";
+
+/// Give the filled `partial` its final name, replacing nothing there: a hard
+/// link, which fails on a name taken, where a rename would replace it. A
+/// filesystem with no hard links (exFAT) gets a look and then a rename.
+pub(super) fn name_whole(
+    partial: &std::path::Path,
+    whole: &std::path::Path,
+) -> std::io::Result<()> {
+    match std::fs::hard_link(partial, whole) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(partial);
+            Ok(())
+        }
+        Err(_) if std::fs::symlink_metadata(whole).is_err() => std::fs::rename(partial, whole),
+        Err(e) => Err(e),
+    }
 }
 
 /// Fill the empty file [`claim_backup_path`] made at `dest` with the
@@ -553,7 +591,8 @@ pub(super) fn is_claimed(path: &std::path::Path, claimed: &std::fs::File) -> boo
     }
 }
 
-/// The snapshots in `dir` whose names start with `prefix`, each with its
+/// The snapshots in `dir` whose names start with `prefix` and end with
+/// `suffix` (`.bak`, or `.bak.partial` for the unfinished), each with its
 /// place in time as its own name gives it: the UTC stamp [`claim_backup_path`]
 /// writes (`%Y%m%dT%H%M%SZ`, which sorts as it reads) and its `-<n>`.
 /// Not `modified()`: datum.day's filesystem dates every file at the epoch,
@@ -567,10 +606,11 @@ pub(super) fn is_claimed(path: &std::path::Path, claimed: &std::fs::File) -> boo
 fn backups_by_stamp(
     dir: &std::path::Path,
     prefix: &str,
+    suffix: &str,
 ) -> Vec<((String, u32), std::path::PathBuf)> {
     let stamp = |name: &str| -> Option<(String, u32)> {
         let rest = name
-            .strip_suffix(".bak")
+            .strip_suffix(suffix)
             .filter(|_| name.starts_with(prefix))?;
         let mut parts = rest.rsplit_once("-to-v")?.1.split('-');
         parts.next()?.parse::<u32>().ok()?;
@@ -591,9 +631,9 @@ fn backups_by_stamp(
 
 /// Every whole copy of an earlier state of this database beside it: each
 /// pre-migration snapshot, oldest first, then each file a `sync chain
-/// reenter` kept (da-vcu8a), which a purge removes as it does them.
+/// reenter` kept (da-vcu8a).
 pub fn pre_migration_backups(db_path: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut found = migration_snapshots(db_path);
+    let mut found = migration_snapshots(db_path, ".bak");
     let (Some(dir), Some(name)) = (db_path.parent(), db_path.file_name()) else {
         return found;
     };
@@ -615,10 +655,25 @@ pub fn pre_migration_backups(db_path: &std::path::Path) -> Vec<std::path::PathBu
     found
 }
 
-/// The pre-migration snapshots alone, oldest first: what retention prunes.
-/// A re-entry's file is never pruned, holding what its chain's datum could
-/// not.
-fn migration_snapshots(db_path: &std::path::Path) -> Vec<std::path::PathBuf> {
+/// Every copy of this database's data beside it, whole or not: what a purge
+/// removes.
+pub fn copies_to_purge(db_path: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = pre_migration_backups(db_path);
+    found.extend(unfinished_snapshots(db_path));
+    found
+}
+
+/// The snapshots never finished, oldest first: their process was killed as it
+/// filled them, or is filling them still. Which one can't be told, so none is
+/// removed but by a purge.
+pub fn unfinished_snapshots(db_path: &std::path::Path) -> Vec<std::path::PathBuf> {
+    migration_snapshots(db_path, &format!(".bak{PARTIAL}"))
+}
+
+/// The pre-migration snapshots alone, oldest first, those ending in `suffix`:
+/// the `.bak` are what retention prunes. A re-entry's file is never pruned,
+/// holding what its chain's datum could not.
+fn migration_snapshots(db_path: &std::path::Path, suffix: &str) -> Vec<std::path::PathBuf> {
     let (Some(dir), Some(name)) = (db_path.parent(), db_path.file_name()) else {
         return Vec::new();
     };
@@ -628,7 +683,7 @@ fn migration_snapshots(db_path: &std::path::Path) -> Vec<std::path::PathBuf> {
     } else {
         dir
     };
-    let mut found = backups_by_stamp(dir, &format!("{}.pre-v", name.to_string_lossy()));
+    let mut found = backups_by_stamp(dir, &format!("{}.pre-v", name.to_string_lossy()), suffix);
     found.sort();
     found.into_iter().map(|(_, path)| path).collect()
 }
@@ -638,7 +693,7 @@ fn migration_snapshots(db_path: &std::path::Path) -> Vec<std::path::PathBuf> {
 /// left alone, since failing to prune is harmless and refusing to open the
 /// database over it would not be.
 pub fn prune_pre_migration_backups(db_path: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let found = migration_snapshots(db_path);
+    let found = migration_snapshots(db_path, ".bak");
     let extra = found.len().saturating_sub(MAX_PRE_MIGRATION_BACKUPS);
     found
         .into_iter()

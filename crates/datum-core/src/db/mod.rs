@@ -695,6 +695,7 @@ impl Db {
         // delete an old snapshot to make room for one that may be needed.
         if let (Some(report), Some(path)) = (&mut report, db_path) {
             report.pruned = crate::migrations::prune_pre_migration_backups(path);
+            report.unfinished = crate::migrations::unfinished_snapshots(path);
         }
         Ok(report)
     }
@@ -774,6 +775,7 @@ impl Db {
             backup_path,
             applied,
             pruned: Vec::new(),
+            unfinished: Vec::new(),
         }))
     }
 

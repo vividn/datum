@@ -52,9 +52,9 @@ export const DB_FILES = dbFiles(DATABASES);
 /**
  * A schema upgrade's first file: `Db::migrate` snapshots the database to
  * `<db>.pre-v<from>-to-v<to>-<stamp>.bak` before it changes anything
- * (`backup_before_migration`), so its creation is the upgrade beginning.
+ * (`backup_before_migration`), `.bak.partial` until it is whole, so its creation is the upgrade beginning.
  */
-export const PRE_MIGRATION = /\.pre-v\d+-to-v\d+-[^/]*\.bak$/;
+export const PRE_MIGRATION = /\.pre-v\d+-to-v\d+-[^/]*\.bak(?:\.partial)?$/;
 
 /**
  * What datum leaves beside a database to be kept: a pre-migration snapshot,

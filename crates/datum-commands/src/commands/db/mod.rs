@@ -212,7 +212,7 @@ pub fn purge_with_io(
     // the target of a symlinked database.
     let snapshots = db
         .path()
-        .map(datum_core::migrations::pre_migration_backups)
+        .map(datum_core::migrations::copies_to_purge)
         .unwrap_or_default();
     // A chained copy leaves its chain or rejoins it (da-qjxfx), or purges
     // the whole chain (`--chain`, parsed as `sync chain purge --data`):
