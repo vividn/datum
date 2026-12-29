@@ -1,27 +1,32 @@
 <!--
 	THE TIME MENU, a mantle clock (da_zceqyelw) that a tap on the time control (TimeBubble.svelte) opens over it. vividn,
 	2026-12-28: «a little mantle clock that pops up out of the time control. So it has a circular clock in the center with
-	then a nice outline that bows outward at the base», the base a row of buttons over each of the date, time and dur
-	controls. In its corners «last», back through the times chosen, and «at», which «turns the clock face into a
-	rectangle» of recent entries, whose times (and lengths) a tap takes.
+	then a nice outline that bows outward at the base», and on 2026-12-29 (da_mh7ogh2h): «pull the border of the widget in
+	close to the clock until about 8/4, and then sweep out». The base is round buttons over each of the date, time and dur
+	controls, the last two's in an "M". Filling its two sweeps, «last», back through the times chosen, and «at», which
+	«turns the clock face into a rectangle» of recent entries, whose times (and lengths) a tap takes.
 
 	Every change is the page's time at once: there is no Set and no Cancel. A tap outside or Escape closes it, and the now
 	button is the undo. It is no modal, since the controls under it stay in use: its backdrop takes the taps on the rest.
 
 	A typed time is read by the CLI, as `-t` reads it (`readTime`, the parser no TypeScript copies), so `9:15pm` and
-	`yesterday 10am` work. The face is 24 hours on two rings, as a phone's is: 1 to 12 outside, 13 to 23 and 00 inside. A
-	hand let go on an hour goes on to the minutes, and on a minute back to the hours.
+	`yesterday 10am` work. The face is three rings: the minutes outside, then 1 to 12, then 13 to 23 and 00. A press moves
+	the hand whose ring it is on, with no mode: «it's good to be able to adjust both minutes and hours freely».
 -->
 <script lang="ts">
 	import { stepped } from '#lib/back.ts';
 	import { onMount } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { fade } from 'svelte/transition';
+	import { onClock, pills, removePill, toNow } from './bar.js';
 	import { now } from './clock.js';
+	import { argumentsOf } from './commands.js';
 	import { cursor, dateLabel, dayWord, lengthArg, pickTime, pillSections, pointAt, pointed, setTimes, wholeDay } from './cursor.js';
 	import { NEUTRAL } from './fields.js';
 	import { fields } from './layout/engine.js';
 	import { tailListing } from './tail.js';
 	import { readTime } from './timeRead.js';
-	import { bumpDay, bumpLength, bumpTime, flip, pointTo, setMoment } from './when.js';
+	import { bumpDay, bumpLength, bumpTime, MOMENT_ID, pointTo, setMoment } from './when.js';
 
 	const MINUTE = 60_000;
 	let face = $state<SVGSVGElement>();
@@ -45,12 +50,8 @@
 	let walk = $state.raw<Date[] | null>(null);
 	/** The time «last» put there. */
 	let walked: number | undefined;
-	onMount(() => {
-		const was = document.activeElement;
-		// Typed into at once with a keyboard; on a phone the box would bring its own up.
-		const keys = matchMedia('(pointer: fine)').matches;
-		if (keys) box?.select();
-		const off = cursor.subscribe((c) => {
+	onMount(() =>
+		cursor.subscribe((c) => {
 			if (+(c?.at ?? 0) !== walked) walk = null;
 			if (own) return;
 			clearTimeout(timer);
@@ -58,14 +59,26 @@
 			typed = null;
 			bad = false;
 			reads++;
-		});
-		return () => {
-			off();
-			// Typed just before the close, it still counts.
-			if (timer) void read();
-			if (keys && was instanceof HTMLElement) was.focus();
-		};
-	});
+		})
+	);
+
+	/** What had the focus before the box. */
+	let was: Element | null = null;
+	/** As it begins to rise: typed into at once with a keyboard; on a phone the box would bring its own up. */
+	function opened() {
+		if (!matchMedia('(pointer: fine)').matches) return;
+		was = document.activeElement;
+		box?.select();
+	}
+	/** As it begins to sink, what is typed next is not its own. */
+	function shut() {
+		// Typed just before the close, it still counts.
+		if (timer) void read();
+		if (was instanceof HTMLElement) was.focus();
+	}
+	const slid = () => ({ duration: prefersReducedMotion.current ? 0 : 250 });
+	/** Up out of the time control's top edge, and back into it; past the other edges by the outline's stroke. */
+	const rise = (_: Element) => ({ ...slid(), css: (_t: number, u: number) => `translate: 0 ${u * 100}%; clip-path: inset(-4px -4px ${u * 100}%)` });
 
 	function typing(e: Event & { currentTarget: HTMLInputElement }) {
 		typed = e.currentTarget.value;
@@ -125,41 +138,66 @@
 		pointAt({ at, step: 1, span });
 	}
 
-	const R_OUT = 80;
-	const R_IN = 54;
-	let mode = $state<'hours' | 'minutes'>('hours');
+	/** The rings' radii in the dial's 100: the minutes, 1 to 12, and 13 to 00. */
+	const [R_MIN, R_OUT, R_IN] = [87, 65, 44];
 	const hour = $derived(value.getHours());
 	const minute = $derived(value.getMinutes());
-	const pad = (n: number) => String(n).padStart(2, '0');
 	const spot = (deg: number, r: number) => ({ x: r * Math.sin((deg * Math.PI) / 180), y: -r * Math.cos((deg * Math.PI) / 180) });
-	const hands = $derived({ hours: spot(hour * 30, hour === 0 || hour > 12 ? R_IN : R_OUT), minutes: spot(minute * 6, R_OUT) });
+	const hands = $derived({ hours: spot(hour * 30, hour === 0 || hour > 12 ? R_IN : R_OUT), minutes: spot(minute * 6, R_MIN) });
 
+	/** The hand a press took, its drag's to the end. */
+	let held: 'hours' | 'minutes' | null = null;
 	function choose(e: PointerEvent) {
 		const at = face!.getBoundingClientRect();
 		const [x, y] = [((e.clientX - at.left) / at.width) * 200 - 100, ((e.clientY - at.top) / at.height) * 200 - 100];
 		const deg = ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360;
 		const i = Math.round(deg / 30) % 12;
-		const inner = Math.hypot(x, y) < (R_IN + R_OUT) / 2;
+		const r = Math.hypot(x, y);
+		held ??= r > (R_MIN + R_OUT) / 2 ? 'minutes' : 'hours';
 		const next = new Date(value);
-		if (mode === 'minutes') next.setHours(hour, Math.round(deg / 6) % 60, 0, 0);
-		else next.setHours(inner ? (i ? i + 12 : 0) : i || 12, minute, 0, 0);
+		if (held === 'minutes') next.setHours(hour, Math.round(deg / 6) % 60, 0, 0);
+		else next.setHours(r < (R_IN + R_OUT) / 2 ? (i ? i + 12 : 0) : i || 12, minute, 0, 0);
 		if (!$pointed || $wholeDay || +next !== +value) pointTo(next);
 	}
-	let pressing = false;
 	function down(e: PointerEvent) {
-		pressing = true;
+		held = null;
 		face!.setPointerCapture(e.pointerId);
 		choose(e);
 	}
-	const move = (e: PointerEvent) => pressing && choose(e);
-	function up() {
-		if (!pressing) return;
-		pressing = false;
-		mode = mode === 'hours' ? 'minutes' : 'hours';
+	const move = (e: PointerEvent) => held && choose(e);
+	const up = () => (held = null);
+
+	/** The dialog's width and height, the face's, and the padding over it. */
+	let [w, h, d] = $state([0, 0, 0]);
+	const TOP = 10;
+	/** Where the sweeps end and the base begins. */
+	const foot = $derived(TOP + d + 2);
+	/** The curve's four points from the face at 8 o'clock out to the base, `by` px inside the outline; the right one's by `x`, given the left one's x; `top` px down. */
+	function sweep(by: number, x = (left: number) => left, top = 0): string[] {
+		const r = d / 2 + 5 - by;
+		const [ax, ay] = [w / 2 - r * Math.sin(Math.PI / 3), TOP + d / 2 + r / 2];
+		return [[ax, ay], [ax + 10, ay + 17], [by, foot - 30], [by, foot]].map(([left, y]) => `${x(left)} ${y - top}`);
 	}
+	const outline = $derived.by(() => {
+		if (rows) return `M0 0H${w}V${h}H0Z`;
+		const [l, r] = [sweep(0), sweep(0, (x) => w - x)];
+		return `M${l[0]}A${d / 2 + 5} ${d / 2 + 5} 0 1 1 ${r[0]}C${r.slice(1)}V${h}H0L${l[3]}C${[l[2], l[1], l[0]]}Z`;
+	});
+	/** Where a sweep's button begins, level with its narrow end, so the middle of its box is on it, not under the dial. */
+	const brow = $derived(TOP + (d * 3) / 4);
+	/** A button's shape filling its sweep, in under the dial to the middle: «last» on the left, «at» on the right. */
+	const fills = (x = (left: number) => left) => {
+		if (rows) return null;
+		const [a, ...curve] = sweep(5, x, brow);
+		return `path('M${a}C${curve}H${x(w / 2 - 2)}V0Z')`;
+	};
 
 	const span = $derived($cursor?.span ?? 0);
 	const steps = $derived(span > 120 ? [30, 15] : span > 30 ? [15, 5] : [5, 1]);
+	const length = $derived($pills.find((p) => p.kind === 'dur'));
+	const moment = $derived($pills.some((p) => p.id === MOMENT_ID));
+	/** A MOMENT field's entry has no length to say so of (DurBubble.svelte). */
+	const fixed = $derived($fields.find((f) => f.field === argumentsOf($pills).find((p) => p.kind === 'field')?.text)?.shape.kind === 'moment');
 </script>
 
 <svelte:window onkeydowncapture={(e) => e.key === 'Escape' && (e.preventDefault(), e.stopPropagation(), close())} />
@@ -169,12 +207,35 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="backdrop" data-own-gestures onclick={close}></div>
-<dialog open data-time-picker={rows ? 'list' : 'face'} data-own-gestures aria-label="choose a time" {@attach stepped} onclose={close}>
-	<svg class="case" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"
-		><path d={rows ? 'M0 100V0H100V100Z' : 'M0 100V60C0 50 13 53 13 35C13 12 30 0 50 0S87 12 87 35C87 53 100 50 100 60V100Z'} /></svg
+<div class="backdrop" data-own-gestures onclick={close} transition:fade={slid()}></div>
+<dialog
+	open
+	data-time-picker={rows ? 'list' : 'face'}
+	data-own-gestures
+	aria-label="choose a time"
+	{@attach stepped}
+	onclose={close}
+	transition:rise
+	onintrostart={opened}
+	onoutrostart={shut}
+	bind:clientWidth={w}
+	bind:clientHeight={h}
+>
+	<svg class="case" aria-hidden="true"><path d={outline} /></svg>
+	<button type="button" class="corner" data-picker-last disabled={!lasts.length} style:clip-path={fills()} style:inset-block-start={rows ? null : `${brow}px`} style:block-size={rows ? null : `${foot - brow}px`} onclick={last}
+		>last{#if lasts.length}:<b>{#if dateLabel(lasts[0])}<small>{dateLabel(lasts[0])}</small>{/if}{spell(lasts[0])}</b>{/if}</button
 	>
-	<div class="top">
+	<button
+		type="button"
+		class="corner at"
+		data-picker-at
+		aria-label={rows ? 'the clock face' : 'times of recent entries'}
+		style:clip-path={fills((x) => w / 2 - x)}
+		style:inset-block-start={rows ? null : `${brow}px`}
+		style:block-size={rows ? null : `${foot - brow}px`}
+		onclick={() => void list().catch(() => {})}>{rows ? 'clock' : 'at'}</button
+	>
+	<div class="top" bind:clientHeight={d}>
 		{#if rows}
 			<div class="list" {@attach (el) => void (el.scrollTop = el.scrollHeight)}>
 				{#each rows as row (row.hid)}
@@ -191,25 +252,23 @@
 			</div>
 		{:else}
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<svg class="face" viewBox="-100 -100 200 200" bind:this={face} data-picker-face={mode} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+			<svg class="face" viewBox="-100 -100 200 200" bind:this={face} data-picker-face onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
 				<circle class="dial" r="98" />
+				<circle class="ring" r={(R_MIN + R_OUT) / 2} />
+				{#each [0, 90, 180, 270] as deg (deg)}
+					<line class="tick" x1="0" x2="0" y1={-R_MIN - 7} y2={-R_MIN + 7} transform="rotate({deg})" />
+				{/each}
 				{#if !$wholeDay}
-					{#each ['hours', 'minutes'] as const as which (which)}
-						<g class:rest={which !== mode}>
-							<line x1="0" y1="0" x2={hands[which].x} y2={hands[which].y} />
-							{#if which === mode}<circle class="knob" cx={hands[which].x} cy={hands[which].y} r="13" />{/if}
-						</g>
+					{#each ['minutes', 'hours'] as const as which (which)}
+						<line x1="0" y1="0" x2={hands[which].x} y2={hands[which].y} />
+						<circle class="knob" data-hand={which} cx={hands[which].x} cy={hands[which].y} r={which === 'hours' ? 11 : 8} />
 					{/each}
 				{/if}
 				{#each Array.from({ length: 12 }, (_, i) => i) as i (i)}
 					{@const o = spot(i * 30, R_OUT)}
 					{@const n = spot(i * 30, R_IN)}
-					{#if mode === 'hours'}
-						<text x={o.x} y={o.y} class:on={!$wholeDay && hour === (i || 12)}>{i || 12}</text>
-						<text class="inner" x={n.x} y={n.y} class:on={!$wholeDay && hour === (i ? i + 12 : 0)}>{i ? i + 12 : '00'}</text>
-					{:else}
-						<text x={o.x} y={o.y} class:on={!$wholeDay && minute === i * 5}>{pad(i * 5)}</text>
-					{/if}
+					<text x={o.x} y={o.y} class:on={!$wholeDay && hour === (i || 12)}>{i || 12}</text>
+					<text class="inner" x={n.x} y={n.y} class:on={!$wholeDay && hour === (i ? i + 12 : 0)}>{i ? i + 12 : '00'}</text>
 				{/each}
 			</svg>
 			<form onsubmit={entered}>
@@ -231,27 +290,38 @@
 				/>
 			</form>
 		{/if}
-		<button type="button" class="corner" data-picker-last disabled={!lasts.length} onclick={last}
-			>last{#if lasts.length}:<b>{#if dateLabel(lasts[0])}<small>{dateLabel(lasts[0])}</small>{/if}{spell(lasts[0])}</b>{/if}</button
-		>
-		<button type="button" class="corner at" data-picker-at aria-label={rows ? 'the clock face' : 'times of recent entries'} onclick={() => void list().catch(() => {})}>{rows ? 'clock' : 'at'}</button>
 	</div>
 	<div class="base">
-		<button type="button" class="flip" data-picker-flip disabled={!span} aria-label="flip: the same span from its other end" onclick={flip}>⇄ flip</button>
 		<div class="days">
 			{#each [-1, 1] as by (by)}
 				{@render bump('date', by, `${by < 0 ? '−' : '+'}1d`, `a day ${by < 0 ? 'earlier' : 'later'}`, () => bumpDay(by, $wholeDay))}
 			{/each}
 		</div>
-		<div>
-			{#each [-5, -1, 1, 5] as by (by)}
-				{@render bump('time', by, `${by < 0 ? '−' : ''}${Math.abs(by)}m`, `${Math.abs(by)} minutes ${by < 0 ? 'earlier' : 'later'}`, () => bumpTime(by, $wholeDay))}
+		<!-- By place, so a step that changes under the finger is the same button. -->
+		<div class="m">
+			{#each [-5, -1, 0, 1, 5] as by, i (i)}
+				{#if by}
+					{@render bump('time', by, `${by < 0 ? '−' : '+'}${Math.abs(by)}`, `${Math.abs(by)} minutes ${by < 0 ? 'earlier' : 'later'}`, () => bumpTime(by, $wholeDay))}
+				{:else}
+					<button type="button" class="now" data-picker-now disabled={!$pills.some(onClock)} aria-label="back to now" onmousedown={(e) => e.preventDefault()} onclick={toNow}>×</button>
+				{/if}
 			{/each}
 		</div>
-		<div>
-			<!-- By place, so a step that changes under the finger is the same button. -->
-			{#each [-steps[0], -steps[1], steps[1], steps[0]] as by, i (i)}
-				{@render bump('dur', by, by < 0 ? `←${-by}m` : `${by}m→`, `duration ${Math.abs(by)} minutes ${by < 0 ? 'back' : 'forward'}`, () => bumpLength(by))}
+		<div class="m">
+			{#each [-steps[0], -steps[1], 0, steps[1], steps[0]] as by, i (i)}
+				{#if by}
+					{@render bump('dur', by, by < 0 ? `←${-by}` : `${by}→`, `duration ${Math.abs(by)} minutes ${by < 0 ? 'back' : 'forward'}`, () => bumpLength(by))}
+				{:else}
+					<button
+						type="button"
+						data-picker-length
+						disabled={fixed && !length}
+						aria-label={length ? 'no duration' : 'moment, with no duration'}
+						aria-pressed={length ? undefined : moment}
+						onmousedown={(e) => e.preventDefault()}
+						onclick={() => (length ? removePill(length.id) : setMoment(!moment))}>{length ? '×' : 'm'}</button
+					>
+				{/if}
 			{/each}
 		</div>
 	</div>
@@ -268,9 +338,9 @@
 	}
 
 	dialog {
-		--face: 14.5rem;
-		/* How far the face's foot stands into the flip button's row. */
-		--dip: 20px;
+		--face: min(16.5rem, 70vw);
+		/* The round buttons: three across each third of a phone's width, 2px between. */
+		--round: min(44px, (100vw - 36px) / 9);
 		--columns: repeat(3, minmax(0, 1fr));
 		position: absolute;
 		inset: auto 2px calc(100% + 4px);
@@ -293,12 +363,13 @@
 	/* A wide screen's: the time's row over the clock, the dur's over the dur bubble, and the date's, with no control there, after them. */
 	@media (min-width: 721px) {
 		dialog {
-			--columns: 8.6rem 9.4rem 4.2rem;
-			--dip: -4px;
+			/* A phone on its side has little over the bar. */
+			--face: min(16.5rem, 100dvh - 12.5rem);
+			--columns: 10.5rem 9.5rem 5.7rem;
 			/* From where it stands in the bar, at the clock. */
 			inset-inline: auto;
 			margin-inline-start: -6px;
-			inline-size: calc(22.2rem + 20px);
+			inline-size: calc(25.7rem + 20px);
 		}
 	}
 
@@ -314,7 +385,6 @@
 		fill: var(--ground);
 		stroke: var(--accent);
 		stroke-width: 1.5;
-		vector-effect: non-scaling-stroke;
 		pointer-events: auto;
 	}
 
@@ -339,6 +409,11 @@
 		touch-action: manipulation;
 	}
 
+	button[aria-pressed='true'] {
+		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 24%, var(--ground));
+	}
+
 	button:disabled {
 		opacity: 0.4;
 		cursor: default;
@@ -357,8 +432,17 @@
 		touch-action: none;
 	}
 
+	/* Its rim is the gap between it and the buttons that run in under it. */
 	.dial {
 		fill: var(--raised);
+		stroke: var(--ground);
+		stroke-width: 4;
+	}
+
+	.ring {
+		fill: none;
+		stroke: var(--rule);
+		pointer-events: none;
 	}
 
 	line {
@@ -366,7 +450,7 @@
 		stroke-width: 2;
 	}
 
-	.rest line {
+	.tick {
 		stroke: var(--muted);
 	}
 
@@ -421,18 +505,33 @@
 
 	.corner {
 		position: absolute;
-		inset: auto auto calc(var(--dip) + 4px) 0;
-		inline-size: 4.2rem;
+		inset: 0 auto auto 0;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		inline-size: 50%;
+		padding: 0 24% 8px 8%;
+		border: none;
+		border-radius: 0;
+		background: color-mix(in srgb, var(--accent) 12%, var(--raised));
 		font-size: 0.75rem;
 		line-height: 1.2;
 	}
 
-	.corner b {
-		display: block;
-	}
-
 	.at {
 		inset-inline: auto 0;
+		padding: 0 8% 12px 24%;
+		font-size: 1rem;
+	}
+
+	[data-time-picker='list'] .corner {
+		inset-block-start: calc(var(--face) - 38px);
+		block-size: 44px;
+		inline-size: calc(50% - 6px);
+		margin-inline: 4px;
+		padding: 0;
+		justify-content: center;
+		border-radius: 8px;
 	}
 
 	small {
@@ -442,7 +541,7 @@
 	}
 
 	.list {
-		block-size: calc(100% - 54px - var(--dip));
+		block-size: calc(100% - 54px);
 		overflow: hidden auto;
 		overscroll-behavior: contain;
 		touch-action: pan-y;
@@ -493,54 +592,55 @@
 		margin-inline: auto 0;
 	}
 
-	/* Over the outline, its first row beside the foot of the face. */
 	.base {
 		position: relative;
 		display: grid;
 		grid-template-columns: var(--columns);
-		gap: 4px 6px;
-		margin-block-start: calc(-1 * var(--dip));
-		font-size: 0.7rem;
-	}
-
-	.flip {
-		grid-column: 3;
+		align-items: end;
+		gap: 6px;
+		margin-block-start: 4px;
 	}
 
 	.base > div {
-		grid-row: 2;
 		display: flex;
+		justify-content: center;
+		align-items: flex-end;
 		gap: 2px;
 	}
 
-	.base > div > button {
-		flex: 1 1 0;
-		min-inline-size: 0;
+	.base button {
+		flex: none;
+		inline-size: var(--round);
+		block-size: var(--round);
+		min-block-size: 0;
+		border-radius: 50%;
+		font-size: min(0.8rem, 3.2vw);
 		letter-spacing: -0.04em;
 	}
 
-	@media (min-width: 721px) {
-		.flip {
-			grid-column: 2;
-		}
-
-		.days {
-			order: 1;
-		}
+	/* Low, raised, low, raised, low: each stands in the gap of the two beside it, as close as they are to each other. */
+	.m button + button {
+		margin-inline-start: calc(var(--round) / -2 - 1px);
 	}
 
-	@media (max-width: 367px) {
-		dialog {
-			--face: 12.5rem;
-			--dip: 10px;
-		}
+	.m button:nth-child(even) {
+		margin-block-end: calc((var(--round) + 2px) * 0.867);
+	}
 
-		.corner {
-			inline-size: 3.7rem;
-		}
+	/* The now button's (NowButton.svelte). */
+	.base .now {
+		background: #ffcc00;
+		color: #000000;
+	}
 
-		.base {
-			font-size: 0.6rem;
+	.base [data-picker-now],
+	.base [data-picker-length] {
+		font-size: 1.1rem;
+	}
+
+	@media (min-width: 721px) {
+		.days {
+			order: 1;
 		}
 	}
 </style>

@@ -124,6 +124,7 @@
 	import Segments from '#lib/Segments.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import DurBubble from '#lib/DurBubble.svelte';
+	import FlipButton from '#lib/FlipButton.svelte';
 	import NowButton from '#lib/NowButton.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
 	import TimePicker from '#lib/TimePicker.svelte';
@@ -547,7 +548,7 @@
 		<Segments pills={head} />
 		{#if wide.current}
 			<!-- The clock and the dur bubble, before the box on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are the row above. -->
-			<span class="stamp"><TimeBubble dated /><span class="now-room"><NowButton /></span><DurBubble />{#if $pickTime}<TimePicker />{/if}</span>
+			<span class="stamp"><TimeBubble dated /><span class="now-room"><NowButton /><FlipButton /></span><DurBubble />{#if $pickTime}<TimePicker />{/if}</span>
 		{/if}
 		<div class="prompt" bind:this={field}>
 			<Prompt bind:head />
@@ -789,10 +790,17 @@
 		z-index: 30;
 	}
 
-	/* Held while there is no now button, so the prompt stays put. */
+	/* Held while there is no now button or flip, so the prompt stays put: the one against the time, the other the dur. */
 	.now-room {
-		inline-size: 3.6rem;
-		text-align: center;
+		display: flex;
+		align-items: center;
+		box-sizing: border-box;
+		inline-size: 5.4rem;
+		padding-inline: 4px;
+	}
+
+	.now-room > :global([data-flip-button]) {
+		margin-inline-start: auto;
 	}
 
 	/* A width that holds each of its faces, so the prompt stays put. */

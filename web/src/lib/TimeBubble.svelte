@@ -3,7 +3,7 @@
 	essentially becomes the time pill / nudgers». Nothing chosen, it ticks. With a time chosen (`CLOCK_ID`, the
 	cursor's, which the input bar then leaves out) it is that time, ringed: a still hold or a right click locks it or
 	unlocks it, and the now button beside it clears it (NowButton.svelte). A tap always opens the time menu
-	(TimePicker.svelte, da_zceqyelw). A drag nudges it, or starts one from now, and where the press
+	(TimePicker.svelte, da_zceqyelw), and closes it (da_mh7ogh2h). A drag nudges it, or starts one from now, and where the press
 	STARTS is its step: «the further to the left you are the faster the time changes / the middle should adjust
 	comfortably by minutes … if you are into the seconds range … by seconds».
 	Dragged, its row is an axis of notches (TickAxis.svelte, da_ml33pn1s) and the time being set stands over it, in the rough
@@ -55,7 +55,8 @@
 	{drags}
 	over={said}
 	lock={lockClock}
-	opens={() => pickTime.set(true)}
+	opens={() => pickTime.update((open) => !open)}
+	aria-expanded={$pickTime}
 	data-help="The time a command is logged at: now, or the one chosen. Tap it for the time menu, or drag it sideways: from the hours it goes by 15 or 5 minutes, from the minutes by one, from the seconds by 10 or one. The now button beside a chosen time puts it back to now; hold the time to lock it for the commands after too."
 	title={says || 'choose a time: tap to pick, drag to nudge'}
 	aria-label="choose a time"
