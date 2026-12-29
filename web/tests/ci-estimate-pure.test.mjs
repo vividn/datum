@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { RUNS, VERDICT_S, estimate, fold, historyOf, inShard, jobOf, listedOf, runEstimate, samplesOf } from '../scripts/ci-estimate.mjs';
+import { RUNS, VERDICT_S, estimate, fold, historyOf, inShard, jobOf, listedOf, runEstimate, samplesOf, scalesOf } from '../scripts/ci-estimate.mjs';
 import { parseShard, shardFiles } from '../scripts/shard.mjs';
 
 // A web leg runs these under its own DATUM_TEST_SHARD, which would name every context `-N` here.
@@ -52,6 +52,38 @@ test('scale calibrates the instrumented times against how staging ran', () => {
 		scale: 0.4
 	});
 	assert.deepEqual(historyOf([]), { tail_s: null, setup_s: null, total_s: null, scale: null });
+});
+
+test("a parallelism's own scale wins, learned from the runs at it", () => {
+	const t = { ...times, scale: 3, scales: { 2: 1.5 } };
+	assert.equal(kv(estimate(t, 2, 0, { web: 'ALL' })).tests_s, '90');
+	assert.equal(kv(estimate(t, 1, 0, { web: 'ALL' })).scale, '3', 'none at 1: the overall scale');
+	assert.equal(kv(runEstimate(t, {}, ['c'], 1, 2, 0, {}, {})).web_s, '90', "the run's too");
+	assert.deepEqual(
+		scalesOf([
+			'tests_s=764 raw_s=260 parallel=16', 'tests_s=1000 raw_s=690 parallel=6',
+			'tests_s=120 raw_s=5 parallel=6', 'tests_s=120 raw_s=6 parallel=6', 'tests_s=9 raw_s=1', 'tests_s=0 raw_s=9 parallel=6'
+		]),
+		{ 6: 1.77, 16: 2.94 },
+		'two small picks barely move it'
+	);
+});
+
+test('fold learns the tail from staging alone, and the scales from PRs too', async () => {
+	const on = { s1: 'tests_s=300 tail_s=10 raw_s=100 parallel=16', p1: 'tests_s=150 tail_s=99 raw_s=100 parallel=6' };
+	const server = createServer((req, res) => {
+		const sha = /statuses\/(\w+)/.exec(req.url)?.[1];
+		const body = sha ? [{ context: 'ci/actual/cargo', description: on[sha] }] : req.url.includes('/pulls?') ? [{ head: { sha: 'p1' } }] : [{ sha: 's1' }];
+		res.setHeader('Content-Type', 'application/json').end(JSON.stringify(body));
+	});
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const dir = mkdtempSync(join(tmpdir(), 'fold-')), old = join(dir, 'old.json'), out = join(dir, 'out.json');
+	writeFileSync(old, JSON.stringify({ scales: { 4: 2, 6: 9 }, cohorts: {} }));
+	const env = { ...process.env, TOKEN: 't0k', SERVER: `http://127.0.0.1:${server.address().port}`, REPO: 'o/r' };
+	const code = await new Promise((r) => spawn(process.execPath, [script, 'fold', old, out, '--tail', 'cargo'], { env, stdio: 'ignore' }).on('exit', r));
+	server.close();
+	assert.equal(code, 0);
+	assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), { tail_s: 10, scale: 3, scales: { 4: 2, 6: 1.5, 16: 3 }, cohorts: {} });
 });
 
 test("the run's estimate waits for the slowest web leg, never their sum", () => {
@@ -163,7 +195,7 @@ test('post sends success, and only success', async () => {
 
 test('actual posts the job as it ran, as success', async () => {
 	const now = Math.round(Date.now() / 1000);
-	const [{ body }] = await posted(['actual', 'cargo'], { CI_T0: `${now - 1000}`, CI_TSEL: `${now - 700}`, CI_TESTS: '500', CI_ESTIMATE: 'estimate_s=9 raw_s=800 scale=1' });
+	const [{ body }] = await posted(['actual', 'cargo'], { CI_T0: `${now - 1000}`, CI_TSEL: `${now - 700}`, CI_TESTS: '500', CI_ESTIMATE: 'estimate_s=9 raw_s=800 scale=1 parallel=6' });
 	assert.equal(body.state, 'success');
 	assert.equal(body.context, 'ci/actual/cargo');
 	const d = kv(body.description);
@@ -171,6 +203,7 @@ test('actual posts the job as it ran, as success', async () => {
 	assert.equal(d.tests_s, '500');
 	assert.ok(Math.abs(Number(d.tail_s) - 200) <= 2, body.description);
 	assert.equal(d.raw_s, '800');
+	assert.equal(d.parallel, '6');
 	assert.equal(d.ship, undefined, 'no SHIP or RUNNER_NAME, no ship=');
 });
 
@@ -178,7 +211,7 @@ test("actual names its ship, and stays under the forge's 250 characters", async 
 	const now = Math.round(Date.now() / 1000);
 	const ship = 'ship-2-1797858734';
 	const [{ body }] = await posted(['actual', 'web'], {
-		CI_T0: `${now - 99999}`, CI_TSEL: `${now - 99998}`, CI_TESTS: '99990', CI_ESTIMATE: 'raw_s=99999', RUNNER_NAME: ship, DATUM_TEST_SHARD: '4/4'
+		CI_T0: `${now - 99999}`, CI_TSEL: `${now - 99998}`, CI_TESTS: '99990', CI_ESTIMATE: 'raw_s=99999 parallel=16', RUNNER_NAME: ship, DATUM_TEST_SHARD: '4/4'
 	});
 	assert.equal(body.context, 'ci/actual/web-4');
 	assert.equal(kv(body.description).ship, ship);
