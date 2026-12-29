@@ -260,6 +260,21 @@ pub(super) fn infer_typed_value(
     if let (true, Some(part_day)) = (path == "dur", compat.part_day) {
         part_day.replace((!is_whole_days(value)).then(|| value.to_string()));
     }
+    // da_0vpacpfn: the entry's time keeps the `±` typed on it, as `-t`'s does.
+    let stated = (path == "at")
+        .then(|| {
+            parse_time(value, time_ctx(compat))
+                .ok()?
+                .uncertainty?
+                .to_iso()
+        })
+        .flatten();
+    let with_stated = |mut v: Value| {
+        if let Some(iso) = &stated {
+            v["uncertainty"] = iso.as_str().into();
+        }
+        Some(v)
+    };
     // da-job98: a wall time a fall-back night repeats is two instants, and
     // which is the person's to say, as of `-t` (da-6i7l1).
     if let (KeyType::Time, Some(later)) = (ty, compat.later) {
@@ -268,7 +283,9 @@ pub(super) fn infer_typed_value(
         {
             if first.utc() != second.utc() {
                 return match later.get(path) {
-                    Some(&later) => Ok(Some(if later { second } else { first }.to_v2_json())),
+                    Some(&later) => {
+                        Ok(with_stated(if later { second } else { first }.to_v2_json()))
+                    }
                     None => Err(ParseError::RepeatedTime(Readings::new(
                         format!("{path}="),
                         &first,
@@ -283,7 +300,7 @@ pub(super) fn infer_typed_value(
         Some(Value::String(d)) if path == "dur" && value.starts_with('+') => {
             Ok(Some(Value::String(format!("+{d}"))))
         }
-        Some(v) => Ok(Some(v)),
+        Some(v) => Ok(with_stated(v)),
         // The entry's own time and duration keep their own parsers, and
         // their own refusals (`dur=1h±5m` is a duration with uncertainty).
         None if ENTRY_KEYS.contains(&path) => Ok(infer_type(value)),

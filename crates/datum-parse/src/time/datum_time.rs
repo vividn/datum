@@ -325,14 +325,19 @@ impl DatumTime {
     /// absent `tz` leaves the zone `None` rather than naming UTC (da-vfbq).
     /// `o` is in hours and may be fractional (India +5.5, Nepal +5.75); it
     /// is rounded, not truncated, so the minutes survive. A `day: true`, which
-    /// a log's `at=<day>` alone carries and nothing stores, is a whole day.
+    /// a log's `at=<day>` alone carries and nothing stores, is a whole day; an
+    /// `uncertainty`, an `at=`'s `±`, is the column's.
     ///
     /// [`to_v2_json`]: Self::to_v2_json
     pub fn from_v2_json(v: &serde_json::Value) -> Option<Self> {
         let utc: Instant = v.get("utc")?.as_str()?.parse().ok()?;
         let offset = v["o"].as_f64().map_or(0, |o| (o * 60.0).round() as i32);
-        let day = (v["day"] == true).then(|| DATE_ONLY_PRECISION.to_string());
-        Some(DatumTime::from_stored(utc, offset, v["tz"].as_str()).with_uncertainty(day))
+        let uncertainty = match v["day"] == true {
+            true => Some(DATE_ONLY_PRECISION.to_string()),
+            false => (v["uncertainty"].as_str())
+                .and_then(|u| crate::time::uncertainty_iso(u).ok().flatten()),
+        };
+        Some(DatumTime::from_stored(utc, offset, v["tz"].as_str()).with_uncertainty(uncertainty))
     }
 }
 

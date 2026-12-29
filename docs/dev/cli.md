@@ -36,7 +36,8 @@ How a line of `datum` is read, and what every command does alike. Its rules hold
   (`-D at=18:30` is the whole day), and one naming a day is the whole day
   (`at=2026-01-05` is `-t 2026-01-05`; vividn, 2026-12-28, da_tz9b1sq2), and
   a clock beside a day is a time on it (`-d 2026-01-05 at=10:00 dur=30m`); on
-  `update` its anchor is the entry's time, and a day is its midnight
+  `update` its anchor is the entry's time, and a day is its midnight. Its `±`
+  is kept as `-t`'s is
 - with no `-z`, a log at a past instant is placed as if `-z` named the zone
   the entries around it agree on (`agreed_zone`: most of the three nearest on
   each side, the same zone on both, so a move names nothing) where that is not

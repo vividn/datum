@@ -159,6 +159,37 @@ fn update_sets_and_drops_the_uncertainty() {
     assert_eq!(held("kettle"), "PT5M");
 }
 
+/// da_0vpacpfn: `at=` keeps its `±` as `-t` does, on a log and on `update`. A
+/// `±1d` on a clock is no whole day.
+#[test]
+fn an_at_key_keeps_its_uncertainty_as_the_flag_does() {
+    let (key, flag) = (dir(), dir());
+    let (key, flag) = (key.path(), flag.path());
+    for (field, time, iso) in [
+        ("a", "2026-05-01T10:00±5m", "PT5M"),
+        ("b", "2026-05-01T10:00:00Z±1.5h", "PT90M"),
+        ("c", "2026-05-01T10:00±1d", "P1D"),
+    ] {
+        ok(key, &["on", field, &format!("at={time}")]);
+        let quoted = format!("{field}q");
+        ok(key, &["on", &quoted, &format!("at=\"{time}\"")]);
+        assert_eq!(pretty(key, &quoted)["at"], pretty(key, field)["at"]);
+        ok(flag, &["on", field, "-t", time]);
+        let (k, f) = (pretty(key, field), pretty(flag, field));
+        assert_eq!(k["at"]["uncertainty"], iso, "{time}");
+        for part in ["at", "slug", "state", "data", "dur"] {
+            assert_eq!(k[part], f[part], "{time}: {part}");
+        }
+        ok(key, &["update", field, "at=11:00±7m"]);
+        ok(flag, &["retime", field, "11:00±7m"]);
+        let (k, f) = (pretty(key, field), pretty(flag, field));
+        assert_eq!(k["at"]["uncertainty"], "PT7M", "{time}");
+        assert_eq!(k["at"], f["at"], "{time}");
+        ok(key, &["update", field, "at=12:00"]);
+        assert_eq!(pretty(key, field)["at"]["uncertainty"], Value::Null);
+    }
+}
+
 /// `at=` makes `add`'s first bare word no id, as `occur_time=` does.
 #[test]
 fn at_is_a_time_to_add_as_the_old_name_is() {

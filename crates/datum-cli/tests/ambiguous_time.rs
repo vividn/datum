@@ -379,6 +379,21 @@ fn the_page_answers_each_time_key_in_turn() {
     );
 }
 
+/// da_0vpacpfn: the reading picked keeps the `±` typed on the key.
+#[test]
+fn the_reading_picked_keeps_its_uncertainty() {
+    let dir = tempfile::tempdir().unwrap();
+    let answered = page(&dir, &["occur", "tea", "at=2026-10-25T02:30±5m"], "2\n");
+    assert!(answered.status.success(), "{}", said(&answered));
+    assert_eq!(
+        rows(
+            &dir,
+            "SELECT at_uncertainty, NULL FROM entries WHERE field = 'tea'"
+        ),
+        vec![("PT5M".to_string(), None)]
+    );
+}
+
 /// `update`'s `at=` is asked about as a log's is.
 #[test]
 fn an_update_s_time_key_is_asked_about() {

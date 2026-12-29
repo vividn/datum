@@ -259,9 +259,8 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // the relative keys anchor at its day's midnight, as at `-D -t`'s.
     // da_tz9b1sq2: a key naming a day is `-D` too, so the parses below hold the
     // duration to whole days.
-    args.time.full_day |= data_at(&parsed)
-        .and_then(|t| DatumTime::from_v2_json(&t))
-        .is_some_and(|t| t.is_full_day());
+    // `at=10:00±1d` is a clock, and is not.
+    args.time.full_day |= data_at(&parsed).is_some_and(|t| t["day"] == true);
     let full_day = args.time.full_day;
     if full_day && data_at(&parsed).is_some() {
         let clock = TimeArgs {
