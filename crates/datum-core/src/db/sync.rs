@@ -114,6 +114,7 @@ mod summed;
 pub(crate) mod vault;
 pub mod vault_round;
 mod versions;
+pub(super) use versions::differences;
 mod window;
 pub mod writer;
 use super::alias::ALIAS_FIELD;
@@ -1732,6 +1733,12 @@ const TAKEN_BACK: &str = "e.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM ops
 /// alone — one state at one instant, which an id template declared two
 /// events — is not merged.
 fn merged_into(conn: &Connection, s: &Entry) -> Result<Vec<Entry>> {
+    // Most entries have none, and an apply asks twice an op: the recursive
+    // query was 40% of a first sync (da_k88cewg7).
+    let mut any = conn.prepare_cached("SELECT 1 FROM entries WHERE superseded_by = ?1")?;
+    if !any.exists(params![s.hid])? {
+        return Ok(Vec::new());
+    }
     conn.prepare_cached(&format!(
         "WITH RECURSIVE
            rows(hid) AS (SELECT ?1 UNION SELECT hid FROM entries e
@@ -1892,19 +1899,6 @@ pub(super) fn restore_row(conn: &Connection, row: &Entry) -> Result<()> {
     push_entry(conn, &ep, row, "restore", create_effect(row))?;
     refold(conn, row.hid.as_str(), ChangeKind::UserEdit)?;
     Ok(())
-}
-
-/// The keys `a` and `b` say differently, field and id aside, as two rows
-/// merged into one compare them: none, and they are one entry written twice
-/// (da-icna7). When each was written is no difference.
-pub(super) fn differences(a: &Entry, b: &Entry) -> Vec<String> {
-    const ASIDE: [&str; 4] = ["field", "id_structure", "field_structure", "extra_metadata"];
-    let (x, y) = (content(&row(a)), content(&row(b)));
-    let keys: BTreeSet<&String> = x.keys().chain(y.keys()).collect();
-    keys.into_iter()
-        .filter(|k| contestable(k) && !ASIDE.contains(&k.as_str()) && x.get(*k) != y.get(*k))
-        .cloned()
-        .collect()
 }
 
 /// Where `e` stands among rows claiming one identity, the first keeping it

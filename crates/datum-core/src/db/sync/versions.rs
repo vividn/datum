@@ -201,3 +201,19 @@ impl Db {
         entry_at(&self.conn, e, version)
     }
 }
+
+/// The keys `a` and `b` say differently, field and id aside, as two rows
+/// merged into one compare them: none, and they are one entry written twice
+/// (da-icna7). When each was written is no difference.
+pub(in crate::db) fn differences(a: &Entry, b: &Entry) -> Vec<String> {
+    const ASIDE: [&str; 4] = ["field", "id_structure", "field_structure", "extra_metadata"];
+    let (x, y) = (
+        super::content(&super::row(a)),
+        super::content(&super::row(b)),
+    );
+    let keys: BTreeSet<&String> = x.keys().chain(y.keys()).collect();
+    keys.into_iter()
+        .filter(|k| contestable(k) && !ASIDE.contains(&k.as_str()) && x.get(*k) != y.get(*k))
+        .cloned()
+        .collect()
+}

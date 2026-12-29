@@ -65,8 +65,8 @@ fn a_first_sync_of_20k_lived_in_entries_applies_in_one_pass() {
         a.sync_state_hash(None).unwrap(),
         b.sync_state_hash(None).unwrap()
     );
-    // Measured unloaded: 6 s release, 26 s debug; one pass per run of live
-    // or tombstone baselines took 632 s release. Generous for a loaded
-    // runner, far under the quadratic.
+    // Measured on the town's 24-core box at load 8, 2026-12-29: 69 s debug,
+    // 22-25 s release; one pass per run of live or tombstone baselines took
+    // 632 s release. Generous for a loaded runner, far under the quadratic.
     assert!(applied.as_secs() < 180, "apply took {applied:?}");
 }

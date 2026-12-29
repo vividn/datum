@@ -15,10 +15,9 @@ use super::*;
 fn the_fold_rule_is_fingerprinted() {
     const RECORDED: (u32, &str) = (
         10,
-        // da_yxjrlgek: no row folds otherwise; an account admits a full member.
-        // da_d2hmrs7h: no row folds otherwise; a spec with `declared` was not
-        // bare to the datums before it either, as a key they do not know.
-        "f232c12ef36b80f5e0d119c6e10f074bed8d54b329e13ad7c12e394cc7e6129f",
+        // da_k88cewg7: no row folds otherwise; merged_into only skips its query
+        // where no row is superseded by the entry, which found none.
+        "776a0ca1ac67006b8a99deaa8f99908302ae85d8edc7ed1622fd357347506ca3",
     );
     const ITEMS: &[&str] = &[
         "fn fold_into",
