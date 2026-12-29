@@ -164,14 +164,16 @@ bash scripts/mq-check.sh          # what CI would run for this PR; --dry-run pri
 eval "$(just sandbox)"            # then `d …` runs this branch's datum on a scratch HOME
 ```
 
+- `mq-check.sh` runs your branch as it is, but CI merges it with staging's newest green commit first: when staging has
+  moved, merge it before you push, or an API change there is red only in CI.
 - Never run a branch's build against the default db, yours or anyone's: it migrates what it opens.
 - Don't run `cargo test --workspace` or `scripts/check.sh` for a localized change: staging runs everything.
 - Don't run `pnpm test` with `DATUM_TEST_CONCURRENCY` pinned in place of the gate.
 - Write an invisible, control or non-ASCII space character as an escape, never literally.
-- Want CI's wider web selection? Put `Web-Tests: all` in the commit's last paragraph, or ask your hero
-  for the label `web-tests/all` (a can can't set it yet). Both widen by the test map, or to every web file when the diff
-  touches `crates/`. On a crates-only PR (no migration or sync) CI still runs no web test, till `ci.yml` follows: run
-  `DATUM_WEB_TESTS=all bash scripts/mq-check.sh`. `mq-check.sh --full` runs the whole web suite on every diff.
+- Want CI's wider web selection? Put `Web-Tests: all` in the commit's last paragraph, or add the
+  label `web-tests/all`. Both widen by the test map, or to every web file when the diff touches `crates/`; unasked, a
+  crates-only PR (no migration or sync) runs none. Locally: `DATUM_WEB_TESTS=all bash scripts/mq-check.sh`;
+  `mq-check.sh --full` runs the whole web suite on every diff.
   `Web-Tests: daystrip, nowpoint` adds those files.
 - A new or changed dependency waits for vividn; a `git` source in `Cargo.lock` is always red.
 - vividn approves every change under `.forgejo/` or `.github/`.
