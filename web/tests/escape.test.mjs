@@ -1,9 +1,7 @@
-// Escape peels the command line, and the × clears it (da-al892): the ❯ with
-// input on the line, since da-gf5xx.
+// Escape peels the command line (da-al892); the × that cleared it is gone (da_yztoxjjg).
 //
 // vividn, 2026-09-25: «escape should then clear unlocked pills -> clear locked
-// pills too -> clear typed in text, in that progression», and «x shows when
-// any text or pills are in the input bar and clears it». Escape is the
+// pills too -> clear typed in text, in that progression». Escape is the
 // page's LAST meaning for the key: a menu, Help, the log or a field's state
 // list takes it first, and then the pills stay (PromptBar.svelte).
 
@@ -26,7 +24,6 @@ const shared = sharedApp({ ...DESKTOP });
 const onPage = (fn) => shared.solo(fn, PAGE);
 
 const BOX = '.prompt-bar input';
-const CLEAR = '.prompt-bar button[aria-label="clear the input"]';
 
 const UNLOCKED = { id: 'u', kind: 'note', text: '-c one' };
 const LOCKED = { id: 'k', kind: 'note', text: '-c two', locked: true };
@@ -150,43 +147,33 @@ describe('Escape that something else takes leaves the line alone', () => {
 		));
 });
 
-describe('the ×', () => {
-	test('is drawn only while the line holds something', async () => {
-		await onPage(async ({ page }) => {
-			assert.equal(await page.locator(CLEAR).count(), 0, 'drawn over an empty line');
-			await load(page, 'occur', []);
-			await page.locator(CLEAR).waitFor();
-			await load(page, '', []);
-			await page.locator(CLEAR).waitFor({ state: 'detached' });
-			// A pill alone is on the line too (da_dkv7xpp7).
-			await load(page, '', [UNLOCKED]);
-			await page.locator(CLEAR).waitFor();
-			await load(page, '', []);
-			await page.locator(CLEAR).waitFor({ state: 'detached' });
+// vividn, 2026-12-29: «on the input bar remove the (x) button that appears. It's redundant» (da_yztoxjjg).
+describe('no × before the line', () => {
+	for (const width of [375, 1280])
+		test(`at ${width}px: text, a pill or both bring no button before the line, which starts at its edge, and Escape clears it`, async () => {
+			await withApp(async ({ page, errors }) => {
+				for (const [text, pills] of [['occur tea', []], ['', [LOCKED]], ['occur tea', [LOCKED]]]) {
+					await load(page, text, pills);
+					await page.waitForFunction((n) => document.querySelectorAll('.prompt-bar .pill').length === n, pills.length);
+					const at = await page.locator('.prompt-bar .line').evaluate((el) => ({
+						clear: document.querySelectorAll('[aria-label="clear the input"]').length,
+						edge: el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft),
+						starts: el.querySelector('input').getBoundingClientRect().left
+					}));
+					assert.equal(at.clear, 0, 'a clear button is drawn');
+					assert.ok(Math.abs(at.starts - at.edge) <= 1, `the line starts at ${at.starts}, its edge is ${at.edge}`);
+					if (pills.length) await escape(page, { text, pills: [] });
+					if (text) await escape(page, { text: '', pills: [] });
+				}
+				assert.deepEqual(errors, []);
+			}, { ...DESKTOP, viewport: { width, height: 800 } });
 		});
-	});
 
-	test('clears the text and every pill at once, and leaves the focus where it was', async () => {
-		await onPage(async ({ page }) => {
-			await load(page, 'occur coffee', [UNLOCKED, LOCKED]);
-			await page.locator(BOX).blur();
-			await page.locator(CLEAR).click();
-			assert.deepEqual(await line(page), { text: '', pills: [] });
-			assert.notEqual(
-				await page.evaluate(() => document.activeElement?.tagName),
-				'INPUT',
-				'the × put the focus in the box'
-			);
-			await page.locator(CLEAR).waitFor({ state: 'detached' });
-		});
-	});
-
-	test('a locked pill it cleared does not come back on a reload', async () => {
+	test('a locked pill Escape cleared does not come back on a reload', async () => {
 		await withApp(async (app) => { // reloads
 			const { page } = app;
-			await load(page, 'occur', [UNLOCKED, LOCKED]);
-			await page.locator(CLEAR).click();
-			assert.deepEqual(await line(page), { text: '', pills: [] });
+			await load(page, '', [LOCKED]);
+			await escape(page, { text: '', pills: [] });
 			await app.reload();
 			await page.locator(BOX).waitFor();
 			assert.deepEqual((await line(page)).pills, [], 'a cleared locked pill came back');
@@ -195,7 +182,7 @@ describe('the ×', () => {
 	});
 
 	// The positive arm of the one above: a locked pill does survive a reload,
-	// so its absence there is the × and not the reload.
+	// so its absence there is Escape and not the reload.
 	test('a locked pill left alone does come back', async () => {
 		await withApp(async (app) => {
 			const { page } = app;

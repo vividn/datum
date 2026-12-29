@@ -470,8 +470,7 @@ rule is decided but not yet everywhere, it names the bead.
     `help.ts`), then an open dialog, a menu or a state list, the log, and last the input
     (unlocked pills, then locked pills, then the text: `peel` in `bar.ts`). The precedence is ONE
     comment, `PromptBar.svelte`'s `onKey`. Every handler that takes the key marks it with
-    `preventDefault`, and the input peels only if none did. The × clears the whole input at
-    once (`clearLine`).
+    `preventDefault`, and the input peels only if none did.
 28. **Help explains anything tappable.** Every widget kind carries its `guide` in its registry
     entry (da-oefd0): what it is for, then every feature in the page's words, each option by its
     label, which `guides-pure.test.mjs` holds it to. The general help is the page's guide

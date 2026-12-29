@@ -465,10 +465,13 @@ describe('the bar is the way in', () => {
 			await page.evaluate(() =>
 				window.datum.bar.setPills([
 					{ id: 'when', text: '-t 09:00', kind: 'time' },
-					{ id: 'day', text: '-d yesterday', kind: 'time' }
+					{ id: 'day', text: '-d yesterday', kind: 'time' },
+					{ id: 'note', text: '-c "longer than the box is wide"', kind: 'note' }
 				])
 			);
 			await page.locator(`${BAR} .pill`).nth(1).waitFor();
+			const [run, port] = await page.locator(`${BAR} .field`).evaluate((el) => [el.scrollWidth, el.clientWidth]);
+			assert.ok(run > port, `nothing to scroll: the run is ${run}px in a ${port}px box`);
 			const before = await where(page);
 			// The FIELD's box, not the input's: the input's width is the
 			// field's measured back through a resize observer, so for a frame

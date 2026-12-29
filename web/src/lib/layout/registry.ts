@@ -1136,7 +1136,7 @@ Tap a side to keep it for that key, or type a side's letter or what the key shou
 
 ## Typing
 
-Type a command and press Enter, or **➤**; ↑ and ↓ walk back through what you ran; **×** clears the line and its pills. The pills the other widgets make land here too.
+Type a command and press Enter, or **➤**; ↑ and ↓ walk back through what you ran; Escape clears the pills, then the text. The pills the other widgets make land here too.
 
 ## Its options
 

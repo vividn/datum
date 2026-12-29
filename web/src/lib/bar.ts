@@ -367,13 +367,6 @@ export function peel(): void {
 	text.set('');
 }
 
-/** The ×'s press: the whole input at once — the text and every pill, locked too. */
-export function clearLine(): void {
-	pills.set([]);
-	text.set('');
-	after.set({});
-}
-
 /**
  * The selected entries' hids — the `hid` pill's, and none without one
  * (da-r13j, #lib/selection.ts). Every surface that draws an entry reads it,

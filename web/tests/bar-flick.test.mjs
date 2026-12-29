@@ -17,7 +17,6 @@ before(startApp);
 after(stopApp);
 
 const BOX = `${BAR} input`;
-const CLEAR = `${BAR} button.clear`;
 const STRIP = '.last-strip';
 /** What only an open output draws: Open CLI and Clear. */
 const OPEN = `${BAR} .ends`;
@@ -113,35 +112,6 @@ for (const [name, viewport] of [['a phone', PHONE.viewport], ['a short phone', {
 			assert.deepEqual(errors, []);
 		}, { ...PHONE, viewport });
 	});
-
-describe('the ×', () => {
-	const shared = sharedApp({ viewport: { width: 1280, height: 800 }, prepare: withBar });
-	const NOTE = { id: 'c', kind: 'note', text: '-c two' };
-
-	test('nothing stands before an empty line; text, a pill or both bring the ×, and a tap clears them, the output and the focus as they were', async () => {
-		const { page, home, errors } = await shared();
-		await home();
-		await fold(page);
-		const first = () => page.locator(`${BAR} .line`).evaluate((el) => el.firstElementChild.className.split(' ')[0]);
-		assert.equal(await page.locator(CLEAR).count(), 0);
-		assert.equal(await first(), 'field', 'something stands before the box at rest');
-		for (const [line, pills] of [['occur tea', []], ['', [NOTE]], ['occur tea', [NOTE]]]) {
-			await page.locator(BOX).focus();
-			await page.evaluate((p) => window.datum.bar.setPills(p), pills);
-			await page.locator(BOX).fill(line);
-			await page.locator(CLEAR).waitFor();
-			assert.equal(await first(), 'clear');
-			const box = await page.locator(CLEAR).boundingBox();
-			assert.ok(box.width >= 24 && box.height >= 24, `the × is ${box.width}×${box.height}`);
-			await page.locator(CLEAR).click();
-			await page.locator(CLEAR).waitFor({ state: 'detached' });
-			assert.deepEqual([await page.locator(BOX).inputValue(), await page.evaluate(() => window.datum.bar.pills().length)], ['', 0]);
-			assert.equal(await focused(page), true, 'the × took the focus from the box');
-			assert.equal(await page.locator(OPEN).count(), 0, 'the × opened the output');
-		}
-		assert.deepEqual(errors, []);
-	});
-});
 
 // vividn, 2026-12-23: «when you click on an entry in the output section it still
 // opens the vestigial command palette. Get rid of this behavior» (da_l7mntrg4).

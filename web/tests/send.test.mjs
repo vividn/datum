@@ -1,5 +1,4 @@
-// Send runs the line without a keyboard (da-1pzwl). The × that stood just
-// before it is the ❯ now, at the line's other end (da-gf5xx).
+// Send runs the line without a keyboard (da-1pzwl).
 //
 // vividn, 2026-09-25: «Let's add a Enter/Send button on the right side of the
 // input box so that you don't have to open the keyboard and hit enter when
@@ -21,7 +20,6 @@ const onSeam = (fn) => shared.solo(fn, ONE_PANE);
 
 const BOX = '.prompt-bar input';
 const SEND = '.prompt-bar button[aria-label="run the line"]';
-const CLEAR = '.prompt-bar button[aria-label="clear the input"]';
 const TIME = { id: 't', kind: 'time', text: '-t 09:00' };
 const DATA = { id: 'd', kind: 'note', text: 'cups=2' };
 
@@ -101,15 +99,11 @@ describe('Send', () => {
 		});
 	});
 
-	test('it is a 24px target or more, the × at the line’s other end', async () => {
+	test('it is a 24px target or more', async () => {
 		await onSeam(async ({ page }) => {
 			await load(page, 'occur coffee', []);
 			const send = await page.locator(SEND).boundingBox();
-			const clear = await page.locator(CLEAR).boundingBox();
-			for (const [name, b] of [['send', send], ['×', clear]]) {
-				assert.ok(b.width >= 24 && b.height >= 24, `${name} is ${b.width}×${b.height}`);
-			}
-			assert.ok(clear.x + clear.width < send.x - 100, `the × ends at ${clear.x + clear.width}, Send starts at ${send.x}`);
+			assert.ok(send.width >= 24 && send.height >= 24, `send is ${send.width}×${send.height}`);
 			// Double: it runs at once.
 			assert.equal(await page.locator(SEND).evaluate((b) => getComputedStyle(b).borderTopStyle), 'double');
 			await load(page, '', []);

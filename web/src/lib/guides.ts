@@ -79,7 +79,7 @@ Modify mode's toolbar, over the tabs and the command line, holds the rest: the l
 
 ## The bar
 
-The bar's lower row is the command line: the database's mark, the clock, and the box you type in. Enter runs what you typed; ↑ and ↓ walk back through what you ran. While anything is in the box, the **×** before it clears it all.
+The bar's lower row is the command line: the database's mark, the clock, and the box you type in. Enter runs what you typed; ↑ and ↓ walk back through what you ran. Escape clears the pills, then the text.
 
 Flick up on the bar, or on a phone on the strip under it, for what the last command answered, and down to close it; from there, pull up for the whole history, oldest first. On a wide screen the tab at the bar's left edge opens and closes the answer too, and PageUp and PageDown do the same from the box. At the row's left end, **Open CLI** opens the whole history and, open, reads **Close CLI** and goes back to one row, as a swipe down at its top does; **Clear** under it takes the commands off the screen, never your data.
 

@@ -19,7 +19,7 @@
 // Each tap is taken on the page as it was seeded: `reset` puts the layout,
 // the line, the menus and the modals back, and the database's seeded bytes
 // only if the tap wrote. Twice over: the page idle,
-// and with `occur ` on the line — which is what draws Send, the ×, and
+// and with `occur ` on the line — which is what draws Send and
 // the fields under a pending verb.
 //
 // And the one other mark (da-vteda): a trailing chevron `›` ⇔ the tap

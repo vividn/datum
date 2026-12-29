@@ -111,16 +111,10 @@
 	fails stops it, and stays in the box with the lines after it held
 	behind it (`+N`), so Enter, once it is fixed, goes on from there.
 
-	THE × CLEARS THE LINE, the text and every pill, locked too (`clearLine`,
-	da-al892), and stands before it while either is there. It was the bar's
-	`❯`, a button that opened the output (da-xw655, da_zyy0ghv5) and unfolded
-	into the × over text (da-gf5xx), vividn, 2026-11-07: «Then we can remove the
-	clearing x on the right side», so it is the line's only clear, and stayed as
-	the `❯` went (da_dkv7xpp7), vividn, 2026-12-24: «Let's remove the (>) on the
-	input bar. I always really liked it, but I think is its time to go. the
-	output section can instead be opened by flicking up on the input/output
-	preview bar» (PromptBar.svelte). An input widget's `❯` stays the mark it
-	was: the widget is over nothing.
+	NOTHING STANDS BEFORE THE LINE: its `❯` went (da_dkv7xpp7), and then the ×
+	that cleared it (da_yztoxjjg), vividn, 2026-12-29: «remove the (x) button
+	that appears. It's redundant». Escape peels it (`peel` in #lib/bar.ts). An
+	input widget's `❯` stays the mark it was: the widget is over nothing.
 -->
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
@@ -130,7 +124,6 @@
 		after,
 		bubbled,
 		CLOCK_ID,
-		clearLine,
 		fixed,
 		ghost,
 		joinAt,
@@ -168,9 +161,6 @@
 		/** The pills that head the line, which the bar draws at its own left edge. */
 		head = $bindable([])
 	}: { widget?: boolean; head?: Chosen[] } = $props();
-
-	/** The ×: there is text or a pill on the line. A bubble's pill is not on it. */
-	const clears = $derived(!widget && (!!$text || $pills.some((p) => !bubbled(p))));
 
 	/** The air between what is typed and the first pill. */
 	const GAP = 10;
@@ -692,21 +682,8 @@
 	{#if widget}
 		<Segments pills={heads} />
 		<span class="prompt">❯</span>
-	{:else if clears}
-		<!-- Its mousedown's default is the focus moving, so preventing it leaves
-		     the focus — and a phone's keyboard, open or shut — where it was. -->
-		<button
-			type="button"
-			class="clear"
-			use:act={'fill'}
-			aria-label="clear the input"
-			title="clear the input"
-			onmousedown={(event) => event.preventDefault()}
-			onclick={clearLine}
-			><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4 12 12M4 12 12 4" /></svg></button
-		>
 	{/if}
-	<!-- The tab's command (da-339ec): first in the line, and no key or ×
+	<!-- The tab's command (da-339ec): first in the line, and no key
 	     takes it — the line runs as `<command> <typed>` (`submitLine`). -->
 	{#if $fixed}
 		<span class="fixed" title="a line typed on this tab runs as {$fixed} <line>">{$fixed}</span>
@@ -841,10 +818,10 @@
 	     what #lib/grip.ts swallows). Shown only when Enter would run
 	     something — the verb is always typed, so pills alone are not a
 	     line. It acts at once, so the DOUBLE outline; the mousedown
-	     is prevented as the ×'s is, so the focus and the keyboard stay put.
+	     is prevented, so the focus and the keyboard stay put.
 	     It is drawn, HIDDEN, while a pill is up and there is nothing to
 	     run, so the line keeps its width as a run leaves a locked pill.
-	     Like the ×, it is inside the bar's drag handle, so a tap within
+	     It is inside the bar's drag handle, so a tap within
 	     300ms of letting go of a drag is taken as that drag's click and
 	     does nothing (#lib/grip.ts). Every input widget draws one too: it
 	     is the same line in a second place, so its Send runs it. -->
@@ -895,33 +872,6 @@
 
 	.prompt {
 		color: var(--accent);
-	}
-
-	/* The circle, 24px at the least (conventions #12). */
-	.clear {
-		flex: none;
-		display: grid;
-		place-items: center;
-		width: 1.75rem;
-		height: 1.75rem;
-		padding: 0;
-		border: 1.5px solid var(--accent);
-		border-radius: 50%;
-		background: none;
-		color: var(--accent);
-		cursor: pointer;
-	}
-
-	.clear svg {
-		width: 1rem;
-		height: 1rem;
-	}
-
-	.clear path {
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 2.25;
-		stroke-linecap: round;
 	}
 
 	/* The tab's command (da-339ec), vividn: «unrounded corners on the left

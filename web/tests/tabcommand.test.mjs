@@ -46,12 +46,13 @@ test('the sync tab: `sync` is a pill no key takes, a line runs after it, and its
 		await page.waitForFunction(() => window.datum.bar.last()?.line !== 'sync status');
 		assert.equal(await page.evaluate(() => window.datum.bar.last().line), 'sync status --json', 'a line that says the command was prefixed again');
 
-		// Backspace in an empty box, and the clear, leave it.
+		// Backspace in an empty box, and Escape, leave it.
 		await box.focus();
 		await box.press('Backspace');
 		await box.fill('tea');
-		await page.locator(`${BAR} button.clear`).click();
-		assert.equal(await box.inputValue(), '');
+		await box.press('Escape');
+		// The peel waits for the key's dispatch to end.
+		await page.waitForFunction(() => document.querySelector('.prompt-bar input').value === '');
 		assert.equal((await pill.innerText()).trim(), 'sync');
 		// The history's line comes back without the command, so it is not said twice.
 		await box.press('ArrowUp');

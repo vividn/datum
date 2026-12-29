@@ -55,8 +55,7 @@ const receipt = async (page, frame) =>
 /**
  * Type into a box the way a person does, one key at a time — tapping the
  * EMPTY end of what is on screen of it, which is past every pill
- * (Prompt.svelte, da-0eqgg): the centre was under a `-t` pill once Send held
- * its place beside the ×.
+ * (Prompt.svelte, da-0eqgg): the centre was under a `-t` pill.
  */
 async function typeIn(page, selector, line) {
 	// The FIELD's end, which is what is on screen: the input can run wider.

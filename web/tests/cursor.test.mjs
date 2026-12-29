@@ -158,7 +158,7 @@ async function barRun(page, line) {
 }
 
 describe('the time cursor', () => {
-	test('a click on today: a pill, a line, the nowview centred on it; a line logs at it and clears it; × clears it too', async () => {
+	test('a click on today: a pill, a line, the nowview centred on it; a line logs at it and clears it; the now button clears it too', async () => {
 		await withDay(async (app) => {
 			const { page } = app;
 			await app.spyOnRunner();

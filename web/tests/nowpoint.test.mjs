@@ -996,7 +996,7 @@ describe('the now region: a double tap dragged LEFT is a duration ending NOW', (
 // ── the pills on the axes (da-b9glf) ───────────────────────────────────
 
 describe('the pills lie on their axis too', () => {
-	test('a relative pill on the relative axis and an absolute one on the clock’s, over the instant; words only, the bar’s × clears both', async () => {
+	test('a relative pill on the relative axis and an absolute one on the clock’s, over the instant; words only, the now button clears both', async () => {
 		await withBand(async (app) => {
 			const { page } = app;
 			const mark = await gridline(page, 15);
