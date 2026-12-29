@@ -35,6 +35,6 @@ impl Chain {
     /// its seq there on, its records too (da-nfzam).
     pub(super) fn fold_forked(mut ops: Vec<Op>, forks: BTreeMap<String, i64>) -> Chain {
         ops.sort_by(|a, b| (&a.hlc, &a.endpoint).cmp(&(&b.hlc, &b.endpoint)));
-        Self::judged(&ops, forks)
+        Self::judged(&ops, forks, BTreeMap::new())
     }
 }

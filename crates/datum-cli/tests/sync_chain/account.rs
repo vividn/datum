@@ -941,9 +941,20 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_admits_itself
         "{why}"
     );
     signed_in(&a, &["sync", "chain", "expel", &lost.id()]);
-    signed_in_as(&prf2, &a, &["sync", "admin", "remove", KEY]);
+    // It names what it drops first: b, and d, which b invited.
+    let said = signed_in_as(&prf2, &a, &["sync", "admin", "remove", KEY]);
+    let (drops, done) = said.split_once('\n').unwrap();
+    let label = m["label"].as_str().unwrap();
+    for who in [label, "d"] {
+        assert!(drops.contains(&format!("{who} (admitted 20")), "{said}");
+    }
+    assert!(
+        !drops.contains("lost") && done.contains("removed"),
+        "{said}"
+    );
     let members = |c: &Copy| json(&c.ok(&["sync", "chain", "list", "--json"]))["members"].clone();
-    assert!(!members(&a).to_string().contains(&me), "voided on a");
+    let left = members(&a).to_string();
+    assert!(!left.contains(&me) && !left.contains(&d.id()), "{left}");
     a.ok(&["occur", "milk", "-y"]);
     drop(a.cmd(&["sync"]).output().unwrap());
     let said = sync(Some(PRF));

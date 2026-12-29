@@ -409,7 +409,8 @@ the account.
   writer chooses its HLC), and with it every record such a device wrote: an expel, a demotion, an admin removed, a
   purge. So the copy removing the key refuses a removal that would bring any of it back, naming each device and
   when it was expelled, until each is done again there (`Chain::brings_back`); one written by such a device and not
-  yet heard there still comes undone. A device the old key admitted cannot remove that key itself: its own
+  yet heard there still comes undone. Before it is signed, `sync admin remove` names each device the removal drops,
+  those the old key admitted and those they invited, recursively (`Db::sync_admin_drops`). A device the old key admitted cannot remove that key itself: its own
   admission would go with it. Re-keyed past, such a copy reads nothing new through the vault and pauses its pushes
   (§2.3); holding the refusal of its own (from a member's session), it refuses its writes in words, saying to sign in
   again. The new passkey admits it at its next exchange, its doors opening the new epoch whether a names key is held

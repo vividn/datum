@@ -178,7 +178,9 @@ the life of the passkey, so if such a device is lost or stolen, in each chain
 the account is an admin of add a new passkey as admin (the Sync widget's «Add
 passkey» on datum.day, which runs `datum sync admin add <PASSKEY-JSON>`), then
 remove the old account key, the admin labelled `account`: `datum sync admin
-remove account`. A device signed in only by 3.2.2899-beta or later holds
+remove account`. That drops every device the old passkey signed in and those they
+invited, and names them first: invite each one you keep again from a device that
+stays. A device signed in only by 3.2.2899-beta or later holds
 nothing that signs.
 
 Per key the op with the later hybrid logical clock wins. Concurrent edits

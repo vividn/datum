@@ -25,13 +25,14 @@
 //! passkey added, the old one removed) cuts every device the old one
 //! admitted, which a member's invite brings back, and every record they
 //! wrote: a removal that would so bring back what they took out is refused
-//! where it is written ([`Chain::brings_back`]).
+//! where it is written ([`Chain::brings_back`]), and the devices it drops,
+//! those they invited too, are named first ([`Db::sync_admin_drops`]).
 
 use serde_json::json;
 
 use super::{
-    approved, ed25519_admin_key, hlc_time, label_problem, record_digest, sign_ed25519, Admin,
-    Chain, Member, Op, Role,
+    approved, ed25519_admin_key, forks, hlc_time, label_problem, record_digest, sign_ed25519,
+    Admin, Chain, Member, Op, Role, AHEAD,
 };
 use crate::db::Db;
 use crate::error::{DatumError, Result};
@@ -170,6 +171,38 @@ impl Chain {
 }
 
 impl Db {
+    /// The members the removal of admin `key` drops (da_zjt2zy6s): each
+    /// device it admitted by account, and each admitted by a record of
+    /// theirs, recursively. Read before the removal is signed: the chain
+    /// folded with that key's admissions refused, as the removal has it.
+    pub fn sync_admin_drops(&self, key: &str) -> Result<Vec<Member>> {
+        let was = self.sync_chain()?;
+        let admin: Vec<Admin> = was
+            .admins
+            .iter()
+            .filter(|a| a.key == key)
+            .cloned()
+            .collect();
+        let mut ops = Chain::records(&self.conn, &format!("(applied = 1 OR {AHEAD})"))?;
+        ops.sort_by(|a, b| (&a.hlc, &a.endpoint).cmp(&(&b.hlc, &b.endpoint)));
+        let voided = ops
+            .iter()
+            .filter(|op| op.effect["type"] == "admit" && op.effect["via"] == ACCOUNT)
+            .filter(|op| approved(&admin, &op.effect, &record_digest(&op.effect)).is_ok())
+            .map(|op| {
+                (
+                    (op.endpoint.clone(), op.seq),
+                    "its admin key removed".into(),
+                )
+            })
+            .collect();
+        let now = Chain::judged(&ops, forks(&self.conn)?, voided);
+        let live = |m: &Member| m.revoked.is_none() && m.left.is_none() && m.purged.is_none();
+        let mut dropped = was.members;
+        dropped.retain(|m| live(m) && !now.member(&m.endpoint).is_some_and(live));
+        Ok(dropped)
+    }
+
     /// Admit this copy to the chain it is joining by its account's sign-in
     /// (a pending join holding the account's pages, §1.8), or to which its
     /// own admission was refused, by the account key `sign`, where that key

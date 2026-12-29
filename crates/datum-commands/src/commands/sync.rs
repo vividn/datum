@@ -413,6 +413,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             // Whether an expel disconnects the vault too, asked before anything is written.
             let mut cut = None;
             let mut expelled = None;
+            let mut drops = Vec::new();
             // A record that demotes or expels stands to the subject's ops this
             // copy holds (da-l0as8): its ops past them are judged by it,
             // whatever HLC they carry.
@@ -690,6 +691,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     let [a] = hits.as_slice() else {
                         bail!("{who} names {} admins of this chain", hits.len());
                     };
+                    drops = db.sync_admin_drops(&a.key)?;
                     let mut r = json!({"type": "remove_admin", "key": a.key});
                     if chain.admins.len() > 1 {
                         (r, format!("removed admin {}", a.label))
@@ -711,6 +713,18 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     r
                 })
                 .collect();
+            // Before the approval it may ask for (da_zjt2zy6s).
+            if !drops.is_empty() {
+                let each: Vec<_> = drops
+                    .iter()
+                    .map(|m| format!("{} (admitted {})", m.label, chain::hlc_time(&m.admitted)))
+                    .collect();
+                println!(
+                    "removing {who} drops the devices its passkey signed in and those they invited: {}. \
+                     To keep one, invite it again from a device that stays",
+                    each.join(", ")
+                );
+            }
             sign_all(db, records, &chain, admin_key.as_deref())?;
             println!("{said}");
             if let Some(m) = expelled {
