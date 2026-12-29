@@ -204,20 +204,22 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             // The doors as natively (da_qq995hf3): a door the page has not
             // got yet is wanted, and the account's opens under the PRF output
             // the page holds for the tab's sign-in (`DATUM_ACCOUNT`).
-            let (names, doors) =
-                match channel::reach(db, &mut kept, &given, signs()?.as_ref(), &[])? {
-                    Ok(reached) => reached,
-                    Err(w) => {
-                        let (want, w) = (given.wanted(), channel::waiting(db, w)?.waits);
-                        println!(
-                            "{}",
-                            json!({"want": want, "put": [], "said": [], "waits": w})
-                        );
-                        return Ok(());
-                    }
-                };
+            let sign = signs()?;
+            let (names, doors) = match channel::reach(db, &mut kept, &given, sign.as_ref(), &[])? {
+                Ok(reached) => reached,
+                Err(w) => {
+                    let (want, w) = (given.wanted(), channel::waiting(db, w)?.waits);
+                    println!(
+                        "{}",
+                        json!({"want": want, "put": [], "said": [], "waits": w})
+                    );
+                    return Ok(());
+                }
+            };
             let mut out = match act {
-                SyncVaultAct::Apply => channel::apply_given(db, &given, (names, doors))?,
+                SyncVaultAct::Apply => {
+                    channel::apply_given(db, &given, (names, doors), sign.as_ref())?
+                }
                 _ => channel::push_given(db, &given, (names, doors))?,
             };
             // The page's connect lists nothing: its first pull checks the

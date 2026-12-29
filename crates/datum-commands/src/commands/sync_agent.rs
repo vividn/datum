@@ -276,12 +276,12 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
     )?;
     // No member answered: the vault brings the chain, and this session's
     // claim admits it through the standing (docs/sync-vault.md §4.2).
-    if db.sync_chain()?.member(&me).is_none() {
+    if !db.sync_history_here()? {
         if let Some((line, _)) = super::sync_vault::now(db)? {
             println!("{line}");
         }
     }
-    if db.sync_chain()?.member(&me).is_some() {
+    if db.sync_history_here()? {
         println!("{AFTER}");
     } else if !db.sync_floors_apart()?.is_empty() {
         // Across a sync floor only membership crossed (da-bt162): restoring

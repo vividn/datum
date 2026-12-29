@@ -546,7 +546,7 @@ packet of its own, TXT `_devices`, under a key HKDF derives from the PRF and the
 `seal`; `--record` prints them as `pages`, put before the record, `--read` names them with the PRF
 in hand, and `--devices` opens them onto the pending join, which `sync status` shows. With `DATUM_ACCOUNT`'s PRF output, the joining
 copy reads the chain's vault too, through the account door a full member's push puts (da_ir81dq4s,
-`chain/account_door.rs`), and admits itself, a writer, by an `admit` the account key signs where it is one
+`chain/account_door.rs`), and admits itself, a full member, by an `admit` the account key signs where it is one
 of the chain's admins (da_6t1l0ltg, `chain/account_admit.rs`); it signs nothing before. Admitted, it signs the
 record and pages again, keeping the devices the relays' pages list that it has not heard of, and refusing where a
 page was not read (da_q2f4gdiq). `--read` lists the chains no
@@ -775,11 +775,19 @@ part of it, or none (`sync_peers.redeemed_at`, da-38eye): `sync chain list` /
 bare `sync` or datum.day's leader resumes there (da-idw54).
 Where both handshakes say `leads`, a redeemer is sent the chain's records before
 the first round and holds them (`lead` in the wire crate, da_baqj2fba), so its
-device list and its own admission show within seconds; each record still applies
-only once the ops before it have, so nothing is admitted sooner. Meanwhile
-`sync status` says «waiting for a device to admit this one» (`this.admitting`),
-and the copy's own `rename` is kept in `_meta` `sync_describe_waits`, written
-as its `describe` by the apply that admits it.
+device list and its own admission show within seconds. Every record held folds into
+the chain at once, whatever op before it is missing (`fold_ahead` in `db/sync/admitting.rs`,
+da_yxjrlgek): membership reads only the set of records. So a joiner is a member,
+its status saying so, before the first entry applies, and entries are judged by
+the whole chain. Such a record stays `applied = 0`, named in `_meta`
+`sync_records_ahead`, until its endpoint's ops before it are here, so no vector
+claims the history missing; once folded it stays so, though this clock is set back.
+A record heard later can take an admission back (its inviter was a reader already):
+the applied entry ops of an endpoint in no membership are then refused, but never a
+copy's own, whose admission may be on its way. Only one dated past `MAX_CLOCK_AHEAD` waits, for this
+clock: meanwhile `sync status` says «waiting for a device to admit this one»
+(`this.admitting`), and the copy's own `rename` is kept in `_meta`
+`sync_describe_waits`, written as its `describe` by the apply that admits it.
 
 ### Admission by the dialer's records
 
@@ -792,12 +800,11 @@ an endpoint the server holds as revoked, which only that endpoint's clock dates
 before its revoke. A member's are not kept, since the session brings every op
 the server lacks.
 
-A reader brings none but its own, so its records are kept (da-91wab): they wait
-on whatever entry op of the inviter's the server lacks, and the server serves by
-the chain they make meanwhile (`Chain::served`: the handshake, a reader's filter
-in what it is sent and in the verify, `sync status`), while which ops apply
-stays with the records applied. The waiting records it reads are all of them,
-one held for its clock (`MAX_CLOCK_AHEAD`) as well as one held for a missing op,
+A reader brings none but its own, so its records are kept (da-91wab), folded past
+whatever entry op of the inviter's the server lacks (above). The server serves by
+the chain all the records held make (`Chain::served`: the handshake, a reader's filter
+in what it is sent and in the verify, `sync status`), one held for its clock
+(`MAX_CLOCK_AHEAD`) too, while which ops apply stays with the records folded,
 so a member's admission dated far ahead opens a session before it applies and a
 held revoke stops one (da-zo8ak): no hole, since a member is trusted to admit.
 

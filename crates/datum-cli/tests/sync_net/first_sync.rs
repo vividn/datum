@@ -51,6 +51,37 @@ fn without_keepalives_it_fails_says_what_landed_and_the_invite_still_exits() {
     assert_eq!(a.hash(), b.hash());
 }
 
+/// A copy joining a member with a long history is a member of its chain
+/// before the first entry lands (da_yxjrlgek): `status` read from beside the
+/// join never says it waits to be admitted, once it says any chain.
+#[test]
+fn a_first_sync_admits_the_joiner_before_its_data() {
+    let (a, mut b) = (Copy::new(), Copy::new());
+    import(&a, 300);
+    let (_inviting, ticket) = a.invite(&[]);
+    b.env.push(("DATUM_SYNC_TEST_APPLY_DELAY_MS", "10"));
+    let _joining = logged(&b, &["sync", "chain", "join", &ticket], "join.log");
+    // Null until the join has made the database.
+    let status = || -> serde_json::Value {
+        serde_json::from_slice(&b.run(&["sync", "status", "--json"]).stdout).unwrap_or_default()
+    };
+    let start = Instant::now();
+    let first = loop {
+        let s = status();
+        if !s["chain"].is_null() {
+            break s;
+        }
+        assert!(start.elapsed().as_secs() < 30, "{}", log(&b, "join.log"));
+    };
+    let landed = b.query("SELECT COUNT(*) FROM entries");
+    assert_eq!(first["this"]["admitting"], false, "{first}");
+    assert_eq!(first["this"]["role"], "member", "{first}");
+    assert!(landed.parse::<usize>().unwrap() < 300, "{landed} landed");
+    until("the history", Duration::from_secs(60), || {
+        b.query("SELECT COUNT(*) FROM entries WHERE field = 'step'") == "300"
+    });
+}
+
 /// A first sync whose verify outlasts the progress timeout (da-0mwws): the
 /// joiner's or the inviter's hash holds its thread for 6s on a 3s timeout,
 /// and the peer, whose own is done, hears a `BUSY` every 0.75s unless

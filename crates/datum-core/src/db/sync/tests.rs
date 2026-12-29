@@ -14,7 +14,8 @@ use super::*;
 #[test]
 fn the_fold_rule_is_fingerprinted() {
     const RECORDED: (u32, &str) = (
-        9,
+        10,
+        // da_yxjrlgek: no row folds otherwise; an account admits a full member.
         // da_d2hmrs7h: no row folds otherwise; a spec with `declared` was not
         // bare to the datums before it either, as a key they do not know.
         "f232c12ef36b80f5e0d119c6e10f074bed8d54b329e13ad7c12e394cc7e6129f",
@@ -274,6 +275,29 @@ fn an_op_from_a_clock_a_year_ahead_waits_and_does_not_pin_this_clock() {
         b.sync_state_hash(None).unwrap(),
         c.sync_state_hash(None).unwrap()
     );
+}
+
+/// A chain record folded before its endpoint's history (da_yxjrlgek) stays
+/// folded though this clock is set back behind it, and leaving the chain
+/// forgets which were.
+#[test]
+fn a_record_folded_ahead_stays_folded_whatever_the_clock_does() {
+    let (a, b) = (Db::open_in_memory().unwrap(), Db::open_in_memory().unwrap());
+    log_at(&a, 0, "coffee");
+    let genesis = serde_json::json!({"type": "genesis", "chain": "c", "admins": [], "label": "a"});
+    a.sync_chain_write(genesis, true).unwrap();
+    let records: Vec<String> = (a.sync_ops_since(&BTreeMap::new(), false, None).unwrap())
+        .into_iter()
+        .filter(|l| Op::parse(l).unwrap().is_chain())
+        .collect();
+    let s = apply_at(&b, 0, &records);
+    assert_eq!((s.applied, s.held), (0, records.len()), "a gap before them");
+    assert!(b.sync_chain().unwrap().exists());
+    apply_at(&b, -3_600_000, &[]);
+    assert!(b.sync_chain().unwrap().exists(), "the clock set back");
+
+    b.sync_chain_leave().unwrap();
+    assert_eq!(b.meta_value("sync_records_ahead").unwrap(), None);
 }
 
 /// The ordered state hash is kept until an entry changes (da-4be5x): a

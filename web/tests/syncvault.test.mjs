@@ -405,7 +405,7 @@ describe('the sync vault on datum.day', () => {
 			);
 		});
 
-	test('a browser signed in by passkey, its member offline, reads the vault through the account’s door: after OAuth Login one touch, said why (da_qq995hf3)', async () => {
+	test('a browser signed in by passkey, its member offline, reads the vault through the account’s door and admits itself: after OAuth Login one touch, said why (da_qq995hf3, da_yxjrlgek)', async () => {
 		// The PRF output whose account key `chain.rs`'s derivation test names; the page's passkey answers it, each ask noted.
 		const PRF = '07'.repeat(32);
 		const box = dropboxFiles();
@@ -487,10 +487,22 @@ describe('the sync vault on datum.day', () => {
 					await row.locator('.vault-passkey').waitFor({ state: 'detached' });
 					assert.equal(await row.locator('.vault-error').count(), 0);
 					assert.equal(await stored(page), false);
+					// In the chain with no member online: no wait to be admitted, and what it logs is put in the vault.
+					const mine = JSON.parse((await app.run(['sync', 'status', '--json'])).stdout);
+					assert.deepEqual([mine.chain, mine.this.role, mine.this.admitting, mine.pending_join], [chain, 'member', false, null]);
+					// The page's line goes at its next look at the status, a moment after the CLI's.
+					await page.locator(`${WIDGET} [data-pending]`).waitFor({ state: 'detached' });
+					assert.equal((await app.run(['occur', 'tea', '-y', '-t', '10:00'])).code, 0);
+					// Pushed by an exchange begun since: a file more may be the push before it, and a pull is noted before its push.
+					const logged = new Date().toISOString();
+					await until(async () => JSON.parse((await app.run(['sync', 'status', '--json'])).stdout).vault, (v) => v.pulled > logged && v.pushed > v.pulled);
 					// Reloaded, nothing holds it: the door waits on the passkey again, and the line says the reload cleared it.
 					await app.goto('/sync');
 					await row.locator('.vault-passkey').waitFor();
 					assert.equal((await row.locator('.vault-passkey').innerText()).trim(), 'Touch your passkey to read the vault: reloading the page cleared it.');
+					// The member, back, takes the admission and what came with it.
+					assert.equal((await a.run(['sync'], '', acct)).code, 0);
+					assert.match((await a.run(['tail', 'tea'])).stdout, /tea/);
 				},
 				{ ...AT_DATUM_DAY, prepare }
 			);

@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{anyhow, bail, ensure, Result};
 use data_encoding::{BASE64, HEXLOWER};
 use datum_core::db::chain::{
-    account_doors, ed25519_admin_key, names_commit, NamesHeld, VaultSecret,
+    account_doors, ed25519_admin_key, names_commit, NamesHeld, VaultSecret, ACCOUNT,
 };
 use datum_core::db::Db;
 use datum_parse::time::{rfc3339::millis_text, system_timestamp, TimestampExt};
@@ -394,6 +394,7 @@ fn vault<'a, S: VaultStore + ?Sized>(
         chain,
         limits: LIMITS,
         doors: BTreeMap::new(),
+        sign: None,
         cleared,
     }))
 }
@@ -420,8 +421,8 @@ pub fn exchange<S: VaultStore + ?Sized>(
 }
 
 /// [`exchange`], reading too with the epochs' secrets `doors` opened, and
-/// admitting this copy by the account key `sign` between the pull and the
-/// push where the chain the pull brought lists it as an admin (§1.8).
+/// admitting this copy by the account key `sign` as the pull brings a chain
+/// that lists it as an admin, before the data and the push (§1.8).
 fn exchange_through<S: VaultStore + ?Sized>(
     db: &Db,
     store: &S,
@@ -433,6 +434,7 @@ fn exchange_through<S: VaultStore + ?Sized>(
         return Ok(None);
     };
     v.doors = doors;
+    v.sign = sign.copied();
     let began = stamp();
     let done = (|| {
         let pulled = v.pull(db);
@@ -442,14 +444,10 @@ fn exchange_through<S: VaultStore + ?Sized>(
             noted["pulled"] = began.as_str().into();
             db.vault_note(&noted)?;
         }
-        let admitted = match sign {
-            Some(sign) => db.sync_account_admit(sign)?,
-            None => false,
-        };
         let pushed = v.push(db);
         let (pulled, pushed) = (pulled?, pushed?);
         Ok(Exchanged {
-            admitted,
+            admitted: pulled.admitted,
             waits: waits(db, &pulled, &pushed)?,
             pulled,
             pushed,
@@ -772,12 +770,14 @@ pub fn reach<S: VaultStore + ?Sized>(
 /// Whether this copy's account's door could open its vault, no member having
 /// admitted it: joining a chain its account's record names a vault for
 /// (da_buol0ko5), or holding one with a vault pinned that it is no member of,
-/// as the door's.
+/// as the door's, or that its passkey alone admitted it to.
 fn account_reads(db: &Db) -> Result<bool> {
     let chain = db.sync_chain()?;
     Ok(match chain.exists() {
         true => {
-            chain.vault_names_commit().is_some() && chain.member(&db.sync_endpoint_id()?).is_none()
+            let me = db.sync_endpoint_id()?;
+            chain.vault_names_commit().is_some()
+                && chain.member(&me).is_none_or(|m| m.via == ACCOUNT)
         }
         false => db.sync_join_pending()?.is_some_and(|j| j.vault.is_some()),
     })
@@ -790,10 +790,10 @@ pub type Doors = BTreeMap<String, VaultSecret>;
 const DOOR: &str =
     "a full member to push this agent's door to the vault (`datum sync` on one of its devices)";
 
-/// What a copy joining by its account waits on before a member admits it:
+/// What a copy joining by its account waits on before a member seals it a key:
 /// datum.day asks the passkey on its word (`sync vault --json`'s `passkey`).
 pub const PASSKEY: &str =
-    "a member to admit this copy, or your passkey to read the vault before (`DATUM_ACCOUNT`)";
+    "another device of the chain, or your passkey to read the vault before (`DATUM_ACCOUNT`)";
 
 /// The names key and the `all` epochs' secrets the account doors in `store`
 /// open to under the account key `sign` (docs/sync-vault.md §1.8): a device
@@ -986,12 +986,20 @@ impl VaultStore for Given {
 }
 
 /// datum.day's pull: `{"want": [names]}` while it lacks a blob the pull
-/// reads, else the pull, and the names a later round of it wanted.
-pub fn apply_given(db: &Db, given: &Given, (names, doors): ([u8; 32], Doors)) -> Result<Value> {
+/// reads, else the pull, and the names a later round of it wanted. `sign`, the
+/// account key's secret, admits this copy as natively (§1.8), and `admitted`
+/// says it did.
+pub fn apply_given(
+    db: &Db,
+    given: &Given,
+    (names, doors): ([u8; 32], Doors),
+    sign: Option<&[u8; 32]>,
+) -> Result<Value> {
     let Some(mut v) = vault(db, given, names)? else {
         return Ok(json!({"want": []}));
     };
     v.doors = doors;
+    v.sign = sign.copied();
     let mut want: BTreeSet<String> = (v.wants(db)?.into_iter())
         .filter(|n| !given.got.contains_key(n))
         .collect();
@@ -1011,6 +1019,7 @@ pub fn apply_given(db: &Db, given: &Given, (names, doors): ([u8; 32], Doors)) ->
     Ok(json!({
         "want": given.wanted.take(), "opened": x.pulled.opened,
         "applied": x.pulled.applied.summary.applied, "said": said, "waits": x.waits,
+        "admitted": x.pulled.admitted,
     }))
 }
 

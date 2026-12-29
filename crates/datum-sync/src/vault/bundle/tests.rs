@@ -23,6 +23,7 @@ fn vault<S: VaultStore>(store: &S) -> Vault<'_, S> {
         chain: "c1".into(),
         limits: LIMITS,
         doors: Default::default(),
+        sign: None,
         cleared: Default::default(),
     }
 }
@@ -452,7 +453,7 @@ fn a_writer_met_only_through_the_vault_has_its_version_and_floor_recorded() {
     v.push(&a).unwrap();
     assert!(b.sync_peers().unwrap().is_empty());
     v.pull(&b).unwrap();
-    // Its admission comes after an entry op `b` lacks, so there it waits.
+    // Its admission comes after an entry op `b` lacks, and is folded past it.
     log(&a, "coffee");
     let c = db();
     admit(&a, &c, "c", json!({}));
@@ -467,7 +468,7 @@ fn a_writer_met_only_through_the_vault_has_its_version_and_floor_recorded() {
     }
     let pulled = v.pull(&b).unwrap();
     assert!(!has(&b, "coffee"), "{pulled:?}");
-    assert!(b.sync_chain().unwrap().member(&id(&c)).is_none());
+    assert!(b.sync_chain().unwrap().member(&id(&c)).is_some());
     let said = ("999.0.0".to_string(), 999);
     assert_eq!(
         b.sync_versions().unwrap(),
@@ -1228,7 +1229,7 @@ fn the_pages_push_and_apply_move_what_a_native_exchange_does() {
     let mut asked = 0;
     let answer = loop {
         let answer =
-            channel::apply_given(&b, &given(&store, &got), (NAMES, BTreeMap::new())).unwrap();
+            channel::apply_given(&b, &given(&store, &got), (NAMES, BTreeMap::new()), None).unwrap();
         let want = answer["want"].as_array().unwrap();
         if want.is_empty() {
             break answer;
@@ -1283,7 +1284,7 @@ fn the_page_wants_no_bundle_gone_from_the_listing() {
     let mut got = BTreeMap::new();
     for asked in 0.. {
         let answer =
-            channel::apply_given(&c, &given(&store, &got), (NAMES, BTreeMap::new())).unwrap();
+            channel::apply_given(&c, &given(&store, &got), (NAMES, BTreeMap::new()), None).unwrap();
         let want = answer["want"].as_array().unwrap();
         assert!(!want.iter().any(|n| n == &json!(word)), "{answer}");
         if want.is_empty() {

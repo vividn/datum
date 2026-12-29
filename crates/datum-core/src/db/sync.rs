@@ -90,6 +90,7 @@ use crate::time::{self, now_timestamp, parse_millis, rfc3339, system_timestamp, 
 
 pub mod account;
 mod admitting;
+use admitting::{fold_ahead, AHEAD};
 mod carried;
 pub mod chain;
 mod debug;
@@ -566,7 +567,10 @@ fn clock_ahead(hlc: &str, now: i64) -> Option<i64> {
 /// would set this clock by an op it never folded (da-ns8dq).
 fn next_hlc(conn: &Connection) -> Result<String> {
     let last: Option<String> = conn
-        .prepare_cached("SELECT MAX(hlc) FROM ops WHERE applied = 1")?
+        .prepare_cached(&format!(
+            "SELECT MAX(hlc) FROM (SELECT MAX(hlc) AS hlc FROM ops WHERE applied = 1
+             UNION ALL SELECT MAX(hlc) FROM ops INDEXED BY ops_held WHERE {AHEAD})"
+        ))?
         .query_row([], |r| r.get(0))?;
     let (ms, counter) = advance(last.as_deref().and_then(parse_hlc), now_ms());
     Ok(format_hlc(ms, counter))
@@ -900,12 +904,12 @@ fn vector_where(conn: &Connection, hid: Option<&str>) -> Result<BTreeMap<String,
         // An entry's ops and those of the rows it supersedes: an edit of the
         // entry shown saw them all, and settles their conflicts too.
         Some(h) => conn
-            .prepare_cached(
+            .prepare_cached(&format!(
                 "SELECT endpoint, MAX(seq) FROM ops
                  WHERE hid IN (SELECT ?1 UNION SELECT hid FROM entries WHERE superseded_by = ?1)
-                   AND applied > 0
-                 GROUP BY endpoint",
-            )?
+                   AND (applied > 0 OR {AHEAD})
+                 GROUP BY endpoint"
+            ))?
             .query_map(params![h], pair)?
             .collect::<rusqlite::Result<_>>(),
         // A skip scan of the primary key, endpoint to endpoint, each read
@@ -1280,7 +1284,8 @@ pub(super) fn made_seeing(conn: &Connection, a: &str, b: &str) -> Result<Option<
 /// 8: da_smo44x5e. A deleted entry hides none that only shared its instant.
 /// 9: da_9p5pq5yl. A claim admits its session, retiring none (sync-vault.md
 /// §4.2); an op refused before is judged again at the next chain record.
-pub(crate) const FOLD_RULE: u32 = 9;
+/// 10: da_yxjrlgek. An account admits a full member; refused ops as at 9.
+pub(crate) const FOLD_RULE: u32 = 10;
 
 /// The row an entry's ops make, folded in [`Op::order`]. `base` is
 /// the row to start from when the first op is not a create.
@@ -2040,7 +2045,8 @@ fn refold(conn: &Connection, hid: &str, kind: ChangeKind) -> Result<usize> {
 /// before it stays held.
 fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
     let before = s.refused.len();
-    let mut chain = Chain::load(conn)?;
+    let now = now_ms();
+    let chain = fold_ahead(conn, now, s)?;
     // An op whose row an older build refused is tried again by this one,
     // which may write it: a refusal from version skew passes once this copy
     // has upgraded (da-xjfol).
@@ -2061,7 +2067,6 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
     let mine = endpoint(conn)?.id;
     let known = Chain::load_with_waiting(conn)?;
     let filtered = known.filter(&mine).is_some();
-    let now = now_ms();
     let waiting = loop {
         let mut waiting = waiting_ops(conn)?;
         // Records first: membership decides which of the rest apply. Then
@@ -2156,24 +2161,19 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
                 "UPDATE ops SET applied = 1 WHERE endpoint = ?1 AND seq = ?2",
                 params![op.endpoint, op.seq],
             )?;
-            // The chain is refolded whole per record: chains hold a handful
-            // of records, and the fold is what every copy must agree on.
-            chain = Chain::load(conn)?;
+            // Folded already, ahead of the ops before it ([`fold_ahead`]).
             match chain.rejected.get(&(op.endpoint.clone(), op.seq)) {
                 Some(why) => s.refused.push(format!("{}/{}: {why}", op.endpoint, op.seq)),
                 None => s.applied += 1,
             }
-            reconsider(conn, &chain, s)?;
-            chain::note(conn, &chain, false)?;
-            relabel_conflicts(conn)?;
-            vector = floored_vector(conn)?;
-            // What waits has changed with the membership.
-            break;
+            let head = vector.entry(op.endpoint.clone()).or_default();
+            *head = (*head).max(op.seq);
         }
         if !progressed {
             break waiting;
         }
     };
+    fold_ahead(conn, now, s)?;
     s.held = waiting.len();
     s.held_why = waiting
         .first()
@@ -2220,7 +2220,7 @@ fn reconsider(conn: &Connection, chain: &Chain, s: &mut ApplySummary) -> Result<
     refold::allow_again(conn, chain, None)?;
     // A revoked endpoint's applied ops from its revoke on, and a reader's
     // from when it became one, by HLC or by seq (da-l0as8): its own, by key.
-    let mut hids = ops_io::refuse_forked(conn, chain, s)?;
+    let mut hids = ops_io::refuse_forked_and_unadmitted(conn, chain, s)?;
     for m in &chain.members {
         let Some((from, past)) = m.refused_from() else {
             continue;

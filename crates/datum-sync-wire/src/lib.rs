@@ -1620,8 +1620,8 @@ async fn members(
 /// A redeemer is sent the chain's records before the first round
 /// (da_baqj2fba), and holds them as a join across a floor does
 /// ([`Store::hold`]): its admission, and every member, are its chain to show
-/// at once, where they came after the whole history. Each still applies once
-/// the ops before it are here: nothing is admitted sooner, only told sooner.
+/// at once, where they came after the whole history: it is a member before any
+/// entry applies (da_yxjrlgek).
 /// The acceptor (`dialer` false) sends its records and reads nothing; the
 /// dialer reads them and holds them under the apply gate, as an apply does.
 async fn lead(

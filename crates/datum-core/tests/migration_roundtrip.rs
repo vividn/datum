@@ -57,6 +57,8 @@ mod v88;
 mod v89;
 #[path = "migration_roundtrip/v90.rs"]
 mod v90;
+#[path = "migration_roundtrip/v91.rs"]
+mod v91;
 
 fn fresh_at(version: u32) -> Db {
     let db = Db::open_in_memory().unwrap();
@@ -304,6 +306,7 @@ fn every_pair_has_a_roundtrip_test() {
         (87, 88),
         (88, 89),
         (89, 90),
+        (90, 91),
     ];
     assert_eq!(
         covered.len(),

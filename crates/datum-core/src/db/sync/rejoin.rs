@@ -104,7 +104,7 @@ pub(super) fn settle_reentry(conn: &Connection) -> Result<()> {
             |r| r.get(0),
         )
         .optional()?;
-    if pending.is_some() && Chain::load(conn)?.exists() {
+    if pending.is_some() && Chain::load_settled(conn)?.exists() {
         conn.execute("DELETE FROM _meta WHERE key = ?1", [KEY])?;
     }
     Ok(())

@@ -261,9 +261,8 @@ impl Db {
     /// is admitted when they make it one (da-2u95o: [`Chain::load_with`]).
     /// Nothing of a member's is kept: the session brings every op this copy
     /// lacks, those among them. A reader brings none but its own, so its
-    /// records are kept (da-91wab): applied as any received, they wait on
-    /// what this copy lacks of its inviter's, and the copy serves by them
-    /// meanwhile ([`Chain::served`]).
+    /// records are kept (da-91wab): folded as any received, past what this
+    /// copy lacks of its inviter's.
     #[allow(clippy::too_many_arguments)]
     pub fn sync_handshake(
         &self,
@@ -353,6 +352,7 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Op;
     use super::*;
     use serde_json::{json, Value};
     use std::collections::BTreeMap;
@@ -386,6 +386,131 @@ mod tests {
         );
         assert!(hello.unwrap());
         send(member, copy);
+    }
+
+    /// An admission a later-heard record takes back (vremya on #2943): `b`,
+    /// a reader since before it admitted `x`, never admitted it, so `x`, in
+    /// no membership, no revoke, keeps no entry applied.
+    #[test]
+    fn an_entry_goes_with_the_admission_of_its_writer() {
+        let log = |db: &Db, field: &str| {
+            let point = crate::entry::Verb::Point;
+            let e = crate::entry::Entry::new(field, point, None, None, None, None, "t");
+            db.insert_entry(&e).unwrap();
+        };
+        let lines = |db: &Db| db.sync_ops_since(&BTreeMap::new(), false, None).unwrap();
+        let [a, b, x, d, whole] = [(); 5].map(|()| Db::open_in_memory().unwrap());
+        genesis(&a, "a");
+        admit(&a, &b, "b", json!({}));
+        let first = lines(&a);
+        // `b` has not heard it is a reader when it admits `x`.
+        log(&a, "water");
+        let role = json!({"type": "role", "chain": "c1", "endpoint": id(&b), "role": "reader"});
+        a.sync_chain_write(role, true).unwrap();
+        admit(&b, &x, "x", json!({}));
+        log(&x, "tea");
+        let holds = |db: &Db, field: &str| {
+            let sql = "SELECT 1 FROM entries WHERE field = ?1";
+            db.conn.prepare(sql).unwrap().exists([field]).unwrap()
+        };
+        d.sync_apply(&lines(&x).join("\n")).unwrap();
+        assert!(holds(&d, "tea"), "{:?}", d.sync_chain().unwrap().members);
+
+        // The role record alone, `a`'s water before it missing: folded ahead.
+        let rest: Vec<String> = (lines(&a).into_iter())
+            .filter(|l| !first.contains(l))
+            .collect();
+        let (records, water): (Vec<_>, Vec<_>) =
+            (rest.into_iter()).partition(|l| Op::parse(l).unwrap().is_chain());
+        let s = d.sync_apply(&records.join("\n")).unwrap();
+        assert_eq!(s.held, records.len(), "a gap before it: {s:?}");
+        assert!(d.sync_chain().unwrap().member(&id(&x)).is_none());
+        assert!(!holds(&d, "tea"), "its writer was never admitted");
+
+        // As a copy that heard it all at once.
+        d.sync_apply(&water.join("\n")).unwrap();
+        whole
+            .sync_apply(&[lines(&a), lines(&x)].concat().join("\n"))
+            .unwrap();
+        assert!(holds(&d, "water") && !holds(&whole, "tea"));
+        let hash = |db: &Db| db.sync_state_hash(None).unwrap();
+        assert_eq!(hash(&d), hash(&whole));
+    }
+
+    /// A catch-up from two members that brings `x`'s
+    /// entries from `b` before its admission from `a` (vremya on #2943):
+    /// they wait, no vector claiming them, and apply once it folds.
+    #[test]
+    fn a_chunk_of_entries_before_their_writers_admission_waits_for_it() {
+        let [a, b, x, d] = [(); 4].map(|()| Db::open_in_memory().unwrap());
+        genesis(&a, "a");
+        admit(&a, &b, "b", json!({}));
+        admit(&a, &d, "d", json!({}));
+        admit(&a, &x, "x", json!({}));
+        for field in ["tea", "coffee", "water"] {
+            let point = crate::entry::Verb::Point;
+            let e = crate::entry::Entry::new(field, point, None, None, None, None, "t");
+            x.insert_entry(&e).unwrap();
+        }
+        send(&x, &a);
+        send(&x, &b);
+        let me = id(&x);
+        // What `d` lacks as `db` sends it, `x`'s own ops or the rest.
+        let part = |db: &Db, own: bool| -> Vec<String> {
+            let lacks = db.sync_ops_since(&d.sync_vector().unwrap(), false, None);
+            (lacks.unwrap().into_iter())
+                .filter(|l| (Op::parse(l).unwrap().endpoint == me) == own)
+                .collect()
+        };
+        let (first, second) = (part(&a, false), part(&b, true));
+        assert!(!second.is_empty());
+
+        let s = d.sync_apply(&second.join("\n")).unwrap();
+        assert_eq!((s.applied, s.held), (0, second.len()), "{s:?}");
+        assert!(s.refused.is_empty(), "{s:?}");
+        assert!(!d.sync_vector().unwrap().contains_key(&me));
+        let s = d.sync_apply(&first.join("\n")).unwrap();
+        assert_eq!((s.held, s.refused.len()), (0, 0), "{s:?}");
+        assert_eq!(d.sync_vector().unwrap(), a.sync_vector().unwrap());
+        let hash = |db: &Db| db.sync_state_hash(None).unwrap();
+        assert_eq!(hash(&d), hash(&a));
+    }
+
+    /// As above, `x`'s first op an edit of an entry `d` holds, which names that
+    /// entry's ops and not `x`'s admission: refused as a stranger's while no
+    /// admission is here, the vector saying only what is, and applied as the
+    /// admission folds, nothing left refused or warned of.
+    #[test]
+    fn an_edit_before_its_writers_admission_applies_once_it_folds() {
+        let [a, x, d] = [(); 3].map(|()| Db::open_in_memory().unwrap());
+        genesis(&a, "a");
+        let point = crate::entry::Verb::Point;
+        let e = crate::entry::Entry::new("tea", point, None, None, None, None, "t");
+        a.insert_entry(&e).unwrap();
+        admit(&a, &d, "d", json!({}));
+        admit(&a, &x, "x", json!({}));
+        x.soft_delete_entry(e.hid.as_str()).unwrap();
+        send(&x, &a);
+        let me = id(&x);
+        let lacks = a.sync_ops_since(&d.sync_vector().unwrap(), false, None);
+        let (theirs, records): (Vec<_>, Vec<_>) =
+            (lacks.unwrap().into_iter()).partition(|l| Op::parse(l).unwrap().endpoint == me);
+        let hash = |db: &Db| db.sync_state_hash(None).unwrap();
+
+        let before = hash(&d);
+        let s = d.sync_apply(&theirs.join("\n")).unwrap();
+        assert!(!theirs.is_empty());
+        assert_eq!((s.applied, s.refused.len()), (0, theirs.len()), "{s:?}");
+        assert_eq!(hash(&d), before, "no entry moved");
+        d.sync_apply(&records.join("\n")).unwrap();
+        let count = |sql: &str| -> i64 { d.conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM ops WHERE applied != 1"), 0);
+        assert_eq!(
+            count("SELECT COUNT(*) FROM sync_notices WHERE kind = 'refused'"),
+            0
+        );
+        assert_eq!(d.sync_vector().unwrap(), a.sync_vector().unwrap());
+        assert!(hash(&d) == hash(&a) && hash(&d) != before);
     }
 
     /// A chain `c1` on `a` holding a standing admission for `device`, by
@@ -1085,12 +1210,12 @@ mod tests {
     }
 
     /// A reader not heard of is admitted by its chain records too, and they
-    /// are kept (da-91wab): it brings no op of its inviter's, so past an
-    /// entry of the inviter's they wait, and this copy serves by them. The
+    /// are kept (da-91wab): it brings no op of its inviter's, and this copy
+    /// folds them past the entry of the inviter's it lacks (da_yxjrlgek). The
     /// reader is a peer from then on, is sent what its filter passes and
     /// verified over it, and `sync status` lists it. A plain reader holds
     /// the inviter's entry, which this copy lacks until the inviter's ops
-    /// reach it: then the records apply, and the two agree.
+    /// reach it: then the two agree.
     #[test]
     fn a_reader_not_heard_of_is_kept_by_its_chain_records_and_served_by_them() {
         let filtered = json!({"role": "reader", "fields": ["tea"], "of": 3});
@@ -1109,7 +1234,7 @@ mod tests {
             };
             assert!(hello(None).is_err() && hello(Some(records(&b))).is_err());
             assert!(hello(Some(records(&r))).unwrap());
-            assert!(b.sync_chain().unwrap().member(&id(&r)).is_none());
+            assert!(b.sync_chain().unwrap().member(&id(&r)).is_some());
             assert!(!hello(None).unwrap(), "known by the records kept");
 
             // What passes its filter and no more, before the reader could drop it.

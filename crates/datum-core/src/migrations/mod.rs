@@ -64,7 +64,7 @@ use v81_v90::*;
 /// lifts the previous version to the new one. The invariant is that a DB
 /// at any version in `[1, CURRENT_SCHEMA_VERSION]` can be migrated to the
 /// current shape by walking [`MIGRATIONS`] in order.
-pub const CURRENT_SCHEMA_VERSION: u32 = 90;
+pub const CURRENT_SCHEMA_VERSION: u32 = 91;
 
 /// The migrations, each by its `to`, past which a copy below their schema
 /// can no longer sync (da-ryhmi): one that changes the shape of what syncs,
@@ -86,6 +86,10 @@ pub const SYNC_FLOORS: &[u32] = &[
     // (docs/sync-vault.md §4.2). A copy before it would fold a session's
     // ops out, and the two would verify MISMATCH.
     89,
+    // da_yxjrlgek: an account's admission makes a full member
+    // (docs/sync-vault.md §1.8). A copy before it would fold a writer, and
+    // refuse each chain record that device writes.
+    91,
 ];
 
 /// The lowest schema a copy syncs with: a peer below it is refused, and is
@@ -762,5 +766,12 @@ pub const MIGRATIONS: &[Migration] = &[
         summary: "sync_peers.version_at: when its version was read, so a later read or op clears a floor's warning (da_lgraujlz). Local",
         apply: m89_to_90_peer_version_at,
         down: down_90_to_89_peer_version_at,
+    },
+    Migration {
+        from: 90,
+        to: 91,
+        summary: "an account's admission makes a full member, a sync floor and no schema change (da_yxjrlgek)",
+        apply: no_change,
+        down: no_change,
     },
 ];

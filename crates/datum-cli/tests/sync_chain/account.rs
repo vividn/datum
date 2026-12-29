@@ -751,6 +751,7 @@ fn a_device_signed_in_lists_the_chains_devices_and_vault_with_no_member_online()
         .collect();
     assert_eq!(devices, [("the laptop", "member"), ("bot", "agent")]);
     assert!(said.contains("waiting for its first sync"), "{said}");
+    assert!(!said.contains("waiting for a device to admit"), "{said}");
     assert!(said.contains("the laptop, bot (agent)"), "{said}");
     assert!(!said.contains("sync vault"), "{said}");
 
@@ -776,8 +777,19 @@ fn a_device_signed_in_lists_the_chains_devices_and_vault_with_no_member_online()
 /// (da_6t1l0ltg): its entry reaches the member, whose fold takes it.
 #[test]
 fn a_device_signed_in_reads_the_vault_through_the_account_door_and_admits_itself() {
-    let (a, b) = (Copy::new(), Copy::new());
-    signed_in(&a, &["sync", "new-invite"]);
+    let (a, b, lost) = (Copy::new(), Copy::new(), Copy::new());
+    let admits = |by: &Copy, who: &Copy, label: &str| {
+        let invite = json(&signed_in(by, &["sync", "new-invite"]));
+        let hello = ["sync", "handshake", &who.id(), "--label", label];
+        let with = [
+            "--addr",
+            "{}",
+            "--invite",
+            invite["secret"].as_str().unwrap(),
+        ];
+        by.ok(&[&hello[..], &with, &["--chain", ""]].concat());
+    };
+    admits(&a, &lost, "lost");
     a.ok(&["occur", "coffee", "-y"]);
     let dir = tempfile::tempdir().unwrap();
     let grant = serde_json::json!({"store": "local", "path": dir.path()}).to_string();
@@ -818,7 +830,7 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_admits_itself
     assert!(said.contains("your passkey"), "{said}");
     assert!(!b.has("coffee"));
 
-    // With it, the door opens: a's coffee, and b admits itself, a writer.
+    // With it, the door opens: a's coffee, and b admits itself, a full member.
     let said = sync(Some(PRF));
     assert!(!said.contains("a member to admit this copy"), "{said}");
     assert!(b.has("coffee"), "{said}");
@@ -831,6 +843,15 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_admits_itself
         .env("DATUM_ACCOUNT", "08".repeat(32));
     drop(c.output().unwrap());
     assert!(!other.has("coffee"));
+    // The admission came before the data (da_yxjrlgek): b's own first op was
+    // held before any entry's.
+    let first = |of: &str| -> i64 {
+        b.query(&format!("SELECT MIN(rowid) FROM ops WHERE {of}"))
+            .parse()
+            .unwrap()
+    };
+    let own = first(&format!("endpoint = '{}'", b.id()));
+    assert!(own < first("hid != '~chain'"), "{own}");
 
     // A copy whose join holds the pages but no vault of the account's
     // sign-in (as a code's restore holds none) reads, and admits nothing:
@@ -864,6 +885,12 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_admits_itself
     stray.ok(&["occur", "tea", "-y"]);
     assert!(stray.has("tea") && stray.has("coffee"));
 
+    // A full member at once, no other device having been online: it invites
+    // and admits d, and expels `lost`, which a admitted.
+    let d = Copy::new();
+    admits(&b, &d, "d");
+    signed_in(&b, &["sync", "chain", "expel", &lost.id()]);
+
     // b writes, and a, back, holds it: its fold takes b's admission.
     b.ok(&["occur", "tea", "-y"]);
     let said = sync(Some(PRF));
@@ -876,8 +903,8 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_admits_itself
     let m = m.unwrap_or_else(|| panic!("{list}"));
     assert_eq!(
         (&m["via"], &m["role"]),
-        (&"account".into(), &"writer".into()),
-        "{m}"
+        (&"account".into(), &"member".into()),
+        "a full member on a's copy too: {m}"
     );
     // a's push sealed b the names key: its next entry reaches b, no passkey.
     a.ok(&["occur", "juice", "-y"]);
@@ -892,6 +919,18 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_admits_itself
     let key2 = json(&signed_in_as(&prf2, &a, &["sync", "account"]))["key"].clone();
     let add = serde_json::json!({ "account": key2 }).to_string();
     signed_in(&a, &["sync", "admin", "add", &add]);
+    // Removing the old key undoes b's expel of `lost`: refused, naming it, until a
+    // expels it too.
+    let out = (a.cmd(&["sync", "admin", "remove", KEY]))
+        .env("DATUM_ACCOUNT", &prf2)
+        .output()
+        .unwrap();
+    let why = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && why.contains("would bring back lost (expelled 20"),
+        "{why}"
+    );
+    signed_in(&a, &["sync", "chain", "expel", &lost.id()]);
     signed_in_as(&prf2, &a, &["sync", "admin", "remove", KEY]);
     let members = |c: &Copy| json(&c.ok(&["sync", "chain", "list", "--json"]))["members"].clone();
     assert!(!members(&a).to_string().contains(&me), "voided on a");
@@ -1090,7 +1129,7 @@ fn passkey_devices_join_with_the_maker_offline_and_list_each_other() {
             .unwrap_or_else(|| panic!("{list}"));
         assert_eq!(
             (&m["via"], &m["role"]),
-            (&"account".into(), &"writer".into()),
+            (&"account".into(), &"member".into()),
             "{m}"
         );
     }

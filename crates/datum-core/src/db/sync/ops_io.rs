@@ -378,9 +378,11 @@ pub(super) fn keep_fork(
 }
 
 /// Refuse each applied op of an endpoint `chain` holds forked, from the seq
-/// of its fork on, member or not (da-nfzam); the hids whose entries to fold
-/// again without them.
-pub(super) fn refuse_forked(
+/// of its fork on, member or not (da-nfzam), and every one of an endpoint in
+/// no membership: a record heard later took its admission back (da_yxjrlgek).
+/// Not this copy's own, whose admission may be on its way. The hids whose
+/// entries to fold again without them.
+pub(super) fn refuse_forked_and_unadmitted(
     conn: &Connection,
     chain: &Chain,
     s: &mut ApplySummary,
@@ -389,7 +391,15 @@ pub(super) fn refuse_forked(
     let mut stmt = conn.prepare_cached(
         "SELECT body FROM ops WHERE endpoint = ?1 AND applied = 1 AND seq >= ?2 AND hid != ?3",
     )?;
-    for (e, n) in &chain.forks {
+    let mine = super::endpoint(conn)?.id;
+    let unadmitted = conn
+        .prepare_cached("SELECT DISTINCT endpoint FROM ops WHERE endpoint != ?1")?
+        .query_map([mine], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|e| chain.exists() && chain.member(e).is_none())
+        .map(|e| (e, 0));
+    for (e, n) in chain.forks.clone().into_iter().chain(unadmitted) {
         let bodies = stmt
             .query_map(params![e, n, CHAIN_HID], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;

@@ -126,6 +126,8 @@ pub(crate) struct Vault<'a, S: ?Sized> {
     /// The epochs' secrets an account door opened (docs/sync-vault.md §1.8):
     /// they read, and nothing more.
     pub doors: BTreeMap<String, VaultSecret>,
+    /// The account key's secret, where a pull may admit this copy by it (§1.8).
+    pub sign: Option<[u8; 32]>,
     /// The `keys/` names a connect cleared, which hide nothing (§2.3).
     pub cleared: BTreeSet<String>,
 }
@@ -207,6 +209,8 @@ pub(crate) struct Pulled {
     /// What a writer across a sync floor was told, and a writer's newer
     /// schema warned of, once each.
     pub across: BTreeSet<String>,
+    /// Whether it admitted this copy by its account (§1.8).
+    pub admitted: bool,
 }
 
 /// What a push did: the names put, and in words each audience it pushed
@@ -401,6 +405,11 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                     p.waits.insert(Wait::Build);
                 }
                 p.waits.extend(below.into_iter().map(Wait::Behind));
+                // Again, for a pull that read no bundle: the chain came another way
+                // (a session's), and this copy's admission alone was lacking.
+                if let Some(sign) = &self.sign {
+                    p.admitted |= db.sync_account_admit(sign)?;
+                }
                 return Ok(p);
             }
             new.clear();
@@ -531,6 +540,13 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
             // The apply alone takes its turn with a session's: listing,
             // getting and opening never turn a session away as busy.
             let _gate = super::channel::gate(db);
+            // The chain first, and this copy in it, then the data (da_yxjrlgek).
+            if let Some(sign) = &self.sign {
+                let lines: Vec<&str> =
+                    (opened.iter().flat_map(|o| &o.lines).map(String::as_str)).collect();
+                db.sync_hold_records(&lines.join("\n"))?;
+                p.admitted |= db.sync_account_admit(sign)?;
+            }
             p.applied.add(db.vault_apply(&opened)?);
         }
         for writer in &past {

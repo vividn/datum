@@ -1163,7 +1163,7 @@ describe('signing in to sync with a passkey', () => {
 		}
 	});
 
-	test('signing in to a chain whose member holds a long history: the members and this copy’s admission are held before any data applies, the widget says it waits to be admitted, and a rename then is its name once admitted (da_baqj2fba)', async () => {
+	test('signing in to a chain whose member holds a long history: this copy is admitted, and lists the members, before any data applies, never saying it waits to be admitted, and a rename then is its name (da_baqj2fba, da_yxjrlgek)', async () => {
 		const N = 900;
 		const native = await nativeCopy(relay);
 		try {
@@ -1188,10 +1188,11 @@ describe('signing in to sync with a passkey', () => {
 						const r = await app.run(['sync', 'status', '--json']);
 						return r.code === 0 ? JSON.parse(r.stdout) : null;
 					};
-					const held = await until(status, (s) => s?.this?.admitting === true && s.members.some((m) => m.endpoint === inviter), 60_000);
+					const held = await until(status, (s) => s?.chain && s.members.some((m) => m.endpoint === inviter), 60_000);
 					assert.equal(held.chain, chain);
+					assert.deepEqual([held.this.admitting, held.this.role], [false, 'member']);
 					assert.equal(await countOf(app, 'tea'), 0, 'an entry applied before the members were held');
-					await page.locator(`${WIDGET} [data-pending="admitting"]`).waitFor();
+					await page.locator(`${WIDGET} [data-pending]`).waitFor({ state: 'detached' });
 					const renamed = await app.run(['sync', 'chain', 'rename', 'Firefox phone pwa']);
 					assert.equal(renamed.code, 0, renamed.stderr);
 
@@ -1199,9 +1200,8 @@ describe('signing in to sync with a passkey', () => {
 					const report = await joining;
 					assert.ok(!report.pending, JSON.stringify(report));
 					assert.equal(await countOf(app, 'tea'), N / 3);
-					const admitted = await until(status, (s) => s?.this?.admitting === false);
+					const admitted = await status();
 					assert.equal(admitted.this.label, 'Firefox phone pwa');
-					await page.locator(`${WIDGET} [data-pending="admitting"]`).waitFor({ state: 'detached' });
 					// The name reaches the member that admitted it.
 					const label = async () => JSON.parse((await native.run(['sync', 'chain', 'list', '--json'])).stdout).members.find((m) => m.endpoint === admitted.this.endpoint)?.label;
 					await until(label, (l) => l === 'Firefox phone pwa', 60_000);

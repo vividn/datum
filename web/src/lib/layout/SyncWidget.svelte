@@ -1419,7 +1419,7 @@
 			<p class="quiet pending selectable" class:failure={!!cur.pending.refused} data-pending={cur.pending.refused ? 'refused' : 'waiting'}>{pendingWords(cur.pending)}</p>
 		{/if}
 		{#if cur.this?.admitting}
-			<!-- Its admission came first and applies once the history before it has (da_baqj2fba). -->
+			<!-- Its admission is dated ahead of this clock (da_yxjrlgek). -->
 			<p class="quiet pending selectable" data-pending="admitting">Waiting for a device to admit this one: it is listed, and its name is written once it is admitted.</p>
 		{/if}
 

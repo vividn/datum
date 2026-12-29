@@ -164,7 +164,7 @@ pub(super) fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -
         println!("{}", pending_words(j));
     }
     if admitting {
-        below.push(format!("{ADMITTING}: its admission is here, and applies once the chain's history before it has"));
+        below.push(format!("{ADMITTING}: its admission is here, dated ahead of this clock, and applies once this clock reaches it"));
     }
     if !chain.exists() {
         match peers.is_empty() {

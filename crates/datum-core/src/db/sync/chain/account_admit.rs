@@ -11,10 +11,10 @@
 //! - in a locked chain, signed by an admin at the record's place;
 //! - for an endpoint the chain never listed: a revoked, purged or departed
 //!   one comes back only by a member's invite;
-//! - as a writer of any entry, unfiltered, which writes ops and no
-//!   membership: it admits, revokes and seals no one (`Chain::acts`), so it
-//!   admits no agent either. An agent holds no passkey, and its admission
-//!   stays a member's (§4.1).
+//! - as a full member (vividn, 2026-12-28: «You hold the private key--the
+//!   admin key even! This is sufficient proof that you are the person»),
+//!   never an agent's copy: an agent holds no passkey, and its admission
+//!   stays its standing's (§4.1).
 //!
 //! The record names its chain and endpoint, so it is replayed into no other
 //! chain, nor for another endpoint, and an endpoint revoked after it stays
@@ -23,13 +23,15 @@
 //! account's admission signed by a key it has removed and not added again
 //! ([`Chain::account_admit_voided`]). So rotating the account (a new
 //! passkey added, the old one removed) cuts every device the old one
-//! admitted, which a member's invite brings back.
+//! admitted, which a member's invite brings back, and every record they
+//! wrote: a removal that would so bring back what they took out is refused
+//! where it is written ([`Chain::brings_back`]).
 
 use serde_json::json;
 
 use super::{
-    approved, ed25519_admin_key, hlc_time, label_problem, record_digest, sign_ed25519, Chain, Op,
-    Role,
+    approved, ed25519_admin_key, hlc_time, label_problem, record_digest, sign_ed25519, Admin,
+    Chain, Member, Op, Role,
 };
 use crate::db::Db;
 use crate::error::{DatumError, Result};
@@ -95,7 +97,7 @@ impl Chain {
             );
         }
         approved(&self.admins, r, &record_digest(r))?;
-        self.admit(endpoint, label, &op.hlc, ACCOUNT, Role::Writer, None, true)
+        self.admit(endpoint, label, &op.hlc, ACCOUNT, Role::Member, None, true)
     }
 
     /// Why the whole fold refuses `op`, an account's admission, if it does:
@@ -105,6 +107,65 @@ impl Chain {
         let removed = approved(&self.removed_admins, r, &d).is_ok();
         (removed && approved(&self.admins, r, &d).is_err())
             .then(|| "an account's admission signed by an admin key since removed".into())
+    }
+
+    /// Why this chain, `was` before an admin key's removal, may not be: the
+    /// removal voids each device that key admitted with every record it
+    /// wrote, and so brings back what such a device took out (da_yxjrlgek).
+    pub(super) fn brings_back(&self, was: &Chain) -> Option<String> {
+        let mut back = Vec::new();
+        for (m, now) in was
+            .members
+            .iter()
+            .filter_map(|m| Some((m, self.member(&m.endpoint)?)))
+        {
+            let said = |what: &str, hlc: &str| format!("{} ({what} {})", m.label, hlc_time(hlc));
+            let reach = |m: &Member| (m.role().writes(), m.role().relays());
+            match (&m.purged, &m.revoked) {
+                (Some(at), _) if now.purged.is_none() => back.push(said("unjoined", at)),
+                (_, Some(at)) if now.revoked.is_none() => back.push(said("expelled", at)),
+                _ if reach(now) > reach(m) || m.filter.is_some() && now.filter != m.filter => {
+                    let at = m.roles.last().map_or("", |s| &s.hlc);
+                    back.push(said(&format!("a {} since", m.role().as_str()), at));
+                }
+                _ => {}
+            }
+        }
+        for (device, s) in &was.standings {
+            let live = self
+                .standings
+                .get(device)
+                .is_some_and(|n| n.revoked.is_none());
+            if let Some(at) = s.revoked.as_deref().filter(|_| live) {
+                back.push(format!("the agent {} (expelled {})", s.label, hlc_time(at)));
+            }
+        }
+        let held = |a: &&Admin| was.admins.iter().all(|w| w.key != a.key);
+        back.extend(
+            self.admins
+                .iter()
+                .filter(held)
+                .map(|a| format!("the admin {}", a.label)),
+        );
+        for w in was
+            .wipes
+            .iter()
+            .filter(|w| self.wipes.iter().all(|n| n.hlc != w.hlc))
+        {
+            back.push(format!(
+                "what the purge or restore of {} took",
+                hlc_time(&w.hlc)
+            ));
+        }
+        (!back.is_empty()).then(|| {
+            format!(
+                "removing this admin undoes what the devices it signed in wrote to the chain, and would bring back {}. \
+                 Do each again on this device first, then remove the admin: expel a device or an agent again, or set its \
+                 role again; invite an unjoined device back and unjoin it, add an admin back and remove it; for a purge \
+                 or restore, `datum db restore --hard` a new backup",
+                back.join(", ")
+            )
+        })
     }
 }
 
@@ -186,11 +247,11 @@ mod tests {
     }
 
     /// da_6t1l0ltg: a device admits itself by the account key, an admin, as
-    /// a writer that admits no one; never in an open chain, never by another
+    /// a full member; never in an open chain, never by another
     /// key or for another endpoint, never an endpoint the chain listed
     /// before; and the account's rotation voids it, however it is dated.
     #[test]
-    fn a_device_admits_itself_by_an_admin_account_key_as_a_writer_alone() {
+    fn a_device_admits_itself_by_an_admin_account_key_as_a_full_member() {
         let (account, other, next) = ([7u8; 32], [8u8; 32], [9u8; 32]);
         let [a, b, c] = ["a1", "b2", "c3"].map(|h| h.repeat(32));
         let key = ed25519_admin_key(&account);
@@ -215,12 +276,14 @@ mod tests {
         let m = chain.member(&b).unwrap();
         assert_eq!(
             (m.role(), m.via.as_str(), m.any_entry()),
-            (Role::Writer, "account", true)
+            (Role::Member, "account", true)
         );
-        // It writes no membership: no invite, so no agent's admission.
+        // It invites, as any full member: by an admin's signature.
         let invite = json!({"type": "invite", "invite_id": "i", "secret_hash": "h",
             "expires": "2099-01-01T00:00:00Z", "caps": {"role": "writer"}});
-        assert!(add(&mut ops, &b, 5, invite, Some(&account)).is_some());
+        let why = add(&mut ops.clone(), &b, 5, invite.clone(), None).unwrap();
+        assert!(why.contains("admin"), "{why}");
+        assert_eq!(add(&mut ops, &b, 5, invite, Some(&account)), None);
 
         // Revoked, it does not admit itself again.
         let revoke = json!({"type": "revoke", "endpoint": b});
@@ -250,6 +313,91 @@ mod tests {
         fresh["created"] = "after".into();
         assert_eq!(add(&mut ops, &c, 21, fresh, Some(&next)), None);
         assert!(!Chain::fold(ops.clone()).account_refused.contains(&c));
+    }
+
+    /// vremya on #2943: the old key's removal undoes what a device it
+    /// admitted wrote, so what that device took out is named, with its date.
+    #[test]
+    fn a_removed_key_names_what_its_devices_took_out() {
+        let (old, new, file) = ([7u8; 32], [9u8; 32], [8u8; 32]);
+        let [a, x, s, t, u] = ["a1", "b2", "c3", "d4", "e5"].map(|h| h.repeat(32));
+        let key = |k: &[u8; 32]| ed25519_admin_key(k);
+        let mut ops = Vec::new();
+        let admins =
+            json!([{"key": key(&old), "label": "account"}, {"key": key(&file), "label": "file"}]);
+        let genesis = json!({"type": "genesis", "admins": admins, "label": "a"});
+        let mut ok = |by: &str, t: u32, rec: Value| {
+            let why = add(&mut ops, by, t, rec, Some(&old));
+            assert_eq!(why, None);
+        };
+        ok(&a, 1, genesis);
+        for (n, who) in [&s, &t, &u].into_iter().enumerate() {
+            let (id, n) = (format!("i{n}"), n as u32);
+            ok(
+                &a,
+                2 + 2 * n,
+                json!({"type": "invite", "invite_id": id, "caps": {},
+                "secret_hash": super::super::secret_hash(&id), "expires": "2099-01-01T00:00:00Z"}),
+            );
+            ok(
+                &a,
+                3 + 2 * n,
+                json!({"type": "admit", "endpoint": who, "label": id, "via": id, "secret": id}),
+            );
+        }
+        ok(&x, 10, admit(&x));
+        ok(&x, 11, json!({"type": "revoke", "endpoint": s}));
+        ok(&x, 12, json!({"type": "purge", "endpoint": t}));
+        ok(
+            &x,
+            13,
+            json!({"type": "role", "endpoint": u, "role": "reader"}),
+        );
+        ok(&x, 14, json!({"type": "remove_admin", "key": key(&file)}));
+        ok(
+            &a,
+            20,
+            json!({"type": "add_admin", "key": key(&new), "label": "new"}),
+        );
+        let was = Chain::fold(ops.clone());
+        let removal = json!({"type": "remove_admin", "key": key(&old)});
+        let mut now = ops.clone();
+        assert_eq!(add(&mut now, &a, 30, removal.clone(), Some(&new)), None);
+        let why = Chain::fold(now).brings_back(&was).unwrap();
+        for part in [
+            "i0 (expelled 2026-12-17T00:00:11",
+            "i1 (unjoined 2026-12-17T00:00:12",
+            "i2 (a reader since 2026-12-17T00:00:13",
+            "the admin file",
+        ] {
+            assert!(why.contains(part), "{part}: {why}");
+        }
+
+        // Each done again by `a`, the removal brings nothing back.
+        let mut ok = |t: u32, mut rec: Value| {
+            rec["created"] = "again".into();
+            assert_eq!(add(&mut ops, &a, t, rec, Some(&old)), None);
+        };
+        ok(21, json!({"type": "revoke", "endpoint": s}));
+        ok(
+            22,
+            json!({"type": "invite", "invite_id": "j", "caps": {},
+            "secret_hash": super::super::secret_hash("j"), "expires": "2099-01-01T00:00:00Z"}),
+        );
+        ok(
+            23,
+            json!({"type": "admit", "endpoint": t, "label": "i1", "via": "j", "secret": "j"}),
+        );
+        ok(24, json!({"type": "purge", "endpoint": t}));
+        ok(25, json!({"type": "role", "endpoint": u, "role": "reader"}));
+        ok(
+            26,
+            json!({"type": "add_admin", "key": key(&file), "label": "file"}),
+        );
+        ok(27, json!({"type": "remove_admin", "key": key(&file)}));
+        let was = Chain::fold(ops.clone());
+        assert_eq!(add(&mut ops, &a, 30, removal, Some(&new)), None);
+        assert_eq!(Chain::fold(ops).brings_back(&was), None);
     }
 
     /// The agent bound (vremya on #2644): an agent's copy, its endpoint

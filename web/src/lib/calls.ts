@@ -353,6 +353,8 @@ export interface VaultApplied {
 	said?: string[];
 	/** What it waits on before it reads the vault: the chain's names key (da-jwhg0). */
 	waits?: string[];
+	/** It admitted this copy by its account's passkey (da_yxjrlgek). */
+	admitted?: boolean;
 }
 
 /** What `vaultPushArgv` answers: each bundle to put, its bytes base64, and what the push said. */

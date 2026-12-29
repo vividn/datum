@@ -416,8 +416,8 @@ impl Db {
 
     /// The doors this copy, a live full member, puts that `listed`, the
     /// folder of the vault whose names key `key` commits to, lacks: for each
-    /// live holder but a full member a record of that vault the fold took is
-    /// sealed to, its name and that record's signed op line sealed to it.
+    /// live holder but a full member a member admitted, a record of that vault
+    /// the fold took is sealed to, its name and that record's signed op line sealed to it.
     pub fn vault_doors(
         &self,
         listed: &BTreeSet<String>,
@@ -436,9 +436,11 @@ impl Db {
             let op = Op::parse(&body?)?;
             let to = op.effect["to"].as_str().unwrap_or_default();
             let door = door_name(to);
-            // A standing's device (§1.7), or an endpoint that is no full
-            // member: a device its account admitted (§1.8).
-            let standing = !chain.vault_member(to) && chain.held(to, &now).is_some();
+            // A standing's device (§1.7), a reader's or writer's endpoint, or
+            // a device its account admitted (§1.8), which may meet no member.
+            let by_account = chain.member(to).is_some_and(|m| m.via == super::ACCOUNT);
+            let standing =
+                (by_account || !chain.vault_member(to)) && chain.held(to, &now).is_some();
             let taken = chain
                 .vault_names
                 .iter()

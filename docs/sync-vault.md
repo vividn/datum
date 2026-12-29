@@ -312,7 +312,7 @@ folder, which it cannot find without that key. Its epoch keys were never the gap
 device (§2.2), readable once it has the folder's name.
 
 - **What is stored where.** A full member's push puts, beside `keys/`, one **door** per live holder but a full member
-  (a standing's device; a reader's or writer's endpoint, as a device its account admitted, §1.8) that a
+  another member admitted (a standing's device; a reader's or writer's endpoint; a device its account admitted, §1.8) that a
   `vault_names` record the fold took is sealed to: `doors/<D>.json` at the store's root, outside every chain's
   folder, `D` the first 16 bytes, as hex, of SHA-256 of a tag and the device key. It holds that record's signed op
   line, sealed again to the device key under a label of its own (`{eph, sealed}`), put once and never overwritten.
@@ -386,31 +386,37 @@ the account.
   only rotating the account key stops the rest. Without the PRF output an exchange waits, saying so.
 - **Built: writing before a member admits it** (da_6t1l0ltg; vividn, 2026-12-17: «The passkey alone should be enough
   to join the chain. There shouldn't need to be any more ceremony»). The account key's being an admin is the
-  delegation. With the PRF output in hand, any exchange, after its pull and before its push, writes the copy's own
+  delegation. With the PRF output in hand, any exchange, once its pull has the chain's
+  records and before it applies any entry (da_yxjrlgek), writes the copy's own
   **account admission**, `admit {endpoint, label, via: "account", sig}`, signed by the account key
   (`chain/account_admit.rs`), and ends the pending join: only where that join is the account's sign-in (it holds the
   vault the pages name), or the copy's own admission was refused, never for a copy whose device holds a standing (an
   agent's), and only where the account key is an admin. One the fold would refuse writes nothing, and the exchange
-  goes on, waiting. The record names its chain and endpoint and no class: the fold makes it a writer. The fold takes
+  goes on, waiting. The record names its chain and endpoint and no class: the fold makes it a full member. The fold takes
   it only in a locked chain, signed by an admin at its place, as the endpoint's own op (judged before it is seen, as a claim is, so another's copy dated first keeps
   it out neither), and for an endpoint the chain never listed: one revoked, purged or departed comes back by a
-  member's invite. It admits a **writer of any entry**, unfiltered (ístina, 2026-12-17: ops, never membership): it
-  admits, revokes, invites and seals no one, so no agent is ever admitted this way; an agent holds no passkey, and its
-  standing stays a member's (§4.1). It pushes to the `all` epoch its fold accepted, as any writer does, and the full
+  member's invite. It admits a **full member** (vividn, 2026-12-28: «logging in with a passkey should just work. It should
+  give you the full priveleges of logging in whether or not any other devices are connected. You hold the private
+  key--the admin key even!»): it invites, admits and expels as any member does, by an admin's signature. No agent is
+  ever admitted this way; an agent holds no passkey, and its
+  standing stays a member's (§4.1). It pushes to the `all` epoch its fold accepted, and the other full
   members seal it the names key and the epochs at their next push, the names key through a door at its endpoint
   (§1.7), so it needs the passkey only until then. Admitted, it signs the account's record and pages again, so a
   device signing in next lists it with no member online (da_q2f4gdiq).
   Revoking a device stops it unless it holds the passkey: an endpoint revoked is never admitted by the account again,
   but the passkey admits a fresh one. Rotating the account stops the rest: a new passkey added as an admin, the old
   one removed. The whole fold then refuses every account admission the old key signed, however it is dated (its
-  writer chooses its HLC). Re-keyed past, such a copy reads nothing new through the vault and pauses its pushes
+  writer chooses its HLC), and with it every record such a device wrote: an expel, a demotion, an admin removed, a
+  purge. So the copy removing the key refuses a removal that would bring any of it back, naming each device and
+  when it was expelled, until each is done again there (`Chain::brings_back`); one written by such a device and not
+  yet heard there still comes undone. A device the old key admitted cannot remove that key itself: its own
+  admission would go with it. Re-keyed past, such a copy reads nothing new through the vault and pauses its pushes
   (§2.3); holding the refusal of its own (from a member's session), it refuses its writes in words, saying to sign in
   again. The new passkey admits it at its next exchange, its doors opening the new epoch whether a names key is held
   or not, as a member's invite does. The removal of an Ed25519 admin key is a removal of a holder of `all` (§2.4): the next full member's push makes a new
-  epoch, whose doors are sealed to the admins left, so the old passkey's doors open nothing written after. Older
-  builds refuse the admission until they upgrade, holding the device's ops as refused, and take them then: no sync
-  floor. Not built yet: datum.day admitting so (it reads through the door, below, and its exchange writes no
-  admission), and a device that describes itself before a session.
+  epoch, whose doors are sealed to the admins left, so the old passkey's doors open nothing written after. A build before schema 91 folds a writer, and refuses what
+  that device writes to the chain, so 91 is a sync floor: no entry crosses to one, and it is told to update. datum.day admits so too, in `sync vault apply` (`admitted` in its answer), while the tab holds the PRF
+  output. Not built yet: a device that describes itself before a session.
 - **Built: datum.day reads it too** (da_qq995hf3). Native and datum.day resolve the folder by one `channel::reach`:
   the chain's names key, else this device's door, else the account's, the page fetching a door as it fetches a
   bundle (`sync vault apply`'s `want`). The PRF output is held in the tab's memory alone (`heldPrf`, `account.ts`)

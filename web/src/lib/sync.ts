@@ -52,7 +52,7 @@
 // production reads none, so nothing planted on the origin moves its sync.
 
 import { get, writable, type Readable } from 'svelte/store';
-import { accountArgv, accountDevicesArgv, accountReadArgv, accountRecordArgv, accountSealArgv, chainListArgv, endpointKeyArgv, labelCheckArgv, newInviteArgv, renameArgv, syncStatusArgv, unsetRenameArgv, vaultFailedArgv, vectorArgv } from './calls.js';
+import { accountArgv, accountDevicesArgv, accountReadArgv, accountRecordArgv, accountSealArgv, chainListArgv, endpointKeyArgv, labelCheckArgv, newInviteArgv, renameArgv, syncStatusArgv, unsetRenameArgv, vaultFailedArgv, vectorArgv, type VaultApplied } from './calls.js';
 import { announceHere, onAnyChange } from './changes.js';
 import type { SyncEvent, SyncReport, SyncRequest, TicketAbout } from './syncProtocol.js';
 import { cliError, dbOf, run, type RunResult } from './run.js';
@@ -100,6 +100,8 @@ const FAIL_VERIFY_KEY = 'datum.syncFailVerify';
  * apply that fails, and what the Sync pane says of it (da_r50fo0he). */
 const FAIL_APPLY_KEY = 'datum.syncFailApply';
 const REACHABLE_MS = 60_000;
+/** How long the vault waits on a redeem under way: a live member answers within the wire's `ASKED`, 5 s, and an offline one holds its dial 60. */
+const REDEEM_FIRST_MS = 5_000;
 /** A shorter `REACHABLE_MS`, in ms: a test's lever for a peer gone offline in seconds (da-aw109). */
 const REACHABLE_KEY = 'datum.syncReachableMs';
 const CHANNEL = 'datum-sync';
@@ -435,7 +437,7 @@ export class Leader {
 	chainId?: string;
 	/** In no chain yet, joining one through `peers`: a join cut short (da-idw54), or one kept until a member answers (da-4qpwf). */
 	joining = false;
-	/** Its admission is held, not yet applied (da_baqj2fba), as the last refresh read. */
+	/** Its admission is held, dated ahead of this clock (da_yxjrlgek), as the last refresh read. */
 	admitting = false;
 	/** A join kept until a member admits it, which `redeem` tries (da-4qpwf). */
 	pendingJoin?: PendingJoin;
@@ -528,13 +530,16 @@ export class Leader {
 		failInjected();
 		const list = await cli(['--db', this.db, ...chainListArgv()]);
 		const listed = syncs(list);
-		this.pendingJoin = list.code === 0 ? ((JSON.parse(list.stdout) as ChainList).pending_join ?? undefined) : undefined;
+		const held = list.code === 0 ? (JSON.parse(list.stdout) as ChainList) : undefined;
+		this.pendingJoin = held?.pending_join ?? undefined;
 		const status = listed ? (JSON.parse(await must(['--db', this.db, ...syncStatusArgv()])) as SyncStatus) : undefined;
 		const chain = Boolean(status?.chain);
-		// Joined, or its admission first seen held (da_baqj2fba): the chain shows at once, and
+		// Joined, or its admission first seen held for this clock (da_yxjrlgek): the chain shows at once, and
 		// the name is kept and written as the admission applies. A connect names it itself.
 		const admitting = Boolean(status?.this.admitting);
-		const joined = (this.joining && chain) || (admitting && !this.admitting && !this.connecting);
+		// A member that has not said what it is: a join a reload cut short after its admission (da_yxjrlgek).
+		const unsaid = held?.members?.some((m) => m.this && !m.kind && !m.revoked) && !admitting && !this.connecting;
+		const joined = (this.joining && chain) || (admitting && !this.admitting && !this.connecting) || unsaid;
 		this.admitting = admitting;
 		this.joining = listed && !chain;
 		this.chain = chain;
@@ -993,11 +998,22 @@ async function lead(db: string): Promise<void> {
 		if (argv.includes('apply')) reached = true;
 		const r = await vaultCli(argv, stdin);
 		if (r.changed?.length && argv.includes('apply')) announceHere([db]);
+		if (r.code === 0 && argv.includes('apply') && (JSON.parse(r.stdout) as VaultApplied).admitted) admitted();
 		return r;
+	};
+	// Admitted by its passkey through the vault (da_yxjrlgek): it syncs from here on, and the account's pages list it
+	// for the next device that signs in, joining nothing more here.
+	const admitted = () => {
+		void leader.refresh().catch(() => {});
+		const prf = heldPrf();
+		if (prf) void syncAccountRecord(prf, async () => null).catch((e) => console.warn(`sync ${db}: the account's list of devices was not signed again:`, e));
 	};
 	const vault = (): void => {
 		if (vaulting) return void (again = true);
-		vaulting = exchangeVault(db, { run, fetch: (...a) => fetch(...a) })
+		// A redeem under way first, for a while: a member online admits this copy by an invite, which outlasts its passkey's replacement.
+		vaulting = Promise.resolve(leader.redeeming && Promise.race([leader.redeeming, new Promise((r) => setTimeout(r, REDEEM_FIRST_MS))]))
+			.catch(() => {})
+			.then(() => exchangeVault(db, { run, fetch: (...a) => fetch(...a) }))
 			.then(
 				() => {},
 				(e) => ((reached = true), vaultFailed(db, e))

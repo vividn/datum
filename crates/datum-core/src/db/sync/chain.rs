@@ -41,7 +41,7 @@
 //!     an open invite. Once the admit folds, the invite is used and the
 //!     secret admits no one.
 //!   - `admit {endpoint, label, via: "account", sig}` (da_6t1l0ltg): a
-//!     device admitting itself, a writer, signed by an admin key, the
+//!     device admitting itself, a full member, signed by an admin key, the
 //!     account's. See `chain/account_admit.rs`.
 //!   - `standing {device, caps, label, expires?}` (da-zkwiu): a code's
 //!     admission, an admin act; each `claim`, its endpoint's own op
@@ -185,7 +185,7 @@ use sha2::{Digest, Sha256};
 
 use super::{
     check_signature, device_secret, digest, endpoint, hex, parse_hlc, push, reconsider,
-    relabel_conflicts, settle, sha256_hex, sign_uncovered, unhex, ApplySummary, Op,
+    relabel_conflicts, settle, sha256_hex, sign_uncovered, unhex, ApplySummary, Op, AHEAD,
 };
 use crate::db::Db;
 use crate::error::{DatumError, Refusal, Result};
@@ -1180,8 +1180,14 @@ impl Chain {
         m.filter.as_ref().filter(|_| !m.role().relays())
     }
 
-    /// The chain the ops held make.
+    /// The chain the records held make, those ahead of the ops before them
+    /// too ([`super::fold_ahead`]).
     pub(super) fn load(conn: &Connection) -> Result<Chain> {
+        Self::load_where(conn, &format!("(applied = 1 OR {AHEAD})"))
+    }
+
+    /// The chain the records make whose endpoints' earlier ops are here too.
+    pub(super) fn load_settled(conn: &Connection) -> Result<Chain> {
         Self::load_where(conn, "applied = 1")
     }
 
@@ -1193,11 +1199,9 @@ impl Chain {
     }
 
     /// The chain this copy serves a peer by (da-91wab): the one it holds,
-    /// with the records still waiting. A reader's admission waits for as
-    /// long as an entry op of its inviter's before it is missing, and only
-    /// a member holding that op can bring it: a reader never relays. Who
-    /// gets a session and what it is sent are read from here; which ops
-    /// apply, from [`Chain::load`] alone.
+    /// with the records a clock behind their writers' holds back. Who gets a
+    /// session and what it is sent are read from here; which ops apply, from
+    /// [`Chain::load`] alone.
     pub(super) fn served(conn: &Connection) -> Result<Chain> {
         Ok(Self::fold_forked(Self::served_records(conn)?, forks(conn)?))
     }
@@ -1250,7 +1254,7 @@ impl Chain {
         ))
     }
 
-    fn records(conn: &Connection, applied: &str) -> Result<Vec<Op>> {
+    pub(super) fn records(conn: &Connection, applied: &str) -> Result<Vec<Op>> {
         let sql = format!("SELECT body FROM ops WHERE hid = ?1 AND {applied}");
         conn.prepare_cached(&sql)?
             .query_map(params![CHAIN_HID], |r| r.get::<_, String>(0))?
@@ -1892,11 +1896,12 @@ impl Notice {
 // ─── The chain on a Db ──────────────────────────────────────────────────────
 
 /// A copy's chain gone: its ops and the chain's local records (notices, a
-/// filtered reader's marks). Every entry stays.
+/// filtered reader's marks, the records folded ahead). Every entry stays.
 fn forget_chain(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM ops; DELETE FROM purge_floors; DELETE FROM sync_forks;
-         DELETE FROM sync_notices; DELETE FROM sync_caught_up;",
+         DELETE FROM sync_notices; DELETE FROM sync_caught_up;
+         DELETE FROM _meta WHERE key = 'sync_records_ahead';",
     )?;
     Ok(())
 }
@@ -1943,8 +1948,8 @@ impl Db {
     }
 
     /// Hold the chain's records a peer across a sync floor sent (da-52vdj),
-    /// as any received op is held: applied once the ops before each are
-    /// here. Only chain records are held; any other line is dropped, so no
+    /// as any received op is held: folded at once ([`super::fold_ahead`]).
+    /// Only chain records are held; any other line is dropped, so no
     /// entry op crosses a floor.
     pub fn sync_hold_records(&self, lines: &str) -> Result<()> {
         let records: Vec<&str> = lines
@@ -1984,12 +1989,18 @@ impl Db {
             }
             let ep = endpoint(tx)?;
             let claim = record["type"] == "claim";
+            let was = (record["type"] == "remove_admin")
+                .then(|| Chain::load(tx))
+                .transpose()?;
             let seq = push(tx, &ep, (CHAIN_HID, CHAIN_HID, None), "chain", record)?;
             let chain = Chain::load(tx)?;
             // A joiner's own claim, to a chain it holds none of yet (da-tkbtu).
             let joining = claim && !chain.exists();
             if let Some(why) = chain.rejected.get(&(ep.id, seq)).filter(|_| !joining) {
                 return Err(DatumError::ChainRefused(why.clone()));
+            }
+            if let Some(why) = was.and_then(|was| chain.brings_back(&was)) {
+                return Err(DatumError::Other(why));
             }
             let mut s = ApplySummary::default();
             reconsider(tx, &chain, &mut s)?;

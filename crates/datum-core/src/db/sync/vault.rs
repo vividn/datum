@@ -215,7 +215,11 @@ impl Db {
             return Ok(());
         };
         let label = (!me.auto).then_some(me.label.as_str());
-        let kind = me.kind.as_deref().unwrap_or("cli");
+        let kind = match cfg!(target_family = "wasm") {
+            true => "web",
+            false => "cli",
+        };
+        let kind = me.kind.as_deref().unwrap_or(kind);
         let host = me.host.as_deref().unwrap_or("datum.day");
         self.sync_describe_self(label, kind, me.user.as_deref(), host)
     }

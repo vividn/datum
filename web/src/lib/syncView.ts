@@ -135,6 +135,10 @@ export interface Listed {
 	via: string;
 	admitted: string;
 	rejoined: string | null;
+	this?: boolean;
+	/** What it said it runs in, `cli` or `web`; null until it has. */
+	kind?: string | null;
+	revoked?: string | null;
 }
 
 /**
@@ -177,7 +181,7 @@ export interface DbSync {
 		/** @shallow as a member's. */
 		filter?: Filter | null;
 		revoked?: string | null;
-		/** Its admission is here and waits on the history before it (da_baqj2fba). */
+		/** Its admission is here, dated ahead of this clock, and waits on it (da_yxjrlgek). */
 		admitting?: boolean;
 	};
 	members: Member[];

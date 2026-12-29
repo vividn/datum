@@ -137,13 +137,13 @@ fn a_copy_that_starts_its_own_chain_gives_up_the_join_it_was_making() {
         .contains("in no sync chain"));
 }
 
-/// A join is sent the chain's records before its data (da_baqj2fba), and holds
-/// them: its admission waits on the inviter's history before it, as any op
-/// does, and meanwhile `status` lists every member and says the copy waits
-/// to be admitted, and a rename is kept, written as its `describe` once the
-/// admission applies — never «not a member».
+/// A join is sent the chain's records before its data (da_baqj2fba), and
+/// folds them at once, though the inviter's history before them is missing
+/// (da_yxjrlgek): the copy is a member before any entry applies, never
+/// waiting to be admitted, and renames itself as one. Its vector claims none
+/// of the history it lacks, which comes as ever.
 #[test]
-fn a_join_holding_its_admission_lists_the_chain_and_keeps_a_rename_until_admitted() {
+fn a_join_is_admitted_by_the_chains_records_before_any_data_applies() {
     let (a, c) = chained();
     a.ok(&["moment", "tea"]);
     let b = Copy::new();
@@ -160,9 +160,11 @@ fn a_join_holding_its_admission_lists_the_chain_and_keeps_a_rename_until_admitte
         &a.ok(&["sync", "pipe", "records"]),
     );
 
+    assert!(!b.has("tea"));
     let status = json(&b.ok(&["sync", "status", "--json"]));
     assert_eq!(status["chain"].as_str(), Some(chain_of(&a).as_str()));
-    assert_eq!(status["this"]["admitting"], true, "{status}");
+    assert_eq!(status["this"]["admitting"], false, "{status}");
+    assert_eq!(status["this"]["role"], "member", "{status}");
     let listed: Vec<&str> = status["members"]
         .as_array()
         .unwrap()
@@ -172,28 +174,25 @@ fn a_join_holding_its_admission_lists_the_chain_and_keeps_a_rename_until_admitte
     for id in [a.id(), c.id()] {
         assert!(listed.contains(&id.as_str()), "{id} not in {listed:?}");
     }
-    assert!(b
-        .ok(&["sync", "status"])
-        .contains("waiting for a device to admit this one"));
-    // Another device is renamed once this one is admitted.
-    let other = b.fails(&["sync", "chain", "rename", &a.id(), "desk"], "");
-    assert!(
-        other.contains("waiting for a device to admit this one"),
-        "{other}"
-    );
-    let renamed = b.ok(&["sync", "chain", "rename", "phone"]);
-    assert!(
-        renamed.contains("waiting for a device to admit this one"),
-        "{renamed}"
-    );
-
-    // The history arrives: the admission applies, and the name with it.
-    assert!(a.send(&b).0);
-    assert_eq!(
-        json(&b.ok(&["sync", "status", "--json"]))["this"]["admitting"],
-        false
-    );
+    assert!(!b.ok(&["sync", "status"]).contains("waiting for a device"));
+    let vector = json(&b.ok(&["sync", "pipe", "vector"]));
+    let tea = a.query("SELECT seq FROM ops WHERE slug LIKE 'tea%'");
+    let held = vector[a.id()].as_i64().unwrap();
+    assert_eq!(held + 1, tea.parse::<i64>().unwrap(), "{vector}");
+    // A member at once: it names itself, and logs.
+    b.ok(&["sync", "chain", "rename", "phone"]);
+    b.ok(&["moment", "juice"]);
     assert_eq!(member_of(&b, &b.id())["label"], "phone");
+
+    // The history arrives, and what b wrote before it folds on a.
+    assert!(a.send(&b).0);
+    assert!(b.has("tea"));
     assert!(b.send(&a).0);
     assert_eq!(member_of(&a, &b.id())["label"], "phone");
+    assert!(a.has("juice"));
+    assert_eq!(a.hash(), b.hash());
+    assert_eq!(
+        b.query("SELECT COUNT(*) FROM _meta WHERE key = 'sync_records_ahead'"),
+        "0"
+    );
 }
