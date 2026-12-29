@@ -2,11 +2,11 @@
 	Home (da_2gugwb0d), the welcome widget's body. vividn's design session,
 	2026-12-11: the input bar's «datum», the database's name with its clock,
 	«much bigger, directly in the middle», its ▾ in a button's outline so it
-	reads as the database chooser it is (Brand.svelte, the same chooser; it
-	flies to the bar and back, #lib/homeName.ts); then «dividing the home
-	screen into big clickable sections each with their own icon», «start
-	tracking ->» filled, on the right, in the middle. The closing lines (local
-	first, open source) stay small at the foot.
+	reads as the database chooser it is (Brand.svelte, the same chooser);
+	then «dividing the home screen into big clickable sections each with
+	their own icon», «start tracking ->» filled, on the right, in the
+	middle. The closing lines (local first, open source) stay small at the
+	foot.
 
 	Help's front page was these words until then; it has its own now
 	(HelpWidget.svelte), so Home's sections are Home's alone.

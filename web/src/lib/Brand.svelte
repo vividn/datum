@@ -49,10 +49,9 @@
 	import { picking, refreshPool } from '#lib/dbPool.ts';
 	import { page } from '$app/state';
 	import { toStore } from 'svelte/store';
-	import { flies, type Where } from '#lib/homeName.ts';
 
 	/** Which of the two it is: the bar's, or Home's big one in the middle (da_2gugwb0d), the same picker. */
-	let { where = 'bar' }: { where?: Where } = $props();
+	let { where = 'bar' }: { where?: 'home' | 'bar' } = $props();
 
 	const url = toStore(() => page.url);
 	const db = $derived($url ? currentDb() : DEFAULT_DB);
@@ -62,7 +61,7 @@
 	onMount(refreshPool);
 </script>
 
-<div class="brand-menu" class:big={where === 'home'} use:flies={where}>
+<div class="brand-menu" class:big={where === 'home'}>
 	<button
 		type="button"
 		class="plain brand"

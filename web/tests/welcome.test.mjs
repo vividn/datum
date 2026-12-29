@@ -263,75 +263,58 @@ describe('a first visit', () => {
 		}, FRESH_DESKTOP);
 	});
 
-	// vividn: «When switching to a different tab, please animate it going down into the input bar» (and back up), never
-	// under reduced motion; the bar's name is the root bar's since da_i6mpb36b.
-	for (const motion of ['no-preference', 'reduce'])
-		test(`the name ${motion === 'reduce' ? 'stays still under reduced motion' : 'flies into the root bar leaving Home, and back up returning'}`, async () => {
-			await withApp(
-				async (app) => {
-					const { page } = app;
-					await home(page).waitFor();
-					await page.emulateMedia({ reducedMotion: motion });
-					// Read in the page at every frame from the open on: a flight is 320 ms, and a loaded box can be later than that in asking.
-					const flies = async (name, where) => {
-						await page.evaluate(async ([name, where]) => {
-							const seen = (window.__flights = []);
-							const look = () => {
-								const n = document.querySelector(where)?.closest('.brand-menu').getAnimations().length ?? 'no name';
-								if (n !== seen.at(-1)) seen.push(n);
-								requestAnimationFrame(look);
-							};
-							const opened = window.datum.shell.open(name);
-							requestAnimationFrame(look);
-							await opened;
-						}, [name, where]);
-						const seen = () => page.evaluate(() => window.__flights);
-						if (motion !== 'reduce') return until(seen, (s) => s.includes(1));
-						// No flight, once the tab is in front with its name drawn and at rest.
-						await page.locator(where).waitFor();
-						assert.equal((await front(page))[0], name);
-						await settled(page);
-						assert.deepEqual((await seen()).filter((n) => n !== 'no name'), [0]);
-					};
-					await flies('collect', '.root-bar .brand');
-					await flies('welcome', '.host.welcome .brand');
-					assert.deepEqual(app.errors, []);
-				},
-				FRESH_DESKTOP
-			);
-		});
-
-	// It flies over the tabs, and a tab pressed just then was the name's (temptab.test.mjs, red on a slow runner; da_929e0508).
-	test('the flying name takes no press from the tabs it passes over', async () => {
-		await withApp(async ({ page }) => {
-			await home(page).waitFor();
-			const { flew, taken } = await page.evaluate(async () => {
-				const menu = document.querySelector('.root-bar .brand').closest('.brand-menu');
-				void window.datum.shell.open('collect');
-				const taken = new Set();
-				let flew = 0;
-				for (let still = 0; still < 60 && !(flew && !menu.getAnimations().length); still++) {
-					await new Promise(requestAnimationFrame);
-					const [flight] = menu.getAnimations();
-					if (!flight) continue;
-					// Its whole way, however few frames a slow runner draws.
-					flight.pause();
-					for (let t = 0; t < 320; t += 10, flew++) {
-						flight.currentTime = t;
-						for (const tab of document.querySelectorAll('.root-bar [role="tab"]')) {
-							const r = tab.getBoundingClientRect();
-							for (const y of [0.2, 0.5, 0.8])
-								if (menu.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height * y))) taken.add(tab.dataset.layout);
+	// vividn, 2026-12-29: «let's remove the animation of the logo going into and out of the bottom on the home tab» (da_ihf039mc).
+	for (const width of [375, 1280])
+		test(`at ${width}px, leaving Home and returning, each name is at its place from the first frame, and nothing moves it`, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				await home(page).waitFor();
+				await settled(page);
+				for (const [name, where] of [['collect', '.root-bar .brand'], ['welcome', '.host.welcome .brand']]) {
+					// Both names at each of ten frames from the switch on: an animation begun in the first one's callbacks shows in the next.
+					const frames = await page.evaluate(async (name) => {
+						const read = () =>
+							Object.fromEntries(
+								['.root-bar .brand', '.host.welcome .brand'].map((where) => {
+									const el = document.querySelector(where);
+									if (!el?.checkVisibility()) return [where, null];
+									const { x, y, width, height } = el.getBoundingClientRect();
+									const menu = el.closest('.brand-menu');
+									return [where, { box: [x, y, width, height], moving: document.getAnimations().filter((a) => menu.contains(a.effect.target)).length }];
+								})
+							);
+						const frame = () => new Promise(requestAnimationFrame);
+						const inFront = () => {
+							const { tabs, active } = window.datum.layout.current().root;
+							return tabs[active].layout === name;
+						};
+						const opened = window.datum.shell.open(name);
+						do await frame();
+						while (!inFront());
+						const frames = [read()];
+						while (frames.length < 10) {
+							await frame();
+							frames.push(read());
 						}
-					}
-					flight.finish();
+						await opened;
+						window.__names = read;
+						return frames;
+					}, name);
+					await settled(page);
+					const rest = await page.evaluate(() => window.__names());
+					assert.ok(rest[where], `${name} in front draws no ${where}`);
+					for (const [i, seen] of frames.entries())
+						for (const [which, at] of Object.entries(rest)) {
+							const why = `${name}, frame ${i + 1}, ${which}: ${JSON.stringify(seen[which])}, at rest ${JSON.stringify(at)}`;
+							assert.equal(!seen[which], !at, why);
+							if (!at) continue;
+							assert.equal(seen[which].moving, 0, why);
+							assert.ok(seen[which].box.every((v, k) => Math.abs(v - at.box[k]) <= 1), why);
+						}
 				}
-				return { flew, taken: [...taken] };
-			});
-			assert.ok(flew > 0, 'no flight was seen');
-			assert.deepEqual(taken, []);
-		}, { ...PHONE, home: { names: ['welcome', 'fieldlist', 'collect'], active: 0, temp: null } });
-	});
+				assert.deepEqual(app.errors, []);
+			}, { ...FRESH_DESKTOP, viewport: { width, height: 800 } });
+		});
 
 	// Help has its own front page (da_2gugwb0d): Home's sections are Home's alone.
 	test("Help's front page is its own line and what datum is, none of Home's sections", async () => {
