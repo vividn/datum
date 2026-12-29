@@ -35,7 +35,6 @@
 // below.
 
 import { browser } from '$app/env';
-import { tick } from 'svelte';
 import { derived, get, writable } from 'svelte/store';
 import { entryDocsArgv, refsArgv } from './calls.js';
 import { onAnyChange } from './changes.js';
@@ -48,6 +47,14 @@ import { pressWithPills } from './layout/engine.js';
 import { run, type RunResult } from './run.js';
 import { hidPill, pickOf, picked, same, type EntryDoc, type Refs } from './selection.js';
 import { shellJoin, shellSplit } from './shellSplit.js';
+
+/**
+ * How long a ghost is on screen, and so how long a spent pill takes to
+ * fade with it (da-xfa4). One constant: the fade is in Prompt.svelte's
+ * CSS and the two timers that take the ghost and the pills away are both
+ * below, and all three have to agree.
+ */
+export const GHOST_MS = 1000;
 
 export interface Pill {
 	id: string;
@@ -301,9 +308,38 @@ export const setFieldPill = (field: string | null, color?: string): void =>
 		...(field ? [{ id: FIELD_ID, kind: 'field', text: field, ...(color ? { color } : {}) }] : [])
 	]);
 
-/** After a press SUCCEEDS: the unlocked pills it used clear, the locked ones stay for the next line. */
-export const clearUnlockedPills = (used: Pill[] = get(pills)): void =>
-	pills.update((all) => all.filter((p) => p.locked || !used.includes(p)));
+/**
+ * The pills a press has just spent, on their way out (da-xfa4).
+ *
+ * A SEPARATE store, not a flag on `pills`: a spent pill is no longer in
+ * the argv a press builds and no longer the time cursor's other face
+ * (#lib/cursor.ts) — it is a receipt fading beside the ghost of the
+ * command it went into. Keeping it out of `pills` is what lets both of
+ * those readers stay exactly as they were.
+ */
+export const spent = writable<(Pill & { age: number })[]>([]);
+
+/**
+ * After a press SUCCEEDS: unlocked pills clear, locked ones stay for the
+ * next line.
+ *
+ * The cleared ones move to `spent` for what is left of a ghost that
+ * started at `since` — vividn: "The pills should be used with the ghost
+ * text, so they can be part of it and fade with it" — and are gone with
+ * it. The ghost starts at the press and the pills can only be spent once
+ * the press has succeeded (da-jrozq), so they join it `age` ms into its
+ * fade, and a command slower than the ghost leaves none to fade.
+ */
+export const clearUnlockedPills = (used: Pill[] = get(pills), since = Date.now()): void => {
+	const doomed = used.filter((p) => !p.locked);
+	if (!doomed.length) return;
+	pills.update((all) => all.filter((p) => !doomed.includes(p)));
+	const age = Date.now() - since;
+	if (age >= GHOST_MS) return;
+	const fading = doomed.map((p) => ({ ...p, age }));
+	spent.set(fading);
+	setTimeout(() => spent.update((all) => (all === fading ? [] : all)), GHOST_MS - age);
+};
 
 /**
  * Escape's turn at the input, once nothing else on the page took the key
@@ -313,7 +349,9 @@ export const clearUnlockedPills = (used: Pill[] = get(pills)): void =>
  * a layer's arguments before its context: a field under an hid goes with
  * the NEXT press, once the hid has gone and it is an argument again.
  *
- * An Escape ran no command, so nothing sweeps out (`sweep`). The stored locks follow `pills` (the
+ * Not `clearUnlockedPills`: that one hands its pills to `spent` to fade
+ * with the ghost of the command they went into, and an Escape ran no
+ * command — so they go outright. The stored locks follow `pills` (the
  * subscriber above), so a cleared locked pill stays gone on a reload.
  */
 export function peel(): void {
@@ -403,8 +441,7 @@ if (browser) {
 			void readEntries();
 		}
 		if (hids.length && !unhearRefs) {
-			// A task later: the press that wrote may have taken the selection with it, and the read would redraw a pill on its way out.
-			unhearRefs = onAnyChange(() => void setTimeout(() => unhearRefs && (void readRefs(), void readEntries())), currentDb());
+			unhearRefs = onAnyChange(() => (void readRefs(), void readEntries()), currentDb());
 			void readRefs();
 		} else if (!hids.length && unhearRefs) {
 			unhearRefs();
@@ -742,7 +779,7 @@ export interface Ghost {
  * The last command the reader did NOT type into a prompt — a widget-bar
  * press, the console (`press` in layout/engine.ts, da-jprg).
  *
- * The bar shows it where the placeholder goes, dim, till the command answers: the
+ * The bar shows it where the placeholder goes, dim, and lets it fade: the
  * GUI teaches the CLI, so a press has to say what it ran, and the CLI widget's
  * scrollback is behind a tab on a phone. Never the input's value — a box
  * that refills itself after Enter reads as text the reader typed and may
@@ -750,34 +787,23 @@ export interface Ghost {
  * never comes back to the box at all.
  *
  * A fresh object every time, identical line or not, so a second press
- * is a ghost of its own, which the first one's answer leaves.
+ * restarts the fade instead of riding out the first one's.
+ *
+ * The timer is HERE, as `spent`'s is, rather than in a view: there is more
+ * than one prompt on the page now (da-3zon) and a ghost taken by whichever
+ * one mounted first would be a ghost the others never saw.
  */
 export const ghost = writable<Ghost | null>(null);
 
+let haunting: ReturnType<typeof setTimeout> | undefined;
+
 /** `press` says a command nobody typed was pressed — at the press, before it runs (da-jrozq). */
-export function showGhost(line: string): Ghost {
+export const showGhost = (line: string): void => {
 	const next: Ghost = { line };
 	ghost.set(next);
-	return next;
-}
-
-/** How long the line that ran takes to sweep out, and its answer to sweep in. */
-export const SWEEP_MS = 260;
-
-/** Whether the line's command has just answered: true for the one draw that takes the line off the bar. */
-export const sweeping = writable(false);
-
-/**
- * A command answered, its spent pills already gone: its ghost goes with them, and where it succeeded the line sweeps
- * out to the right (PromptBar.svelte, da_s9g93cv5), vividn, 2026-12-29: «sweep the input bar out to the right and then
- * the incoming entry on the output bar sweeps in from the right». Called in the task that records the command, so the
- * input, the output and the tail change in one frame.
- */
-export function sweep(line: Ghost | null, ok: boolean): void {
-	sweeping.set(ok);
-	ghost.update((g) => (g === line ? null : g));
-	void tick().then(() => sweeping.set(false));
-}
+	clearTimeout(haunting);
+	haunting = setTimeout(() => ghost.update((g) => (g === next ? null : g)), GHOST_MS);
+};
 
 export interface LastRun {
 	line: string;
@@ -797,7 +823,8 @@ export const noteRun = (line: string, ranAt: number, result: RunResult): void =>
  * How long a command's ACTION words stay on a FOLDED bar (da-ckw3).
  *
  * vividn: "ACTION words should fade, but on a longer timescale than the input
- * text, maybe over 15 seconds or something."
+ * text, maybe over 15 seconds or something." The ghost's `GHOST_MS` is the
+ * input text's second and is untouched.
  */
 export const ACTION_MS = 15_000;
 
@@ -822,7 +849,8 @@ export const ERROR_MS = 60_000;
  * unfold, and the whole point of the fold is that the dashboard reflows
  * when a PERSON says so.
  *
- * The timer is here rather than in the view: the bar folds and unfolds under it, and a countdown a view owned
+ * The timer is here rather than in the view, as `ghost`'s and `spent`'s
+ * are: the bar folds and unfolds under it, and a countdown a view owned
  * would start again every time the section it lives in came back.
  */
 export interface Marks {

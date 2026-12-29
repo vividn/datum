@@ -129,15 +129,12 @@ describe('the swipe strip', () => {
 	/** The output open or shut, as Open CLI's column says it. */
 	const opened = (page, open) => page.locator('.prompt-bar .ends').waitFor({ state: open ? 'attached' : 'detached' });
 
-	/** Close the bar, and wait for it to get there: the last command's words then, at rest in the strip. */
+	/** Close the bar, and wait for it to get there: the last command's words then, in the strip. */
 	const closeBar = async (page) => {
 		await page.locator('.prompt-bar input').press('PageDown');
 		await opened(page, false);
 		await page.locator('.prompt-bar .section.output').waitFor({ state: 'detached' });
-		// A phone's sweeps in with the answer (da_s9g93cv5).
-		const tab = page.getByRole('button', { name: 'show the output' });
-		if (await tab.count()) await rested(page, tab);
-		return tab;
+		return page.getByRole('button', { name: 'show the output' });
 	};
 
 	test('stands between the widgets and the time controls (da_su5inevc), says nothing at rest, and a swipe from it moves the tab', async () => {
@@ -675,25 +672,25 @@ describe('the swipe strip', () => {
 				await page.locator('.prompt-bar input').press('PageUp');
 				foot = await open();
 
-				// Under the reach a swipe across scrolls the output, as it always did: rightward, to the older commands.
+				// Under the reach a swipe across scrolls the output, as it always did: leftward, to the older commands.
 				const before = await left();
-				const under = { x: 300, y: foot + STRIP_REACH + 6 };
+				const under = { x: 120, y: foot + STRIP_REACH + 6 };
 				const landed = await page.evaluate(({ x, y }) => {
 					const el = document.elementFromPoint(x, y);
 					return el && `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}${el.closest('.roll') ? ' in .roll' : ''}`;
 				}, under);
-				await swipe(page, under.x, under.y, 160, 0);
+				await swipe(page, under.x + 160, under.y, -160, 0);
 				const settled = async () => {
 					const was = await left();
 					await page.waitForTimeout(150);
 					return was === (await left()) ? was : null;
 				};
-				const scrolled = await until(settled, (at) => at !== null && at < before - 50).catch((e) => {
+				const scrolled = await until(settled, (at) => at !== null && at > before + 50).catch((e) => {
 					throw new Error(`a swipe under the reach left the output at ${before}: the finger went down on «${landed}»; ${e.message}`);
 				});
 				assert.equal(await shown(page), 'main', 'a swipe under the reach moved the tab');
 
-				// In it, a swipe the other way moves the tab, and the output stays where it was.
+				// In it, the same swipe moves the tab, and the output stays where it was.
 				const from = await clear(230, -1);
 				await swipe(page, from, inReach(), 10 - from, 0);
 				await until(() => shown(page), (name) => name === 'tail');

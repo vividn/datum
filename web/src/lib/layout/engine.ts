@@ -16,7 +16,7 @@
 
 import { tick } from 'svelte';
 import { derived, get, writable } from 'svelte/store';
-import { clearUnlockedPills, dropHids, fieldPill, focusLine, pills, setFieldPill, showGhost, sweep, text, type Pill } from '#lib/bar.ts';
+import { clearUnlockedPills, dropHids, fieldPill, focusLine, pills, setFieldPill, showGhost, text, type Pill } from '#lib/bar.ts';
 import { grammarOf, pillWord, type Grammar, type GrammarEntry } from '#lib/commands.ts';
 import { withPills } from '#lib/selection.ts';
 import { shellJoin, shellSplit } from '#lib/shellSplit.ts';
@@ -249,13 +249,6 @@ function activeOf(now: RunResult): NowActive[] {
 	}
 }
 
-/** The entries `result` says are no more: deleted, or an undone create, gone as a delete is (da-3mryj). */
-const goneIn = (result: RunResult): string[] =>
-	(parseEcho(result.stdout) ?? []).filter((d) => d.action === 'DELETE' || d.undid?.action === 'CREATE').map((d) => d.hid);
-
-/** What the last write took away, which the tail drops with its echo, ahead of its next listing (da_s9g93cv5). */
-export const gone = writable<string[]>([]);
-
 /**
  * A command ran, here or in another tab: the panes and the fields bar read
  * again when it CHANGED a database (da-fprk0). By effect — the worker's
@@ -267,7 +260,6 @@ export const gone = writable<string[]>([]);
  */
 export async function ran(result?: RunResult): Promise<void> {
 	if (result && !result.changed?.length) return;
-	gone.set(result ? goneIn(result) : []);
 	if (result) {
 		guess(result);
 		followsField(result);
@@ -374,7 +366,7 @@ function guess(result: RunResult): void {
  *
  * `typed` says the reader typed this at a prompt — only the bottom bar's
  * line is (`pressWithPills`). Everything else showed up without anyone
- * typing it, so the prompt says what ran, as a ghost till it answers (da-jprg);
+ * typing it, so the prompt says what ran, as a ghost that fades (da-jprg);
  * a typed line is not echoed back at the person who just typed it.
  *
  * `echo` is what to SAY ran, when that is not the whole argv: the bar's
@@ -384,13 +376,11 @@ function guess(result: RunResult): void {
  * Pressed by a person — a tap, Enter, a Save, whose event is still being
  * dispatched — the command runs on a clock frozen at that event's stamp
  * (`gesture`), so what it logs is when they acted.
- *
- * `spend` takes the pills it used, as it answers and before anything is drawn.
  */
-export function press(argv: string[], line?: string, stdin?: string, typed = false, echo?: string, env = gesture(), spend?: (result: RunResult) => void): Promise<RunResult> {
+export function press(argv: string[], line?: string, stdin?: string, typed = false, echo?: string, env = gesture()): Promise<RunResult> {
 	const undoing = undoes(argv);
 	if (undoing) swap();
-	const result = pressing(argv, line, stdin, typed, echo, env, spend);
+	const result = pressing(argv, line, stdin, typed, echo, env);
 	if (undoing) void result.then(reconcile, reconcile);
 	for (const hear of presses) hear(result);
 	return result;
@@ -409,29 +399,28 @@ export function onPress(hear: (result: Promise<RunResult>) => void): () => void 
 	return () => presses.delete(hear);
 }
 
-async function pressing(argv: string[], line: string | undefined, stdin: string | undefined, typed: boolean, echo: string | undefined, env: string[], spend?: (result: RunResult) => void): Promise<RunResult> {
+async function pressing(argv: string[], line: string | undefined, stdin: string | undefined, typed: boolean, echo: string | undefined, env: string[]): Promise<RunResult> {
 	// The argv the CALLER asked for, never the one the runner received: the
 	// web adds flags of its own on the way through (`--width`), and those
 	// are the web's, not a command anyone should be taught to type (da-xfa4).
 	//
 	// At the PRESS, not when the command lands (da-jrozq): the ghost is the
 	// feedback that something was pressed, and it waited out the whole
-	// round trip — 1.5s on the deployed app. It stands till the answer (`sweep`).
-	const ghost = typed ? null : showGhost(echo ?? line ?? shellJoin(argv));
+	// round trip — 1.5s on the deployed app. Its second runs from here, so
+	// a slow command's ghost is gone before its result is; vividn chose that:
+	// «the output section shows the command that was run again, so it is
+	// okay for it to fade before then».
+	if (!typed) showGhost(echo ?? line ?? shellJoin(argv));
 	// Typed before the tree is filled, the CLI widget it is for may not be
 	// mounted yet: wait for the tree, and for that widget to announce itself.
 	if (!cli) await settledTree().then(tick);
 	const result = await (cli ? cli.runArgv(argv, line, stdin, env) : alone(argv, line, stdin, env));
-	spend?.(result);
-	sweep(ghost, result.code === 0);
 	// The listing, typed, opens the widget they are resolved in (da-6cutb).
 	if (result.code === 0 && listsConflicts(argv)) void openPlace('conflicts');
 	// So do `setup` and `setup F` the field widget, on F (da-ez40f).
 	const field = specOpens(argv);
 	if (result.code === 0 && field !== null) void openField(field);
-	const answered = await answerKind(argv, result);
-	if (answered) spend?.(answered);
-	return answered ?? result;
+	return (await answerKind(argv, result)) ?? result;
 }
 
 /**
@@ -443,10 +432,8 @@ async function pressing(argv: string[], line: string | undefined, stdin: string 
  */
 export async function shown(argv: string[], stdin?: string, env: string[] = []): Promise<RunResult> {
 	const line = shellJoin(argv);
-	const ghost = showGhost(line);
-	const result = await (cli ? cli.runArgv(argv, line, stdin, env) : alone(argv, line, stdin, env));
-	sweep(ghost, result.code === 0);
-	return result;
+	showGhost(line);
+	return cli ? cli.runArgv(argv, line, stdin, env) : alone(argv, line, stdin, env);
 }
 
 /**
@@ -523,8 +510,7 @@ async function alone(argv: string[], line?: string, stdin?: string, env?: string
 	const ranAt = Date.now();
 	const result = await ((stdin === undefined ? (fileCommand(argv) ?? syncCommand(argv)) : null) ?? runEchoed(asking(run), argv, stdin, env));
 	record(line ?? shellJoin(argv), ranAt, result);
-	// Not awaited, as the CLI widget's is not: the bar's own reads held the spent pills on the line for their length (da_s9g93cv5).
-	void ran(result);
+	await ran(result);
 	return result;
 }
 
@@ -709,12 +695,12 @@ async function ours(entry: Command, hids: string[]): Promise<boolean> {
  * DELETED leaves the selection, locked or not, even when the run failed.
  *
  * The GHOST is the argv alone: the pills that went with it are drawn as
- * pills beside it and sweep out with it (da-xfa4, `sweep` in #lib/bar.ts).
+ * pills beside it and fade with it (da-xfa4, `spent` in #lib/bar.ts).
  *
  * `short`, a field's press (the collect widget's, a field embed's), is run
  * as the shortest line that does the same (`shortest`, da-9frv2): the word
  * is its echo and the entry's input, and a field or state pill it stands
- * for goes into it. A typed line is never rewritten
+ * for goes into it, gone with no fade. A typed line is never rewritten
  * (vividn, 2026-12-02: «what you type should be exactly what gets fed into
  * the cli»).
  */
@@ -726,22 +712,35 @@ export const pressWithPills = async (argv: string[], line?: string, inline: Pill
 	// A pill the line already says as a word (`inline`, `lineOf` in #lib/bar.ts) is placed by no one else.
 	const { argv: composed, used } = withPills(get(grammar), argv, get(pills), inline);
 	const { argv: full, cut } = short && line === undefined ? shortest(composed, get(fields)) : { argv: composed, cut: 0 };
-	return press(
+	// The word stands for `cut` words of `composed`: the press's own `argv`, then, where `cut` reaches
+	// past it, the pills withPills put straight after it, the field's and then its state's. Those pills
+	// are the word's now, and go with no fade.
+	const pillWords = Math.max(0, cut - argv.length);
+	const eaten = [used.find((p) => p.kind === 'field'), used.find((p) => p.kind === 'state')].filter((p): p is Pill => !!p).slice(0, pillWords);
+	const pressed = Date.now();
+	const result = await press(
 		full,
 		line === undefined ? undefined : echoed(line, used),
 		undefined,
 		line !== undefined,
 		// The ghost says the press's own words and never a pill's, as before: the word, then what of `argv` it left.
 		line ?? shellJoin(cut ? [full[0], ...argv.slice(cut)] : argv),
-		env,
-		(result) => {
-			// `setup F` keeps the field pill it took: it is the field the widget opened on (da-upig4).
-			if (result.code === 0) clearUnlockedPills([...inline, ...(specOpens(full) === null ? used : used.filter((p) => p.kind !== 'field'))]);
-			// Whatever the exit: a run that wrote and then failed still echoes its
-			// writes (da-0uvyr), and `delete <good>,<bad> --no-atomic` has deleted the good one.
-			dropHids(goneIn(result));
-		}
+		env
 	);
+	if (result.code === 0) {
+		// A press nobody typed ghosted when it was pressed, and its pills
+		// fade on that ghost's clock; a typed line has no ghost to keep time.
+		// `setup F` keeps the field pill it took: it is the field the widget opened on (da-upig4).
+		const kept = specOpens(full) === null ? used : used.filter((p) => p.kind !== 'field');
+		pills.update((all) => all.filter((p) => p.locked || !eaten.includes(p)));
+		clearUnlockedPills([...inline, ...kept.filter((p) => !eaten.includes(p))], line === undefined ? pressed : Date.now());
+	}
+	// Whatever the exit: a run that wrote and then failed still echoes its
+	// writes (da-0uvyr), and `delete <good>,<bad> --no-atomic` has deleted the good one.
+	// An undone create is gone as a delete is (da-3mryj).
+	const gone = (d: EchoDoc) => d.action === 'DELETE' || d.undid?.action === 'CREATE';
+	dropHids((parseEcho(result.stdout) ?? []).filter(gone).map((d) => d.hid));
+	return result;
 };
 
 /**

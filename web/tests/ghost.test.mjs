@@ -9,8 +9,8 @@
 //
 // So: a TYPED line never returns to the box. A command the reader did NOT
 // type — a collect-widget press, the console — says what it ran as a ghost
-// where the placeholder goes, dim, till it answers, when it sweeps out to
-// the right (da_s9g93cv5), and is never the value. The assertion that carries this file is `inputValue() ===
+// where the placeholder goes, dim and fading within about a second, and is
+// never the value. The assertion that carries this file is `inputValue() ===
 // ''` WHILE the ghost is on screen; it is what fails against the old code.
 //
 // Timing is read off the page, never slept through: the ghost is recorded by
@@ -145,7 +145,7 @@ describe('the bar after Enter', () => {
 });
 
 describe('the ghost', () => {
-	test('a press shows the argv it ran without it becoming the input’s value, and is gone once it answers', async () => {
+	test('a press shows the argv it ran without it becoming the input’s value, and fades within a second', async () => {
 		await onBar(async (app) => {
 			const { page } = app;
 			await withMood(app);
@@ -160,12 +160,15 @@ describe('the ghost', () => {
 			assert.notEqual(look.shade, look.typed, 'the ghost is as bright as a typed line');
 			assert.notEqual(look.shade, look.placeholder, 'the ghost is as dim as the placeholder');
 
+			const from = Date.now();
 			await gone(page);
+			const took = Date.now() - from;
+			assert.ok(took < 2500, `the ghost was still there ${took}ms after it was seen`);
 			assert.equal(await page.locator('.prompt-bar input').inputValue(), '');
 		});
 	});
 
-	test('the ghost is up at the press, before the command lands, and stands till it does, then sweeps out', async () => {
+	test('the ghost is up at the press, before the command lands, and holds before it fades', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await slowRunner(page, 700);
@@ -174,63 +177,89 @@ describe('the ghost', () => {
 			// vividn: "~1.5 s later, finally the ghost text of the command
 			// *finally* appears" (da-jrozq). The CLI widget's echoes counted as the
 			// ghost is inserted: none new, so the command was still in flight.
-			// And it stands whole till the answer, however slow, a copy of it
-			// sweeping out in the frame the answer is drawn.
+			//
+			// And the shape of the fade, its animation sought to two instants
+			// as it was inserted: fully opaque at 350ms ("stay fully opaque
+			// for 250-500 ms"), and going by 700ms, and all of it inside
+			// GHOST_MS.
 			const saw = await app.watchGhosts();
-			const swept = await page.evaluate(async () => {
-				const frames = [];
-				let answered = false;
-				void window.datum.run(['occur', 'slowly']).then(() => (answered = true));
-				while (!answered) {
-					await new Promise(requestAnimationFrame);
-					const [ghost, copy] = ['.prompt-bar .ghost', '.swept .ghost'].map((s) => document.querySelector(s));
-					frames.push(ghost ? +getComputedStyle(ghost).opacity : copy?.textContent);
-				}
-				return [...new Set(frames)];
-			});
-			assert.deepEqual(swept, [1, 'occur slowly']);
+			await page.evaluate(() => void window.datum.run(['occur', 'slowly']));
 			const { look } = await ghostOf(saw, 'occur slowly');
 			assert.equal(look.echoes, echoes, 'the ghost waited for the command to land');
-			await page.waitForFunction(() => !document.querySelector('.swept'));
+			assert.equal(look.fade[350], 1, 'the ghost was already fading 350ms in');
+			assert.ok(look.fade[700] < 1 && look.fade[700] > 0, `the ghost read ${look.fade[700]} at 700ms`);
+			assert.equal(look.fade.total, 1000, 'the fade is no longer GHOST_MS long');
 		}, DESKTOP);
 	});
 
-	test('a second press shows its own line — never two at once', async () => {
+	test('a second press replaces the first and restarts the fade — never two at once', async () => {
 		await onBar(async (app) => {
 			const { page } = app;
 			await withMood(app);
 
+			// Each element the watch sees is numbered (`nth`), so the second
+			// is known to be another element and not the same one living on.
 			const saw = await app.watchGhosts();
 			await press(page);
 			assert.deepEqual((await ghostOf(saw, 'good')).values, ['']);
+
 			await press(page, 'bad');
-			const ghosts = await saw('bad');
+			// A fresh element AND a fade starting over: the element's own
+			// animation says how far through it is.
+			const ghosts = await page
+				.waitForFunction(() => window.__datumGhosts.some((g) => g.look.nth === 2) && window.__datumGhosts)
+				.then((h) => h.jsonValue());
+			const second = ghosts.find((g) => g.look.nth === 2);
+			assert.equal(second.line, 'bad');
+			assert.ok(second.look.age < 400, `the second ghost's fade began ${second.look.age}ms in`);
 			assert.deepEqual([...new Set(ghosts.map((g) => g.count))], [1], 'two ghosts at once');
 		});
 	});
 
 	test('a keystroke takes the ghost away at once — the box is the reader’s', async () => {
-		await withApp(async (app) => {
+		await onBar(async (app) => {
 			const { page } = app;
-			// Slow, so what takes the ghost is the key and not the answer.
-			await slowRunner(page, 3000);
+			await withMood(app);
 			const input = page.locator('.prompt-bar input');
-			await page.evaluate(() => void window.datum.run(['occur', 'slowly']));
-			await page.locator('.prompt-bar .ghost').waitFor();
+
+			const saw = await app.watchGhosts();
+			await press(page);
+			assert.deepEqual((await ghostOf(saw, 'good')).values, ['']);
+
 			// A key that types nothing, so what clears the ghost is the
-			// keystroke itself and not the box turning non-empty.
+			// keystroke itself and not the box turning non-empty. Read in the
+			// page, on either side of the key: the ghost's age as the key
+			// arrives, and whether it is still there one task later — the
+			// key's own update lands before that, and the ghost's timer, due
+			// at GHOST_MS, is not due yet at an age short of it. So a ghost
+			// gone then is one the KEY took, not its own life running out,
+			// however slow the runner is between the reads.
+			await page.evaluate(() => {
+				window.__datumKey = new Promise((resolve) =>
+					addEventListener(
+						'keydown',
+						() => {
+							const age = document.querySelector('.prompt-bar .ghost')?.getAnimations()[0]?.currentTime;
+							setTimeout(() => resolve({ age, after: !!document.querySelector('.prompt-bar .ghost') }));
+						},
+						{ capture: true, once: true }
+					)
+				);
+			});
 			await input.press('ArrowLeft');
-			await gone(page);
-			assert.notEqual((await page.evaluate(() => window.datum.bar.last()?.line)) ?? '', 'occur slowly', 'the command had answered');
+			const key = await page.evaluate(() => window.__datumKey);
+			assert.ok(key.age != null, 'the ghost was gone before the key');
+			assert.ok(key.age < 800, `the ghost was ${key.age}ms old at the key, too near its own end to tell`);
+			assert.equal(key.after, false, 'the ghost outlived the keystroke');
 			assert.equal(await input.inputValue(), '');
-		}, DESKTOP);
+		});
 	});
 
 	test('the console ghosts too: a command nobody typed says what it ran', async () => {
 		await onBar(async (app) => {
 			const { page } = app;
-			// Watched from before the call: the ghost is up from it till
-			// the answer, and a wait begun after it — even one round trip
+			// Watched from before the call: the ghost is up from it for
+			// GHOST_MS, and a wait begun after it — even one round trip
 			// after — can begin after the ghost has gone (da-pzfdz, da-ohoei).
 			const saw = await app.watchGhosts();
 			await page.evaluate(() => void window.datum.run(['occur', 'tea']));
@@ -239,7 +268,7 @@ describe('the ghost', () => {
 		});
 	});
 
-	test('no motion asked for, no sweep: the ghost is shown and then removed', async () => {
+	test('no motion asked for, no fade: the ghost is shown and then removed', async () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
@@ -249,9 +278,8 @@ describe('the ghost', () => {
 				await press(page);
 				const { values, look } = await ghostOf(saw, 'good');
 				assert.deepEqual(values, ['']);
-				assert.equal(look.animations, 0);
+				assert.equal(look.animations, 0, 'the ghost fades for a reader who asked for no motion');
 				await gone(page);
-				assert.equal(await page.locator('.swept').count(), 0, 'the ghost sweeps for a reader who asked for no motion');
 			},
 			{ ...DESKTOP, reducedMotion: 'reduce' }
 		);

@@ -39,7 +39,7 @@
 // reached, armed, and explained.
 
 import { get, writable } from 'svelte/store';
-import { pills, type Pill } from './bar.js';
+import { pills, spent, type Pill } from './bar.js';
 import { KINDS } from './layout/registry.js';
 import { PAGE, docsAsked, guideOf, guidePath } from './guides.js';
 import { tourWidget } from './tour.js';
@@ -127,7 +127,7 @@ async function explain(target: Element | null): Promise<void> {
 	const command = target?.closest<HTMLElement>('[data-command]')?.dataset.command;
 	const pillId = target?.closest<HTMLElement>('[data-pill]')?.dataset.pill;
 	const kind = target?.closest<HTMLElement>('[data-widget]')?.dataset.widget;
-	const pill = pillId && get(pills).find((p) => p.id === pillId);
+	const pill = pillId && [...get(pills), ...get(spent)].find((p) => p.id === pillId);
 	const flag = target?.closest<HTMLElement>('[data-flag]');
 	const helped = target?.closest<HTMLElement>('[data-help]');
 	if (pill) return show(pill.text, pillHelp(pill));

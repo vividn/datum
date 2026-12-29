@@ -99,8 +99,8 @@
 	input bar from the left, take up the whole height and have a triangle end
 	to them».
 
-	Everything the bar already did it still does: the pills and the
-	ghost are the PROMPT's (Prompt.svelte, one buffer shared with every
+	Everything the bar already did it still does: the pills, the ghost and
+	`spent` are the PROMPT's (Prompt.svelte, one buffer shared with every
 	input widget); `prefill` is taken here because the bar is the one view
 	always on screen, and `focusLine` decides which box the caret lands in;
 	while storage is degraded the border is the panes' alarm orange and the
@@ -111,7 +111,7 @@
 	import { on } from 'svelte/events';
 	import CliEntry from '#lib/CliEntry.svelte';
 	import { clearScrollback, cli, stepped, type Command } from '#lib/cliStore.ts';
-	import { focusLine, ghost, peel, pills, prefill, SWEEP_MS, sweeping, text, type Pill } from '#lib/bar.ts';
+	import { focusLine, peel, pills, prefill, text, type Pill } from '#lib/bar.ts';
 	import { REFUSED_UNDO, undoRefused } from '#lib/layout/engine.ts';
 	import { progress } from '#lib/dbio.ts';
 	import { closeLog, inLog, lifted, lowering, openLog, output, outputless, raise, shown, shut } from '#lib/log.ts';
@@ -122,7 +122,6 @@
 	import OutputTab from '#lib/OutputTab.svelte';
 	import Prompt from '#lib/Prompt.svelte';
 	import Segments from '#lib/Segments.svelte';
-	import { prefersReducedMotion } from 'svelte/motion';
 	import { MediaQuery } from 'svelte/reactivity';
 	import DurBubble from '#lib/DurBubble.svelte';
 	import FlipButton from '#lib/FlipButton.svelte';
@@ -137,7 +136,6 @@
 	/** A wide screen, where the destinations are a rail and the clock stands before the box (RootBar.svelte). */
 	const wide = new MediaQuery(`(min-width: ${PHONE_WIDTH + 1}px)`);
 	let field: HTMLElement;
-	let row: HTMLElement;
 	/** The pills that head the line, and the row's width, which they are sized in. */
 	let head: Pill[] = $state.raw([]);
 	let rowWidth = $state(0);
@@ -161,40 +159,6 @@
 	}
 
 	/**
-	 * THE LINE THAT RAN SWEEPS OUT to the right (`sweep`, #lib/bar.ts): a copy of the row as it stood, taken before the
-	 * draw that empties it, showing only the ghost and the pills that go. On the shell and not in the bar, where it
-	 * would be a second line. A phone's open output covers the row, so nothing sweeps there.
-	 */
-	$effect.pre(() => {
-		if (!$sweeping) return;
-		untrack(() => {
-			if (prefersReducedMotion.current || (!wide.current && $shown > 0)) return;
-			const copy = row.cloneNode(true) as HTMLElement;
-			const going = [...copy.querySelectorAll<HTMLElement>('.ghost, [data-pill]')].filter((el) =>
-				el.dataset.pill ? !$pills.some((p) => p.id === el.dataset.pill) : !$ghost
-			);
-			if (!going.length) return;
-			for (const el of going) el.style.visibility = 'visible';
-			const { left, top, width, height } = row.getBoundingClientRect();
-			// The clock's room, not its controls: one now button on the page.
-			const clock = copy.querySelector<HTMLElement>('.stamp');
-			if (clock) {
-				Object.assign(clock.style, { flex: 'none', boxSizing: 'border-box', width: `${row.querySelector('.stamp')!.getBoundingClientRect().width}px` });
-				clock.replaceChildren();
-			}
-			copy.classList.add('swept');
-			copy.inert = true;
-			copy.ariaHidden = 'true';
-			Object.assign(copy.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
-			row.closest('footer')!.after(copy);
-			copy.querySelector('.field')!.scrollLeft = field.querySelector('.field')!.scrollLeft;
-			for (const part of copy.children)
-				part.animate({ transform: ['none', `translateX(${width}px)`] }, { duration: SWEEP_MS, easing: 'ease-in', fill: 'forwards' });
-			setTimeout(() => copy.remove(), SWEEP_MS);
-		});
-	});
-
-	/**
 	 * A root tab that is the CLI widget ALONE draws no output section: the
 	 * widget is the output there (vividn's answer, 2026-10-27). A CLI beside
 	 * other panes is not the whole page, and the bar keeps its output.
@@ -206,10 +170,10 @@
 
 	/**
 	 * THE STRIP (da-qua5g): the history's last `STRIP` commands, the newest at
-	 * the RIGHT end and the oldest at the left, in one row that scrolls
-	 * sideways. vividn, 2026-12-29: «we have it be right aligned again (and flip
-	 * again the expanded output bar to be right aligned instead of left
-	 * aligned)» (da_s9g93cv5; at the left from da_y1ey0y09 until then).
+	 * the LEFT end, by Open CLI and Clear and under the tab, and the oldest at
+	 * the right, in one row that scrolls sideways. vividn, 2026-12-21: «reverse
+	 * the order, so the buttons and the most recent entries are on the left
+	 * side to match the tab going over there» (da_y1ey0y09).
 	 * vividn, 2026-10-27: «when it's just the single row, new commands can
 	 * come in and push previous entries to the left forming a little
 	 * scrollback». Little: the whole history is the log's.
@@ -219,13 +183,13 @@
 	 * of first paint and a long task or two on every command landing
 	 * (vremya on #1269). So it mounts the newest `MOUNT`, and `GROW` more
 	 * whenever the reader comes within a row's width of the oldest mounted.
-	 * `strip` is oldest first; the row draws it reversed, from right to left
-	 * (`direction: rtl`), so its scroll is 0 at the newest and negative before
-	 * it, and what mounts at the far end moves nothing in view.
+	 * `strip` is oldest first; the row draws it reversed.
 	 */
 	const STRIP = 30;
 	const MOUNT = 4;
 	const GROW = 6;
+	/** How long an arrival's slide plays, in ms. */
+	const SLIDE_MS = 260;
 	/**
 	 * The oldest command mounted, or null for the newest `MOUNT`. An entry
 	 * and not a count, so a command landing while the reader is scrolled
@@ -254,10 +218,10 @@
 	 */
 	let pinned = true;
 
-	/** At the newest end, the right. */
-	const atEnd = (box: HTMLElement): boolean => box.scrollLeft >= -2;
-	/** How far the view's left edge stands from the oldest mounted, in px. */
-	const beyond = (box: HTMLElement): number => box.scrollWidth - box.clientWidth + box.scrollLeft;
+	/** At the newest end, the left. */
+	const atEnd = (box: HTMLElement): boolean => box.scrollLeft <= 2;
+	/** How far the view's right edge stands from the oldest mounted, in px. */
+	const beyond = (box: HTMLElement): number => box.scrollWidth - box.clientWidth - box.scrollLeft;
 
 	/**
 	 * Where the reader is, read on every scroll — except during a slide:
@@ -292,14 +256,14 @@
 	}
 
 	/**
-	 * A command lands: the row moves to it, and the rest SLIDE LEFT to make
+	 * A command lands: the row moves to it, and the rest SLIDE RIGHT to make
 	 * room, so it is plain what moved. Not by a smooth scroll — its own
 	 * scroll events would read as the reader scrolling away mid-glide — but
 	 * by jumping to the start and playing the jump back as a slide of the
 	 * whole track (FLIP), measured on the group that was newest before.
 	 * Scrolled back too: a new command takes the row to its start and pins it
 	 * there (vividn, 2026-11-09: «so that you can see the new entry come
-	 * in», da-4fy4c). Older groups mount behind, on the left, and move
+	 * in», da-4fy4c). Older groups mount behind, on the right, and move
 	 * nothing in view.
 	 */
 	$effect.pre(() => {
@@ -321,10 +285,10 @@
 				pinned = true;
 				box.scrollLeft = 0;
 				const moved = anchor.getBoundingClientRect().left - before;
-				if (track && arrived && moved < 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+				if (track && arrived && moved > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches)
 					track
 						.animate([{ transform: `translateX(${-moved}px)` }, { transform: 'none' }], {
-							duration: SWEEP_MS,
+							duration: SLIDE_MS,
 							easing: 'ease-out'
 						})
 						.finished.then(rest, () => {});
@@ -580,7 +544,7 @@
 	{/if}
 
 	{#if !wide.current}<TimeRow inert={$shown > 0 || $inLog} />{/if}
-	<div class="section input" bind:this={row} bind:clientWidth={rowWidth} style:--within={rowWidth ? `${rowWidth}px` : undefined}>
+	<div class="section input" bind:clientWidth={rowWidth} style:--within={rowWidth ? `${rowWidth}px` : undefined}>
 		<Segments pills={head} />
 		{#if wide.current}
 			<!-- The clock and the dur bubble, before the box on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are the row above. -->
@@ -857,15 +821,6 @@
 		height: var(--input-height);
 	}
 
-	/* The line that ran, on its way out over the row it left (`$sweeping`). */
-	:global(.swept).section.input {
-		position: fixed;
-		box-sizing: border-box;
-		overflow: clip;
-		visibility: hidden;
-		pointer-events: none;
-	}
-
 	/* Two big buttons stacked, each half the output section's height, at its
 	   left end, under the tab, over the output and over the log's foot alike. */
 	.ends {
@@ -998,9 +953,7 @@
 		flex: none;
 		box-sizing: border-box;
 		height: calc(var(--output-height) - 1px);
-		/* The newest at the right end, where its scroll rests. */
-		direction: rtl;
-		/* The oldest stands clear of Open CLI and Clear (`.ends`). */
+		/* The newest stands clear of Open CLI and Clear (`.ends`). */
 		margin-left: var(--ends-width);
 		padding-block: var(--output-pad);
 		/* The strip's type, a step down from the input's (da-7xp82), and the
@@ -1046,11 +999,7 @@
 		text-align: center;
 	}
 
-	.track > * {
-		direction: ltr;
-	}
-
-	/* At least the row's width, the newest first from its right end. */
+	/* At least the row's width, the newest first at its left end. */
 	.track {
 		display: flex;
 		width: max-content;
@@ -1143,7 +1092,7 @@
 	/* THE BOUNDARY between two commands is their frames' (CliEntry.svelte),
 	   with a gap between them. */
 	.group + .group {
-		margin-right: 0.5rem;
+		margin-left: 0.5rem;
 	}
 
 	/* The raw lines take what the head leaves and keep the LAST of them:

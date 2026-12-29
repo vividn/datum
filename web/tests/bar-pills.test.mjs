@@ -188,30 +188,123 @@ describe('the pills ride with the text', () => {
 		});
 	});
 
-	test('an unlocked pill leaves the live set as its command answers, and sweeps out with the ghost', async () => {
+	test('a spent pill fades in step with the ghost it went into, though it is spent later', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await withCoffee(app);
+
+			// The ghost starts at the press and the pill is spent only when
+			// the command lands (da-jrozq), so a pill that started a fade of
+			// its own would lag the ghost by the whole command. Both clocks
+			// read in one evaluation, the moment the spent pill is there.
+			//
+			// And a busy frame, made here rather than hoped for from a loaded
+			// runner (da-d7ndh): the main thread held 150ms the moment the
+			// spent pill is in the page, so a pill whose fade starts at the
+			// next frame it gets falls that far behind, every run.
+			await page.evaluate(() => {
+				new MutationObserver(() => {
+					if (window.__held || !document.querySelector('.prompt-bar .spent')) return;
+					window.__held = performance.now();
+					while (performance.now() - window.__held < 150);
+				}).observe(document.body, { subtree: true, childList: true });
+			});
+			// Read in the landing's own evaluation: a press landing near
+			// GHOST_MS leaves the two milliseconds, less than a second
+			// round trip to the page takes on a loaded runner (da-gd2yn).
+			const { clocks } = await pressLanded(app);
+			assert.ok(clocks, 'the press landed with no spent pill and ghost fading to read');
+			assert.ok(Math.abs(clocks.pill - clocks.ghost) < 50, `pill at ${clocks.pill}ms, ghost at ${clocks.ghost}ms`);
+			assert.ok(await page.evaluate(() => window.__held), 'the busy frame never came: nothing held the spent pill');
+			await page.waitForFunction(() => !document.querySelector('.prompt-bar .spent'));
+			assert.deepEqual(app.errors, []);
+			// The wall clock: how far into its fade the pill joins is the
+			// time the command took, on `Date` (#lib/bar.ts), which a held
+			// clock says was none.
+		}, { ...DAY, clock: null });
+	});
+
+	test('an unlocked pill leaves the live set at once and fades as a spent one', async () => {
 		await day.solo(async (app) => {
 			const { page } = app;
 			await withCoffee(app);
-			await setPill(page, { text: '-t 14:30' });
-			await page.locator(`${BAR} .pill`).waitFor();
-			await page.evaluate(() => {
-				window.__swept = [];
-				new MutationObserver(() => {
-					const copy = document.querySelector('.swept');
-					if (copy) window.__swept.push([copy.querySelector('.ghost')?.textContent, copy.querySelector('.pill')?.textContent.trim(), window.datum.bar.pills().length]);
-				}).observe(document.body, { subtree: true, childList: true });
-			});
-			await app.pressWidget('coffee');
-			const [first] = await page.waitForFunction(() => window.__swept.length && window.__swept).then((h) => h.jsonValue());
-			assert.equal(first[0], 'moment coffee');
-			assert.match(first[1], /14:30/);
-			assert.equal(first[2], 0);
-			await page.waitForFunction(() => !document.querySelector('.swept'));
+
+			// Gone from the live pills — so gone from the next command's argv
+			// and from the time cursor — and on screen only as a spent one.
+			// Counted at the landing itself: the spent pill lives what is left
+			// of GHOST_MS after it, which can be milliseconds (da-ohoei).
+			const { pills, spent } = await pressLanded(app);
+			assert.equal(pills, 0);
+			assert.equal(spent, 1);
+			await page.waitForFunction(() => !document.querySelector('.prompt-bar .spent'));
 			assert.deepEqual(app.errors, []);
 			// The day page, as above: the press is the collect widget's.
 		});
 	});
 });
+
+/** How long the ghost stays, and so a spent pill with it (#lib/bar.ts). */
+const GHOST_MS = 1000;
+
+/**
+ * Load an unlocked time pill, press the coffee widget and wait for the
+ * press to LAND: the pill leaving the live set, which is the moment it is
+ * spent (da-jrozq). A spent pill joins the ghost's clock, so a press that
+ * lands more than GHOST_MS after it was pressed leaves none to see, and a
+ * test waiting for one would time out 30s later reading as a missing
+ * feature (da-wjz42). A loaded CI runner took 1032ms once (da-d7ndh): that
+ * is the runner, not the bar, so a press that slow is pressed again with a
+ * fresh pill — at a time of its own, so no two presses write one entry —
+ * and five of them fail, with every timing.
+ *
+ * Each press waits for nothing to be in flight (da-8ep3q): a press lands
+ * after the write's own bar reads, and one pressed at once after the last
+ * landed queued its write behind that landing's pane refreshes — 2 to 8 of
+ * them in flight at every retry, measured — so on a loaded runner every
+ * retry ran slow for the press before it (1028, 1066, 1151ms).
+ *
+ * Answers the bar's live and spent pill counts, and how far through its
+ * fade the spent pill and its ghost each are (null with either gone), read
+ * in the landing's own evaluation, since a press landing just under
+ * GHOST_MS leaves the spent pill milliseconds to live.
+ */
+const pressLanded = async (app) => {
+	const { page } = app;
+	const took = [];
+	while (took.length < 5) {
+		await setPill(page, { text: `-t 14:3${took.length}` });
+		await page.locator(`${BAR} .pill`).waitFor();
+		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+		await app.idle();
+		await page.evaluate(() => (window.__pressedAt = performance.now()));
+		await app.pressWidget('coffee');
+		const landed = await page
+			.waitForFunction(
+				(bar) =>
+					window.datum.bar.pills().length === 0 && {
+						took: performance.now() - window.__pressedAt,
+						pills: document.querySelectorAll(`${bar} .pill`).length,
+						spent: document.querySelectorAll(`${bar} .spent`).length,
+						clocks: (() => {
+							const [pill, ghost] = ['spent', 'ghost'].map(
+								(c) => document.querySelector(`${bar} .${c}`)?.getAnimations()[0]
+							);
+							if (!pill || !ghost) return null;
+							// How far through, in ms: the pill takes the ghost's
+							// start time (`withGhost`), so a busy frame cannot
+							// put it behind.
+							const t = (a) => a.effect.getComputedTiming().progress * 1000;
+							return { pill: t(pill), ghost: t(ghost) };
+						})()
+					},
+				BAR
+			)
+			.then((h) => h.jsonValue());
+		took.push(landed.took);
+		if (landed.took < GHOST_MS) return landed;
+	}
+	assert.fail(`no press landed inside the ghost's ${GHOST_MS}ms: ${took.map(Math.round).join(', ')}ms`);
+};
 
 /**
  * Wait for the pills to have stopped moving after a line was typed.
