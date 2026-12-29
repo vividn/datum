@@ -97,7 +97,7 @@ laid out the same way.
   da_zceqyelw), a yellow now button while a time is chosen, which clears it, the same button as the clock's and hidden while the clock is open (`NowButton.svelte`), the dur bubble, which is the length and `-m`
   (`DurBubble.svelte`, da_soo21fn6), dragged on an axis of its own (`lengthAxis`, da_1j47wl8w: logarithmic to the left, 20 even minutes to the right), both left out of the line (`bubbled`), and on a phone with the ISO date in a
   section of their own over the input (`TimeRow.svelte`, da_wf1dkjjt), where a tap on the date chooses its whole day,
-  a second opens the browser's date picker, and a drag goes a day a notch, left into the past (`dragDay`), the clock
+  a second opens the time menu on its month (`turned`, `#lib/cursor.ts`), and a drag goes a day a notch, left into the past (`dragDay`), the clock
   naming the day (`dayWord`, da_zkz52765), the box with its other
   pills, which stand to the RIGHT of the box, going
   off the screen's right edge and coming back on the box's own sideways

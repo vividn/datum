@@ -16,14 +16,14 @@
 -->
 <script lang="ts">
 	import { stepped } from '#lib/back.ts';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fade } from 'svelte/transition';
 	import { act } from './act.js';
 	import { onClock, pills, removePill, toNow } from './bar.js';
 	import { now } from './clock.js';
 	import { argumentsOf } from './commands.js';
-	import { chooseDay, cursor, dateLabel, dayWord, lengthArg, MONTHS, pickTime, pillSections, pointAt, pointed, setTimes, wholeDay } from './cursor.js';
+	import { chooseDay, cursor, dateLabel, dayWord, lengthArg, MONTHS, pickTime, pillSections, pointAt, pointed, setTimes, turned, wholeDay } from './cursor.js';
 	import { NEUTRAL } from './fields.js';
 	import NowButton from './NowButton.svelte';
 	import { fields } from './layout/engine.js';
@@ -57,7 +57,7 @@
 		cursor.subscribe((c) => {
 			if (+(c?.at ?? 0) !== walked) walk = null;
 			// The calendar goes to the time's month.
-			turned &&= 0;
+			$turned &&= 0;
 			if (own) return;
 			clearTimeout(timer);
 			timer = undefined;
@@ -130,17 +130,16 @@
 	let rows = $state.raw<Row[] | null>(null);
 	async function list() {
 		const { rows: all } = await tailListing({ count: READ, until: 'now' });
-		turned = null;
+		$turned = null;
 		rows = all
 			.filter((r) => r.time && r.time_metric === 'occur' && !r.time_uncertainty)
 			.map((r) => ({ hid: r.hid, at: floored(Date.parse(r.time!), 1000), span: r.dur_seconds ? r.dur_seconds / 60 : undefined, field: r.field, state: r.state_label }));
 	}
-	/** Months from the time's own that the calendar shows, while it is open. */
-	let turned = $state<number | null>(null);
+	onDestroy(() => turned.set(null));
 	/** The clock is a square, of entries or of a month's days. */
-	const square = $derived(!!rows || turned !== null);
-	const toFace = () => void ((rows = null), (turned = null));
-	const month = $derived(new Date(value.getFullYear(), value.getMonth() + (turned ?? 0), 1));
+	const square = $derived(!!rows || $turned !== null);
+	const toFace = () => void ((rows = null), ($turned = null));
+	const month = $derived(new Date(value.getFullYear(), value.getMonth() + ($turned ?? 0), 1));
 	/** Six weeks from the Monday the month begins in. */
 	const days = $derived(Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), i + 1 - ((month.getDay() + 6) % 7))));
 	const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
@@ -242,7 +241,7 @@
 <div class="backdrop" data-own-gestures onclick={close} transition:fade={slid()}></div>
 <dialog
 	open
-	data-time-picker={rows ? 'list' : square ? 'month' : 'face'}
+	data-time-picker={$turned !== null ? 'month' : rows ? 'list' : 'face'}
 	data-own-gestures
 	aria-label="choose a time"
 	{@attach stepped}
@@ -268,7 +267,7 @@
 		onclick={() => (square ? toFace() : void list().catch(() => {}))}>{square ? 'clock' : 'at'}</button
 	>
 	<div class="top" bind:clientHeight={d}>
-		{#if rows}
+		{#if rows && $turned === null}
 			<div class="list" {@attach (el) => void (el.scrollTop = el.scrollHeight)}>
 				{#each rows as row (row.hid)}
 					{@const day = dateLabel(row.at)}
@@ -282,11 +281,11 @@
 					<p>no entries with a time yet</p>
 				{/each}
 			</div>
-		{:else if turned !== null}
+		{:else if $turned !== null}
 			<div class="month">
-				<button type="button" data-month="-1" aria-label="the month before" use:act={'show'} onclick={() => turned!--}>‹</button>
+				<button type="button" data-month="-1" aria-label="the month before" use:act={'show'} onclick={() => $turned!--}>‹</button>
 				<span class="name" data-month-name>{MONTHS[month.getMonth()]} {month.getFullYear()}</span>
-				<button type="button" data-month="1" aria-label="the month after" use:act={'show'} onclick={() => turned!++}>›</button>
+				<button type="button" data-month="1" aria-label="the month after" use:act={'show'} onclick={() => $turned!++}>›</button>
 				{#each ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'] as name (name)}<small>{name}</small>{/each}
 				{#each days as day (+day)}
 					<button
@@ -298,7 +297,7 @@
 						aria-pressed={sameDay(day, value)}
 						use:act={'fill'}
 						onmousedown={(e) => e.preventDefault()}
-						onclick={() => (toDay(day, $wholeDay), (turned = 0))}>{day.getDate()}</button
+						onclick={() => (toDay(day, $wholeDay), ($turned = 0))}>{day.getDate()}</button
 					>
 				{/each}
 			</div>
@@ -345,7 +344,7 @@
 	</div>
 	<div class="base">
 		<div class="m days">
-			<button type="button" data-picker-calendar aria-label="a month to pick the date from" aria-pressed={turned !== null} use:act={'show'} onmousedown={(e) => e.preventDefault()} onclick={() => ((turned = turned === null ? 0 : null), (rows = null))}
+			<button type="button" data-picker-calendar aria-label="a month to pick the date from" aria-pressed={$turned !== null} use:act={'show'} onmousedown={(e) => e.preventDefault()} onclick={() => (($turned = $turned === null ? 0 : null), (rows = null))}
 				><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v10.5H2zM2 7h12M5 1.5v3M11 1.5v3" /></svg></button
 			>
 			{@render bump('date', -1, '−1d', 'a day earlier', () => bumpDay(-1, $wholeDay))}

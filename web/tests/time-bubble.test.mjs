@@ -15,7 +15,7 @@ const phone = (width) => ({ viewport: { width, height: 812 }, device: { isMobile
 const PHONE = phone(375);
 const TIME = '.time-row [data-time-bubble]';
 const NOW = '.time-row [data-now-button]';
-const INPUT = '.prompt-bar input:not([type="date"])';
+const INPUT = '.prompt-bar input';
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 
@@ -544,31 +544,46 @@ test('from «yesterday» the clock drags back from its end, now clears it, and a
 		assert.deepEqual(await said(page), ['15:00:00', await isoDay(page), '']);
 	}, { ...PHONE, clock: HELD_AT }));
 
-test('a tap on the date already chosen opens the browser’s date picker, and the day picked is chosen; a mouse’s drag opens none', () =>
+test('a tap on the date already chosen opens the clock on its month, from its list too, and a day picked is chosen; a mouse’s drag opens none', () =>
 	withApp(async ({ page }) => {
-		await page.evaluate(() => {
-			window.pickers = [];
-			HTMLInputElement.prototype.showPicker = function () {
-				window.pickers.push(this.value);
-			};
-		});
+		const menu = page.locator('[data-time-picker]');
+		const shows = (what) => page.locator(`[data-time-picker="${what}"]`).waitFor();
 		await fullDay(page);
-		assert.deepEqual(await page.evaluate(() => window.pickers), []);
+		assert.equal(await menu.count(), 0, 'the first tap opened it');
 		await page.locator(DATE).tap();
-		assert.deepEqual(await page.evaluate(() => window.pickers), [await isoDay(page)]);
+		await shows('month');
+		assert.equal(await page.locator('.time-row input[type="date"]').count(), 0);
 		assert.equal(await reads(page), 'full day');
-		const day = await isoDay(page, 4);
-		await page.locator('.time-row .date input').fill(day);
-		await until(() => reads(page), (t) => t === '-4d');
-		assert.deepEqual(await pills(page), [{ text: `-d ${day}`, locked: false }]);
+		await menu.locator('[data-month="-1"]').tap();
+		await menu.locator('[data-day="15"]:not(.out)').tap();
+		const day = await page.evaluate(() => {
+			const d = new Date();
+			return new Date(Date.UTC(d.getFullYear(), d.getMonth() - 1, 15)).toISOString().slice(0, 10);
+		});
+		await until(() => pills(page), (p) => p[0]?.text === `-d ${day}`);
+		assert.equal(await page.locator(DATE).textContent(), day);
+
+		await menu.locator('[data-picker-at]').tap();
+		await shows('face');
+		await menu.locator('[data-picker-at]').tap();
+		await shows('list');
+		await page.locator(DATE).tap();
+		await shows('month');
+		await page.keyboard.press('Escape');
+		await menu.waitFor({ state: 'detached' });
+		// The time's own tap opens it on the face again.
+		await page.locator(TIME).tap();
+		await shows('face');
+		await page.keyboard.press('Escape');
+		await menu.waitFor({ state: 'detached' });
 
 		const { x, y, width, height } = await page.locator(DATE).boundingBox();
 		await page.mouse.move(x + width - 4, y + height / 2);
 		await page.mouse.down();
 		await page.mouse.move(x + width - 4 - NOTCH, y + height / 2, { steps: 4 });
 		await page.mouse.up();
-		assert.equal(await reads(page), '-5d');
-		assert.equal(await page.evaluate(() => window.pickers.length), 1, 'the drag opened the picker');
+		await until(() => page.locator(DATE).textContent(), (t) => t.endsWith('-14'));
+		assert.equal(await menu.count(), 0, 'the drag opened it');
 	}, { ...PHONE, clock: HELD_AT }));
 
 for (const width of [320, 375])

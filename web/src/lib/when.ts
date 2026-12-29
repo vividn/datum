@@ -39,25 +39,6 @@ export function pointTo(at: Date): void {
 	pointAt({ at, step: 1, ...lengthOf(get(cursor)) });
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-/** The browser's own date picker, of the hidden date input `box`, on `at`'s day. */
-export function showDate(box: HTMLInputElement, at: Date): void {
-	box.value = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-	try {
-		box.showPicker();
-	} catch {
-		// No picker to show (a browser before it, or no user activation): the box itself, typed into, which a reader is told of by its label.
-		box.focus();
-	}
-}
-/** The day `box` says at `at`'s clock, or nothing when it is empty. */
-export function dayOf(box: HTMLInputElement, at: Date): Date | null {
-	const [y, m, d] = box.value.split('-').map(Number);
-	if (!y) return null;
-	const next = new Date(at);
-	next.setFullYear(y, m - 1, d);
-	return next;
-}
 /** The selection as it is now; one that settles still relative, which `pointed` does not say. */
 const chosen = () => (get(cursor)?.since ? get(cursor) : get(pointed));
 /** Where a selection is, without its length. */

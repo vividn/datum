@@ -7,17 +7,16 @@
 <script lang="ts">
 	import { dateLabel, localTime, now } from '#lib/clock.ts';
 	import { onClock, pills } from '#lib/bar.ts';
-	import { dayOf, jog, showDate } from '#lib/when.js';
-	import { chooseDay, dragDay, pickTime, pointed, wholeDay } from '#lib/cursor.ts';
+	import { jog } from '#lib/when.js';
+	import { chooseDay, dragDay, pickTime, pointed, turned, wholeDay } from '#lib/cursor.ts';
 	import DurBubble from '#lib/DurBubble.svelte';
 	import NowButton from '#lib/NowButton.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
 	import TimePicker from '#lib/TimePicker.svelte';
 
-	/** The day of a time chosen, which the clock says without it; a tap is that whole day (da_5ysq837x), and a second the browser's date picker (da_zkz52765). */
+	/** The day of a time chosen, which the clock says without it; a tap is that whole day (da_5ysq837x), and a second the clock's month (da_y0qc1d8o). */
 	const at = $derived($wholeDay ?? $pointed?.at ?? $now);
 	const day = $derived(dateLabel(localTime(at)));
-	let picker = $state<HTMLInputElement>();
 	/** The press was a drag, whose click, a mouse's, is no tap. */
 	let dragged = false;
 	function press(e: PointerEvent) {
@@ -27,12 +26,9 @@
 	}
 	function tap(e: MouseEvent) {
 		if (dragged && e.detail) return;
-		if ($wholeDay) picker && showDate(picker, at);
-		else chooseDay(at);
-	}
-	function pick() {
-		const to = picker && dayOf(picker, at);
-		if (to) chooseDay(to);
+		if (!$wholeDay) return chooseDay(at);
+		turned.set(0);
+		pickTime.set(true);
 	}
 
 	let { inert = false }: { inert?: boolean } = $props();
@@ -52,7 +48,7 @@
 			data-own-gestures
 			onpointerdown={press}
 			onclick={tap}>{day}</button
-		>{#if $wholeDay}<input type="date" tabindex="-1" aria-label="date" bind:this={picker} onchange={pick} />{/if}</span
+		></span
 	>
 	<span class="stamp"><TimeBubble /></span>
 	<span class="end">{#if !$pickTime && $pills.some(onClock)}<NowButton />{/if}<span class="dur"><DurBubble /></span></span>
@@ -132,22 +128,6 @@
 		outline: 1px solid var(--rule);
 		outline-offset: -1px;
 		color: var(--ink-bright);
-	}
-
-	.date {
-		position: relative;
-	}
-
-	/* Not seen: the browser's picker stands by it. */
-	.date > input {
-		position: absolute;
-		inset: auto auto 0 0;
-		inline-size: 1px;
-		block-size: 1px;
-		padding: 0;
-		border: none;
-		opacity: 0;
-		pointer-events: none;
 	}
 
 	.date,

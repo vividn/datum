@@ -88,6 +88,8 @@ export const cursor = writable<Cursor | null>(null);
 
 /** The time menu (TimePicker.svelte) is open, over the time controls. */
 export const pickTime = writable(false);
+/** Months from the time's own that its calendar shows, `null` while it shows none. */
+export const turned = writable<number | null>(null);
 
 /** The times chosen, however they were, newest first: what the time menu's «last» walks back through (da_zceqyelw). */
 export const setTimes = writable<Date[]>([]);
