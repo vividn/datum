@@ -433,7 +433,7 @@ rule is decided but not yet everywhere, it names the bead.
     tap wrote or ran: on the page (`act-taps-desktop`, `act-taps-phone`, da-y0ocz, and `act-taps-commands` for the
     commands widget, which no shipped tree holds since da-mwp4m, da-0o5z9) and in every
     sheet, dialog and menu a tap opens from it (`act-taps-dialogs*`, da-juku7).
-    And a tap that OPENS a modal, a sheet, a confirm or a place (rule 32) — or the browser's own
+    And a tap that OPENS a modal, a sheet, a confirm or a place (rule 33) — or the browser's own
     prompt or file picker — wears a trailing chevron `›`, and nothing else does (da-vteda; vividn:
     «yes I like the chevron much better» than the `…` such a label ended in, which is gone). It
     is the kind `open`, drawn once in `app.css`; a list or a form that takes a widget's place, or
@@ -502,10 +502,16 @@ rule is decided but not yet everywhere, it names the bead.
     `pointer-lift.test.mjs` holds every `onpointerup=` in `web/src` to one of the three, and to
     an `onpointercancel=` beside it, from the source, and an action's `pointerup` on an element
     (`node.addEventListener`, `grip.ts`, `hold.ts`) the same way (da-c4u45).
+32. **What waits holds an item's id, never its index.** When a change lets a list reorder that
+    before only grew, look for code that keeps a position in it across a wait or an animation (a
+    timer, a transition, an `await`), and keep the item's id instead. The bar's slide saved its
+    target tab's index; once a swap into the slot could reorder the tabs mid-glide, the wrong tab
+    came to the front, and the bar was reverted (da_i6mpb36b). Found and fixed by duas
+    (195924242, on staging in 18d5c3699): `slide` in `PaneFrame.svelte` lands by id.
 
 ## Places and questions
 
-32. **A modal asks; a place is a widget** (da-6du3o; vividn, 2026-09-29: «Every modal is also a
+33. **A modal asks; a place is a widget** (da-6du3o; vividn, 2026-09-29: «Every modal is also a
     widget that can be put into a layout or as its own tab»). A QUESTION — `Confirm`, `Ask`, the
     passkey prompt — blocks until it is answered, and nobody pins one in a layout, so it stays a
     modal. A PLACE — Sync, Help (da-z955f), Backups (da-ea5q2), the field editor (da-hbrfg) and
