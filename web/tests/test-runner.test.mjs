@@ -199,7 +199,7 @@ import { spawnSync } from 'node:child_process';
 
 /** `scripts/test.mjs` run over `files` alone; cut, with no exit code, a minute on. */
 const runner = new URL('../scripts/test.mjs', import.meta.url).pathname;
-const suite = (files, flakes, extra = {}) => {
+const suite = (files, flakes, extra = {}, args = []) => {
 	const dir = mkdtempSync(join(tmpdir(), 'datum-retry-'));
 	mkdirSync(join(dir, 'tests'));
 	for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, 'tests', name), body);
@@ -213,7 +213,7 @@ const suite = (files, flakes, extra = {}) => {
 	// last.test.mjs past the three (da-c8ypa), and its `DATUM_TEST_RECORD=1`
 	// wrote these temp files' times over durations.json.
 	for (const k of ['DATUM_TEST_BAIL', 'DATUM_TEST_RECORD', 'DATUM_TEST_SHARD']) if (!(k in extra)) delete env[k];
-	const r = spawnSync(process.execPath, [runner], { cwd: dir, env, encoding: 'utf8', timeout: 60_000 });
+	const r = spawnSync(process.execPath, [runner, ...args], { cwd: dir, env, encoding: 'utf8', timeout: 60_000 });
 	rmSync(dir, { recursive: true, force: true });
 	return { code: r.status, out: r.stdout + r.stderr };
 };
@@ -233,6 +233,15 @@ test('a build made without the test levers runs no test', () => {
 	const levers = suite({ 'a.test.mjs': ran }, '');
 	assert.equal(levers.code, 0, levers.out);
 	assert.match(levers.out, /a\.test\.mjs/);
+});
+
+test('a file argument is refused, with the line that runs that one file', () => {
+	for (const arg of ['tests/a.test.mjs', 'web/tests/a.test.mjs', 'a.test.mjs']) {
+		const { code, out } = suite({}, '', {}, [arg]);
+		assert.equal(code, 1, out);
+		assert.match(out, /echo tests\/a\.test\.mjs > \$only && DATUM_TEST_ONLY=\$only pnpm test$/m);
+	}
+	assert.doesNotMatch(suite({}, '', {}, ['--nonsense']).out, /DATUM_TEST_ONLY=/);
 });
 
 // quartz's run held a can six hours (da-cvd7y): `after(stopApp)` timed out

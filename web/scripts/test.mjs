@@ -177,7 +177,9 @@ const pattern = '--test-name-pattern=';
 const names = args.filter((a) => a.startsWith(pattern)).map((a) => a.slice(pattern.length));
 const testNamePatterns = names.length ? names : undefined;
 const rest = args.filter((a) => !a.startsWith(pattern));
-if (rest.length) throw new Error(`test.mjs takes --shard N/M and --test-name-pattern=RE, not ${rest.join(' ')}`);
+const file = rest.find((a) => a.endsWith('.test.mjs'));
+const oneFile = file ? `; to run one file, in web/:\n    only=$(mktemp) && echo tests/${file.split('tests/').pop()} > $only && DATUM_TEST_ONLY=$only pnpm test` : '';
+if (rest.length) throw new Error(`test.mjs takes --shard N/M and --test-name-pattern=RE, not ${rest.join(' ')}${oneFile}`);
 const shard = parseShard(spec);
 
 const cgroup = (f) => {

@@ -119,6 +119,9 @@ key. Enter by `/v/<version>/` and the bar: a deep link there falls back to the r
 A web test that keeps the database worker's queue busy asks with a new argv each time: `run.ts` answers a pane read
 already out, or kept from before, on the main thread, and the worker never sees it (`syncfirefox.test.mjs`, da_cnxxgkab).
 
+One web test file, in `web/`: `only=$(mktemp) && echo tests/<file>.test.mjs > $only && DATUM_TEST_ONLY=$only pnpm test`. `pnpm test`
+takes no file argument, and plain `node --test` skips the test-levers check, the reaper and the flake list (da_lcbjl0lf).
+
 «Is this red mine?», of a web test: `scripts/base-test.sh tests/<file>.test.mjs [xN] [--staging]` runs it N times at the merge
 base (or staging's tip) and N at HEAD, each in a clean worktree, and shows both columns with the box's load (da_qtffywgm).
 A side whose lockfile or crates are not the checkout's gets its own offline install or wasm module, which can take minutes
