@@ -212,7 +212,7 @@
 	}
 
 	/** The CLI's column order, for a table merged from more than one listing. */
-	const STOCK = ['ref', 'time', 'field', 'state', 'dur'];
+	const STOCK = ['ref', 'tz', 'time', 'field', 'state', 'dur'];
 	const rank = (key: string) => (STOCK.includes(key) ? STOCK.indexOf(key) : STOCK.length);
 	/** The columns a narrow pane gives up, in the order it gives them up. */
 	const SACRIFICE = ['ref'];
@@ -1576,6 +1576,7 @@
 	/* The columns a terminal keeps on one line, kept on one line: a clock
 	   broken across two rows is unreadable, and the handles (`_3`, the
 	   short hid) are things you type back verbatim. */
+	.tz,
 	.time,
 	.dur,
 	._n,

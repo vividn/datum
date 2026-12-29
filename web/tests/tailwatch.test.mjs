@@ -272,7 +272,7 @@ describe('rows from height', () => {
 				// pane at 768 gives up `ref` to keep them whole
 				// (da-kk0d; tailcolumns.test.mjs).
 				assert.deepEqual(
-					g.headers.map((h) => h.split(' ')[0]),
+					g.headers.map((h) => h.split(' ').at(-1)),
 					width > 768 ? ['ref', 'time', 'field', 'state'] : ['time', 'field', 'state'],
 					'the header words are not the whole words'
 				);

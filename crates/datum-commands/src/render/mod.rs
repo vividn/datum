@@ -1049,6 +1049,8 @@ pub fn print_table_with(
 /// table can be the same cells in `<td>`s rather than a second derivation
 /// of them — see [`table_columns_with`].
 struct Row {
+    /// The offset of a row in another zone than the header's, `(-5)`; else empty.
+    tz: String,
     time: String,
     time_metric_prefix: &'static str,
     field: String,
@@ -1097,7 +1099,7 @@ fn build_rows(
     // reference is the most common offset among the displayed stamps (tie →
     // the offset of the newest such row, and of two at one instant the one
     // listed last, da-2grmc); rows that match print no offset,
-    // rows that differ get a gray `(±off)` prefix. Only computed when the
+    // rows that differ get theirs in the `tz` column (da_hkoe2fc2). Only computed when the
     // header is actually printed — headerless embeds (`datum check`) keep
     // the legacy per-row trailing offsets so the offset stays visible.
     // Under `--iso-times` every stamp carries its own offset, so there is
@@ -1149,7 +1151,31 @@ fn build_rows(
     let mut rows: Vec<Row> = Vec::with_capacity(entries.len());
     for (i, e) in entries.iter().enumerate() {
         let ctx = contexts.and_then(|c| c.get(i));
-        let ex = extract_with_context_at(e, None, registry, ctx, now_ref, reference_offset);
+        let shown = match args.metric {
+            TimeMetricCol::At => e.at.clone(),
+            TimeMetricCol::Hybrid => (e.at.clone())
+                .or_else(|| Some(self::action::synthesize_local_datumtime(e.create_time))),
+            TimeMetricCol::Create => Some(self::action::synthesize_local_datumtime(e.create_time)),
+            TimeMetricCol::Modify => Some(self::action::synthesize_local_datumtime(e.modify_time)),
+            TimeMetricCol::None => None,
+        };
+        let day_only = e.at.is_some()
+            && e.at_uncertainty() == Some("P1D")
+            && matches!(args.metric, TimeMetricCol::At | TimeMetricCol::Hybrid);
+        // The row's own offset as its reference leaves the time cell the time alone.
+        let offset = shown.as_ref().map(DatumTime::offset_minutes);
+        let ex = extract_with_context_at(
+            e,
+            None,
+            registry,
+            ctx,
+            now_ref,
+            reference_offset.and(offset),
+        );
+        let tz = match (reference_offset, offset) {
+            (Some(r), Some(o)) if o != r && !day_only => offset_cell(o),
+            _ => String::new(),
+        };
         let (time, prefix) = match args.metric {
             TimeMetricCol::Hybrid => (ex.time_hybrid.clone().unwrap_or_default(), ""),
             TimeMetricCol::At => (ex.time_at.clone().unwrap_or_default(), ""),
@@ -1165,17 +1191,6 @@ fn build_rows(
         };
         // A date-only row is its short date, and `--iso-times` any stamp in
         // full (da-9rda8).
-        let shown = match args.metric {
-            TimeMetricCol::At => e.at.clone(),
-            TimeMetricCol::Hybrid => (e.at.clone())
-                .or_else(|| Some(self::action::synthesize_local_datumtime(e.create_time))),
-            TimeMetricCol::Create => Some(self::action::synthesize_local_datumtime(e.create_time)),
-            TimeMetricCol::Modify => Some(self::action::synthesize_local_datumtime(e.modify_time)),
-            TimeMetricCol::None => None,
-        };
-        let day_only = e.at.is_some()
-            && e.at_uncertainty() == Some("P1D")
-            && matches!(args.metric, TimeMetricCol::At | TimeMetricCol::Hybrid);
         let time = match shown {
             Some(t) if day_only => dates::table_date(t.civil().date(), today),
             Some(t) if dates::iso_times() => dates::iso_instant(&t),
@@ -1200,6 +1215,7 @@ fn build_rows(
             reference.push_str(&paint(CONFLICT_FG, "*"));
         }
         rows.push(Row {
+            tz,
             time,
             time_metric_prefix: prefix,
             field: ex.field.unwrap_or_default(),
@@ -1212,6 +1228,12 @@ fn build_rows(
         });
     }
     (rows, reference_offset)
+}
+
+/// A UTC offset as the table prints it, in the header and the `tz` column: `(+2)`, gray.
+fn offset_cell(minutes: i32) -> String {
+    let offset = self::action::compress_offset_minutes(minutes);
+    paint(GREY_FG, &format!("({offset})"))
 }
 
 /// An occur dot's values for its spec's declared keys, in the order a
@@ -1265,6 +1287,7 @@ fn state_with_keys(r: &Row, max: usize) -> String {
 /// out entirely, so `datum tail` on point entries carries no `state` and
 /// `dur` columns at all.
 struct Shown {
+    tz: bool,
     time: bool,
     field: bool,
     state: bool,
@@ -1276,6 +1299,7 @@ impl Shown {
     fn of(rows: &[Row]) -> Self {
         let any = |f: fn(&Row) -> &str| rows.iter().any(|r| !f(r).is_empty());
         Self {
+            tz: any(|r| &r.tz),
             time: any(|r| &r.time),
             field: any(|r| &r.field),
             state: any(|r| &r.state),
@@ -1297,18 +1321,13 @@ struct Headers {
 impl Headers {
     const DUR: &'static str = "dur";
     const REF: &'static str = "ref";
+    const TZ: &'static str = "tz";
 
     fn of(rows: &[Row], reference_offset: Option<i32>) -> Self {
         let vw = colors::visible_width;
         Self {
             time: match reference_offset {
-                Some(r) => format!(
-                    "time {}",
-                    paint(
-                        GREY_FG,
-                        &format!("({})", self::action::compress_offset_minutes(r))
-                    )
-                ),
+                Some(r) => format!("{} time", offset_cell(r)),
                 None => "time".to_string(),
             },
             field: if rows.iter().any(|r| vw(&r.field) >= 5) {
@@ -1363,6 +1382,7 @@ pub fn format_table_with(
     let (rows, reference_offset) = build_rows(entries, contexts, now, registry, args);
 
     let Shown {
+        tz: show_tz,
         time: show_time,
         field: show_field,
         state: show_state,
@@ -1383,6 +1403,10 @@ pub fn format_table_with(
     // The time column right-aligns; an uncertain time's `±` stands in its
     // seconds' place (da-dj8v0), so every clock is as wide as another.
     let time_core_w = |r: &Row| vw(&r.time) + usize::from(!r.time_metric_prefix.is_empty());
+    let tz_w = std::iter::once(Headers::TZ.len())
+        .chain(rows.iter().map(|r| vw(&r.tz)))
+        .max()
+        .unwrap_or(0);
     let time_w = std::iter::once(vw(&time_header))
         .chain(rows.iter().map(time_core_w))
         .max()
@@ -1438,6 +1462,7 @@ pub fn format_table_with(
         let gap = 2usize;
         let nonstate_fixed = |fw: usize| -> usize {
             [
+                show_tz.then_some(tz_w),
                 show_time.then_some(time_w),
                 show_field.then_some(fw),
                 show_dur.then_some(dur_w),
@@ -1477,6 +1502,9 @@ pub fn format_table_with(
         if show_ref {
             push_cell(&mut header, ref_header, ref_w, false);
         }
+        if show_tz {
+            push_cell(&mut header, Headers::TZ, tz_w, false);
+        }
         if show_time {
             push_cell(&mut header, &time_header, time_w, true);
         }
@@ -1501,6 +1529,9 @@ pub fn format_table_with(
         let mut line = String::new();
         if show_ref {
             push_cell(&mut line, &r.reference, ref_w, false);
+        }
+        if show_tz {
+            push_cell(&mut line, &r.tz, tz_w, false);
         }
         if show_time {
             let body = if r.time_metric_prefix.is_empty() {
@@ -1594,7 +1625,7 @@ pub fn field_and_state_cells(
 /// way the table paints it — the colour is the CLI's, not the caller's.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct TableColumn {
-    /// `ref` | `time` | `field` | `state` | `dur`, or the name of a
+    /// `ref` | `tz` | `time` | `field` | `state` | `dur`, or the name of a
     /// `--column` extra. Stable across the header's own shrinking: the
     /// `field` column keys `field` even when its header word reads `f`.
     pub key: String,
@@ -1633,10 +1664,11 @@ pub fn table_columns_with(
     // it landed, what it is about, what it says, how long, what to keep.
     // The terminal table pads the same order. A column no row fills is
     // dropped here exactly as the table drops it.
-    let stock: [StockColumn; 5] = [
+    let stock: [StockColumn; 6] = [
         (shown.reference, "ref", Headers::REF.to_string(), |r| {
             r.reference.clone()
         }),
+        (shown.tz, "tz", Headers::TZ.to_string(), |r| r.tz.clone()),
         (shown.time, "time", headers.time, |r| {
             if r.time_metric_prefix.is_empty() {
                 r.time.clone()

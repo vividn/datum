@@ -466,7 +466,7 @@ fn numbered_block() -> (Entry, RenderContext) {
 fn header_words(entries: &[Entry], ctxs: &[RenderContext]) -> Vec<String> {
     let table = render_table_with_ctxs(entries, ctxs);
     let header = table.lines().next().unwrap_or("");
-    // `time (+0)` carries its offset; keep the word.
+    // `(+0) time` carries its offset; keep the word.
     header
         .split_whitespace()
         .filter(|w| !w.starts_with('('))
@@ -737,10 +737,10 @@ fn dt_off(y: i32, mo: u32, d: u32, h: u32, m: u32, offset_minutes: i32, tz: &str
 }
 
 /// Mixed-offset batch: the most common UTC offset moves to the header;
-/// only the off-offset row carries a `(±off)` prefix; only the uncertain
+/// only the off-offset row carries its `(±off)`, in a `tz` column; only the uncertain
 /// row carries a `±` in its seconds' place; plain rows are bare `HH:MM:SS`.
 #[test]
-fn tail_table_offset_in_header_prefix_only_when_differing() {
+fn tail_table_offset_in_header_tz_column_only_when_differing() {
     let _g = no_color_scope();
     // now: 2026-04-22 17:00 in +2 — all rows land on "today".
     let now = dt_off(2026, 4, 22, 15, 0, 120, "Europe/Berlin");
@@ -772,7 +772,7 @@ fn tail_table_offset_in_header_prefix_only_when_differing() {
     let table = strip_ansi(&format_table_with(&entries, None, Some(&now), None, &args).unwrap());
     let lines: Vec<&str> = table.lines().collect();
     assert!(
-        lines[0].contains("time (+2)"),
+        lines[0].contains("(+2) time"),
         "header carries the reference offset: {:?}",
         lines[0]
     );
@@ -800,13 +800,13 @@ fn tail_table_offset_in_header_prefix_only_when_differing() {
     );
     assert!(
         !uncertain_line.contains('('),
-        "same-offset row carries no offset prefix: {uncertain_line:?}"
+        "same-offset row's tz cell is empty: {uncertain_line:?}"
     );
 
     let off_line = lines[3];
     assert!(
-        off_line.contains("(+1)09:15:00"),
-        "differing row gets its offset as a prefix: {off_line:?}"
+        off_line.contains(" (+1)   09:15:00 ") && lines[0].contains(" tz "),
+        "differing row's offset is in the tz column: {table}"
     );
     assert!(
         !off_line.contains('±'),
@@ -814,7 +814,7 @@ fn tail_table_offset_in_header_prefix_only_when_differing() {
     );
 
     // HH:MM columns stay aligned: every clock ends at the same column,
-    // prefixes hanging left and the ± as wide as the seconds (da-dj8v0,
+    // the ± as wide as the seconds (da-dj8v0,
     // da-d4xhl).
     let clock_end = |line: &str, clock: &str| line.find(clock).map(|i| i + clock.len());
     let e1 = clock_end(plain_line, "22:55");
@@ -824,6 +824,48 @@ fn tail_table_offset_in_header_prefix_only_when_differing() {
         e1.is_some() && e1 == e2 && e2 == e3,
         "clock alignment: {table}"
     );
+}
+
+/// da_hkoe2fc2: a relative day, a date and another zone in one table leave
+/// every clock at one column; a table all in one zone has no `tz` column.
+#[test]
+fn tail_table_clocks_align_across_days_and_zones() {
+    let _g = no_color_scope();
+    let now = dt_off(2026, 4, 22, 15, 0, 60, "Europe/London");
+    let row = |day, h, offset, tz| {
+        entry_at(
+            "tea",
+            Verb::Point,
+            None,
+            dt_off(2026, 4, day, h, 0, offset, tz),
+        )
+    };
+    let mut entries = vec![
+        row(2, 7, 60, "Europe/London"),
+        row(20, 7, 60, "Europe/London"),
+        row(20, 12, -300, "America/Chicago"),
+        row(22, 10, 60, "Europe/London"),
+    ];
+    let args = TableArgs {
+        metric: TimeMetricCol::At,
+        ..Default::default()
+    };
+    let table = |entries: &[Entry]| {
+        strip_ansi(&format_table_with(entries, None, Some(&now), None, &args).unwrap())
+    };
+    let mixed = table(&entries);
+    let lines: Vec<&str> = mixed.lines().collect();
+    assert!(lines[0].contains(" tz "), "{mixed}");
+    let clocks: Vec<_> = lines[1..].iter().map(|l| l.find(":00:00")).collect();
+    assert!(clocks[0].is_some(), "{mixed}");
+    assert!(clocks.iter().all(|c| *c == clocks[0]), "{mixed}");
+    let zoned: Vec<_> = lines[1..].iter().map(|l| l.contains("(-5) ")).collect();
+    assert_eq!(zoned, [false, false, true, false], "{mixed}");
+    assert!(lines[3].contains(" -2d 07:00:00 "), "{mixed}");
+
+    entries.remove(2);
+    let one = table(&entries);
+    assert!(!one.contains(" tz ") && one.contains("(+1) time"), "{one}");
 }
 
 /// Two offsets tied on count and on their newest instant (one instant logged
@@ -850,8 +892,8 @@ fn tail_table_header_offset_tie_at_one_instant_is_the_row_listed_last() {
         ..Default::default()
     };
     for (entries, want) in [
-        (vec![utc.clone(), berlin.clone()], "time (+2)"),
-        (vec![berlin, utc], "time (+0)"),
+        (vec![utc.clone(), berlin.clone()], "(+2) time"),
+        (vec![berlin, utc], "(+0) time"),
     ] {
         for _ in 0..32 {
             let table =
@@ -862,10 +904,10 @@ fn tail_table_header_offset_tie_at_one_instant_is_the_row_listed_last() {
     }
 }
 
-/// The `(±off)` prefix and an uncertain time's `±` are grey (GREY_FG);
+/// The tz column's `(±off)` and an uncertain time's `±` are grey (GREY_FG);
 /// the clock stays unpainted.
 #[test]
-fn tail_table_offset_prefix_and_uncertainty_suffix_are_grey() {
+fn tail_table_tz_cell_and_uncertainty_suffix_are_grey() {
     let _g = color_scope();
     const GREY: &str = "\x1b[90m";
     const RESET: &str = "\x1b[0m";
@@ -904,7 +946,7 @@ fn tail_table_offset_prefix_and_uncertainty_suffix_are_grey() {
         "± grey in the seconds' place, clock unpainted: {table:?}"
     );
     assert!(
-        table.contains(&format!("{GREY}(+1){RESET}09:15:00")),
-        "offset prefix grey, clock unpainted: {table:?}"
+        table.contains(&format!("{GREY}(+1){RESET}   09:15:00")),
+        "tz cell grey, clock unpainted: {table:?}"
     );
 }

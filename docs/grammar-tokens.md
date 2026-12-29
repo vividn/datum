@@ -805,7 +805,7 @@ datum get 'a:*'
 `datum tail`:
 
 ```
-ref  time (+0)  f  s
+ref  (+0) time  f  s
 _4    17:59:04  a  ∅●
 _3    17:59:04  b  ∅●
 _2    17:59:04  c  ∅●

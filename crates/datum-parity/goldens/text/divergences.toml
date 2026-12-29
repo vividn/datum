@@ -50,8 +50,8 @@ why = "Deliberate: da-8sx8 shows the `_N` shorthand beside every row; da-431c (#
 [[rule]]
 id = "tail-offset-in-header"
 status = "open"
-what = "`tail` writes the UTC offset once, in the header (`time (+1)`), and not on the rows; v2 writes `+1` after every timestamp"
-why = "Deliberate: da-lkji (bfbd030e) moved the offset to the header; a row prints its own only when it differs."
+what = "`tail` writes the UTC offset once, in the header (`(+1) time`), and not on the rows; v2 writes `+1` after every timestamp"
+why = "Deliberate: da-lkji (bfbd030e) moved the offset to the header; a row that differs prints its own in a `tz` column (da_hkoe2fc2)."
 
 [[rule]]
 id = "tail-column-padding"

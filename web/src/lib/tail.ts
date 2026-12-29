@@ -20,7 +20,7 @@ export const TAIL_METRICS = [
 
 /** One column of the CLI's table: its header word and one cell per row. */
 export interface TailColumn {
-	/** `_n` | `action` | `time` | `field` | `state` | `dur` | `hid`. */
+	/** `ref` | `tz` | `time` | `field` | `state` | `dur`. */
 	key: string;
 	/** The header word the CLI prints, painted. */
 	header: string;

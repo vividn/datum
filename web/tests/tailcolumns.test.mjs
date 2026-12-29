@@ -251,6 +251,56 @@ describe('a narrow tail gives up ref', () => {
 	}
 });
 
+// The offsets have a column of their own, so the clocks line up (da_hkoe2fc2).
+describe('a row in another zone puts its offset in a tz column', () => {
+	/** The header's words by column, and each row's tz cell, time cell, and where its clock starts. */
+	const zones = (page) =>
+		page.evaluate((sel) => {
+			const pane = document.querySelector(sel);
+			const cell = (tr, key) => tr.querySelector(`td[data-key="${key}"]`);
+			return {
+				headers: Object.fromEntries([...pane.querySelectorAll('thead th')].map((th) => [th.dataset.key, th.textContent.trim()])),
+				rows: [...pane.querySelectorAll('tbody tr')].map((tr) => {
+					const time = cell(tr, 'time');
+					const range = document.createRange();
+					const walker = document.createTreeWalker(time, NodeFilter.SHOW_TEXT);
+					for (let node; (node = walker.nextNode()); ) {
+						const i = node.data.search(/\d\d:\d\d:\d\d/);
+						if (i >= 0) (range.setStart(node, i), range.setEnd(node, i + 8));
+					}
+					return { tz: cell(tr, 'tz')?.textContent, time: time.textContent, x: range.getBoundingClientRect().left };
+				})
+			};
+		}, TAIL);
+
+	for (const [width, options] of [
+		[375, { viewport: { width: 375, height: 667 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT }],
+		[1280, { viewport: { width: 1280, height: 720 }, prepare: (context) => context.addInitScript(draft, ONLY_TAIL) }]
+	]) {
+		test(`at ${width}px: the tz column comes with the row, and every clock starts at one place`, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				await seedLines(app, ['occur tea -yy -t 09:00', 'occur tea -y -t 09:00', 'occur tea -t -5']);
+				await measured(page);
+				const one = await until(() => zones(page), (z) => z.rows.length === 3);
+				assert.equal(one.headers.time, '(+0) time');
+				assert.ok(!('tz' in one.headers), JSON.stringify(one));
+
+				await seedLines(app, ['occur coffee -y -t 08:00 -z Etc/GMT+5']);
+				await measured(page);
+				const mixed = await until(() => zones(page), (z) => z.rows.length === 4);
+				assert.equal(mixed.headers.time, '(+0) time');
+				assert.equal(mixed.headers.tz, 'tz');
+				assert.deepEqual(mixed.rows.map((r) => r.tz), ['', '', '(-5)', '']);
+				assert.equal(mixed.rows[2].time, '-1d 08:00:00');
+				for (const r of mixed.rows) assert.ok(r.x > 0 && Math.abs(r.x - mixed.rows[0].x) < 0.5, JSON.stringify(mixed.rows));
+				assert.ok(!(await table(page)).sideways, 'the pane scrolls sideways');
+				assert.deepEqual(app.errors, []);
+			}, options);
+		});
+	}
+});
+
 // The header keeps its height (da-1o33i). vividn, 2026-10-06: «The header row
 // changes its height quite a bit as you are scrolling when it should remain
 // fixed (I notice "field" sometimes wraps to "fiel\nd")». One row with a long

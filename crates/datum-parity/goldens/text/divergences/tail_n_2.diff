@@ -1,5 +1,5 @@
 -                 time  field   s    hid
-+ref            time ⟨fg=90⟩(+1)⟨⟩  field   s
++ref            ⟨fg=90⟩(+1)⟨⟩ time  field   s
 -2024-01-15 11:00:00⟨fg=90⟩+1⟨⟩  ⟨fg=#000000 bg=#24eb05⟩coffee⟨⟩  ⟨fg=#24eb05⟩●⟨⟩    <HID>
 +⟨fg=90⟩_2⟨⟩   ⟨fg=90⟩2024-01-15⟨⟩ 11:00:00  ⟨fg=#000000 bg=#24eb05⟩coffee⟨⟩   ⟨fg=#24eb05⟩●⟨⟩
 -2024-01-15 13:00:00⟨fg=90⟩+1⟨⟩  ⟨fg=#000000 bg=#24eb05⟩coffee⟨⟩  ⟨fg=#24eb05⟩●⟨⟩    <HID>

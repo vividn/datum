@@ -82,10 +82,10 @@ describe('the wasm a returning browser runs', () => {
 			// And `tail` itself, which is the export the old render module
 			// lacked — read off the pane as header words, not as an absence
 			// of errors.
-			// The CLI's own header words, whole (da-qrc6). `time (+0)`
+			// The CLI's own header words, whole (da-qrc6). `(+0) time`
 			// because the harness pins the reader's zone to UTC.
 			const table = await paneTable('tail');
-			assert.deepEqual(table.headers, ['ref', 'time (+0)', 'field', 'state']);
+			assert.deepEqual(table.headers, ['ref', '(+0) time', 'field', 'state']);
 			// One row: the entry, which declared its own field in its own
 			// `following_state` (da-gvcen).
 			assert.deepEqual(
