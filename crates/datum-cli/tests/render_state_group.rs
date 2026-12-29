@@ -374,6 +374,17 @@ fn plain_occur_renders_bare_dot_without_state_name() {
     );
 }
 
+/// A point on an on/off field with no symbol of its own is drawn with its
+/// kind's glyph, in `tail` too.
+#[test]
+fn a_moment_on_an_on_off_field_is_the_kinds_square_in_tail() {
+    let db = tmp_db();
+    run_color(&db, &["setup", "work", "--kind", "on/off"]);
+    run_color(&db, &["moment", "work"]);
+    let tail = run_color(&db, &["tail", "work"]);
+    assert!(tail.contains('■'), "{tail:?}");
+}
+
 // ─── Compound switch — the TRAIL is the state it switches TO ─────────────────
 
 /// `switch activity end 14m , switch activity researching` is ONE

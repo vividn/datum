@@ -59,22 +59,28 @@ fn each_echoes_its_action_and_state_on_an_occur_and_a_stateful_field() {
     run(&db, "", &["track", "mood", "--verb", "switch"]);
     run(&db, "", &["track", "nap", "--verb", "start"]);
     run(&db, "", &["track", "jot", "--verb", "add"]);
+    run(&db, "", &["track", "steps", "--verb", "allday"]);
 
-    for (field, track) in [
-        ("tea", "ATTEND●"),
-        ("mood", "ATTEND▨"),
-        ("nap", "ATTEND▬"),
-        ("jot", "ATTEND¢"),
-    ] {
+    for field in ["tea", "mood", "nap", "jot", "steps"] {
         says(
             &run(&db, "", &["ignore", field]),
             "IGNORE",
             field,
             "IGNORED",
         );
-        says(&run(&db, "", &["attend", field]), track, field, "ATTENDED");
+        says(
+            &run(&db, "", &["attend", field]),
+            "ATTEND",
+            field,
+            "ATTENDED",
+        );
         run(&db, "", &["ignore", field]);
-        says(&run(&db, "", &["track", field]), track, field, "ATTENDED");
+        says(
+            &run(&db, "", &["track", field]),
+            "ATTEND",
+            field,
+            "ATTENDED",
+        );
     }
 }
 
@@ -133,7 +139,7 @@ fn json_carries_action_shape_and_the_state_left() {
 
     let doc: Value = serde_json::from_str(&run(&db, "json", &["track", "mood"])).unwrap();
     let doc = &doc["docs"][0];
-    assert_eq!(doc["action"], "ATTEND▨");
+    assert_eq!(doc["action"], "ATTEND");
     assert_eq!(doc["shape"], "CHANGE");
     assert_eq!(doc["state"], "TRACKED");
 }
@@ -158,7 +164,7 @@ fn a_declaration_echoes_the_spec_then_the_row() {
         .iter()
         .map(|d| d["action"].as_str().unwrap())
         .collect();
-    assert_eq!(actions, ["MOMENT", "ATTEND●"]);
+    assert_eq!(actions, ["MOMENT", "ATTEND"]);
     let created: Vec<bool> = doc["docs"]
         .as_array()
         .unwrap()
@@ -169,7 +175,7 @@ fn a_declaration_echoes_the_spec_then_the_row() {
 
     let out = run(&db, "", &["track", "nap", "--verb", "start"]);
     let last_two = out.lines().rev().take(2).collect::<Vec<_>>();
-    assert!(last_two[1].starts_with("ATTEND▬ "), "{out}");
+    assert!(last_two[1].starts_with("ATTEND "), "{out}");
     assert!(last_two[0].contains("ATTENDED"), "{out}");
     assert!(out.starts_with("MOMENT "), "{out}");
 }

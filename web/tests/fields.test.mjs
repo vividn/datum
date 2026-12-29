@@ -58,8 +58,8 @@ describe('the logic', () => {
 	test('every field, a spec or not; `ignored` is the CLI\'s; `now` says what is on', () => {
 		const widgets = buttonsFor(
 			[
-				{ field: 'a', spec: null, states: [true], color: '#111111', state_colors: {}, symbol: '▬', ignored: false, y: 0 },
-				{ field: 'b', spec: spec('b', { verb: 'start' }), states: [], color: '#222222', state_colors: {}, symbol: '▬', ignored: true, y: 0 },
+				{ field: 'a', spec: null, states: [true], color: '#111111', state_colors: {}, symbol: '■', ignored: false, y: 0 },
+				{ field: 'b', spec: spec('b', { verb: 'start' }), states: [], color: '#222222', state_colors: {}, symbol: '■', ignored: true, y: 0 },
 				{ field: 'c', spec: spec('c', { verb: 'switch' }), states: ['x'], color: '#333333', state_colors: { x: '#444444' }, symbol: '▨', ignored: false, y: 0 },
 				{ field: 'd', spec: spec('d', { verb: 'occur', symbol: '☕' }), states: [], color: '#555555', state_colors: {}, symbol: '☕', ignored: false, y: 1 }
 			],
@@ -69,8 +69,8 @@ describe('the logic', () => {
 		);
 		assert.deepEqual(widgets.map((w) => [w.field, w.shape.kind, w.ignored, w.current, w.glyph]), [
 			// The glyph is the CLI's `symbol`, its kind's where the spec sets none (da_2phqitig).
-			['a', 'on/off', false, undefined, '▬'],
-			['b', 'on/off', true, true, '▬'],
+			['a', 'on/off', false, undefined, '■'],
+			['b', 'on/off', true, true, '■'],
 			['c', 'change', false, 'x', '▨'],
 			['d', 'moment', false, undefined, '☕']
 		]);

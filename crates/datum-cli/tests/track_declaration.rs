@@ -297,17 +297,9 @@ fn the_first_log_undoes_in_one() {
 /// the output. da-ftg8p took the action column out of the TABLE, so the
 /// same row in `tail` is its state and no action word; both surfaces are
 /// asserted here so neither half can drift alone.
-///
-/// The glyph is ONE display column: one that measured two would push every
-/// later cell out of true.
 #[test]
 fn the_explicit_attend_command_writes_its_document() {
-    for (verb, glyph) in [
-        ("occur", "ATTEND\u{25cf}"),
-        ("start", "ATTEND\u{25ac}"),
-        ("switch", "ATTEND\u{25a8}"),
-        ("add", "ATTEND\u{a2}"),
-    ] {
+    for verb in ["occur", "start", "switch", "add", "allday"] {
         let env = Env::new();
         env.run(&["setup", "coffee", "--verb", verb]);
         env.run(&["ignore", "coffee"]);
@@ -316,12 +308,7 @@ fn the_explicit_attend_command_writes_its_document() {
         // The single-document surface names it.
         let got = env.run(&["get", "_LAST"]);
         let header = got.lines().next().unwrap_or_default();
-        assert!(header.starts_with(glyph), "{verb}: {header:?}");
-        assert_eq!(
-            datum_cli::output::visible_width(glyph),
-            7,
-            "{glyph:?} is not seven columns"
-        );
+        assert!(header.starts_with("ATTEND "), "{verb}: {header:?}");
 
         // And the row is really in the log — in the table as its state,
         // with no action word beside it (da-ftg8p).
@@ -330,11 +317,11 @@ fn the_explicit_attend_command_writes_its_document() {
             tail.lines().any(|l| l.contains("coffee")),
             "{verb}: the declaration is not in the log: {tail:?}"
         );
-        // The GLYPH, not the substring: `tail` says ATTENDED in the row's
+        // The whole word, not the substring: `tail` says ATTENDED in the row's
         // state cell — what must be absent is the action WORD and the
         // column it would conjure.
         assert!(
-            !tail.contains(glyph),
+            !tail.split_whitespace().any(|w| w == "ATTEND"),
             "{verb}: a table names no action: {tail:?}"
         );
         assert!(

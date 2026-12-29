@@ -124,7 +124,7 @@ pub enum Outcome {
     /// `revert`, or `undo`, changing an entry short of deleting it.
     Revert,
     /// The row `datum ignore` wrote (da-te4id). `track`'s is a `Create`, which
-    /// [`datum_core::track::track_action_label`] names.
+    /// [`datum_core::track::TRACK_ACTION`] names.
     Ignore,
     /// The row `datum finish` wrote (da-udkd3).
     Finish,
@@ -335,7 +335,7 @@ pub(crate) fn extract_with_context_at(
 ) -> Extracted {
     let spec = registry.and_then(|r| r.fields.get(&entry.field));
     // da-c8mh: a TRACK document says what a field IS, so it names itself
-    // in the action slot — `ATTEND●`/`▬`/`▨`/`¢` — on the single-document surfaces that have one: the write
+    // in the action slot — `ATTEND` — on the single-document surfaces that have one: the write
     // echo and `get`. Only where the word would otherwise say "a write
     // landed" or "this row is already here" — a DELETE of a TRACK row is
     // still a DELETE, and saying so is the whole value of that slot.
@@ -347,7 +347,7 @@ pub(crate) fn extract_with_context_at(
     let names_the_row =
         !held() && matches!(action, None | Some(Outcome::Create) | Some(Outcome::Exists));
     let action_text = match datum_core::track::track_verb(entry).filter(|_| names_the_row) {
-        Some(verb) => Some(paint_track(verb)),
+        Some(_) => Some(paint_track()),
         None => action.map(|a| match a {
             // An entry after now is FUTURE, in reverse video, whatever its
             // shape (da-85b0d): a clock typed for last night lands tonight.
@@ -421,8 +421,8 @@ fn short_hid(hid: &str) -> String {
 }
 
 /// The TRACK action word, painted the green a fresh write gets.
-fn paint_track(verb: datum_core::action::Action) -> String {
-    let word = datum_core::track::track_action_label(verb);
+fn paint_track() -> String {
+    let word = datum_core::track::TRACK_ACTION;
     if !color_enabled() {
         return word.to_string();
     }
@@ -721,7 +721,7 @@ pub fn action_lines_at(
         info_segments,
         changes: None,
         undid: None,
-        // Where the word is the shape: a TRACK row names itself (`ATTEND●`).
+        // Where the word is the shape: a TRACK row names itself (`ATTEND`).
         created: action == Outcome::Create
             && !held()
             && datum_core::track::track_verb(entry).is_none(),

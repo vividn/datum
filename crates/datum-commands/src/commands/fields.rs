@@ -678,7 +678,7 @@ mod tests {
         let db = fresh_db();
         let kinds = [
             ("a", Action::Occur, "●"),
-            ("b", Action::Start, "▬"),
+            ("b", Action::Start, "■"),
             ("c", Action::Switch, "▨"),
             ("d", Action::Add, "¢"),
             ("e", Action::AllDay, "▤"),

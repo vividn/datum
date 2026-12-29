@@ -17,7 +17,7 @@
 //! how every reader recognises it: a TRACK row's state is the TRACKED
 //! sentinel (da-5ifp; `false` on a switch or span field before da-6fvys,
 //! indistinguishable from a plain `end`). The marker is what lets `get`
-//! and the write echo print `ATTEND●` where they would otherwise print an
+//! and the write echo print `ATTEND` where they would otherwise print an
 //! action. A TABLE does not (da-ftg8p): a column only a declaration fills
 //! is one row re-laying-out the rows around it.
 
@@ -39,26 +39,18 @@ pub const TRACK_META_KEY: &str = "track";
 pub const NOT_A_DECLARATION_SQL: &str =
     "json_extract(COALESCE(extra_metadata, '{}'), '$.track') IS NULL";
 
-/// The action word a TRACK row renders as, `ATTEND` beside `IGNORE`, plus one
-/// glyph naming the kind — a dot for a moment, a bar for on/off, a hatched
-/// square for a change, `¢` for a record and a ruled square for a whole
-/// day. Each glyph is one display column.
-pub fn track_action_label(verb: Action) -> &'static str {
-    match kind_symbol(verb) {
-        "▬" => "ATTEND▬",
-        "▨" => "ATTEND▨",
-        "¢" => "ATTEND¢",
-        "▤" => "ATTEND▤",
-        _ => "ATTEND●",
-    }
-}
+/// The action word a TRACK row renders as, beside `IGNORE`, whatever the
+/// field's kind. A glyph naming the kind followed it while the word was
+/// `TRACK`, to make it six columns wide; `ATTEND` is six already (vividn,
+/// 2026-12-29).
+pub const TRACK_ACTION: &str = "ATTEND";
 
-/// A field kind's glyph: what `ATTEND` prints after it, and the symbol a
-/// field with none of its own draws (da_2phqitig, vividn, 2026-12-16: «use
-/// the data type symbol rather than always a dot»).
+/// A field kind's glyph: the symbol a field with none of its own draws
+/// (da_2phqitig, vividn, 2026-12-16: «use the data type symbol rather than
+/// always a dot»).
 pub fn kind_symbol(verb: Action) -> &'static str {
     match verb {
-        Action::Start | Action::Stop | Action::Block => "▬",
+        Action::Start | Action::Stop | Action::Block => "■",
         Action::Switch => "▨",
         Action::Add | Action::Note => "¢",
         Action::Occur => "●",

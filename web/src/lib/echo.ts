@@ -336,7 +336,7 @@ export function infoParts(doc: EchoDoc): { when?: InfoSegment[]; what: InfoSegme
 	const segments = (doc.info_segments?.length ? doc.info_segments : [{ text: doc.info, color: null }]).flatMap(
 		(s): InfoSegment[] => {
 			if (s.fg && /^[◢◤]{2,}$/.test(s.text)) return [...s.text].map((text) => ({ ...s, text }));
-			return !s.fg && s.color && s.text.length > 1 && /^[●▬▨¢▤]/.test(s.text)
+			return !s.fg && s.color && s.text.length > 1 && /^[●■▨¢▤]/.test(s.text)
 				? [{ ...s, text: s.text[0] }, { ...s, text: s.text.slice(1) }]
 				: [s];
 		}

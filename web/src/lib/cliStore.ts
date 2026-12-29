@@ -121,7 +121,7 @@ export function clearScrollback(): void {
  * render/mod.rs); EXISTS, NODIFF, ISLAST and FAILED moved nothing. A new
  * entry's word is its shape, which the document says is a write as `created`.
  *
- * A TRACK row names itself in that word (`ATTEND●`), an `attend`'s and a `get`'s
+ * A TRACK row names itself in that word (`ATTEND`), an `attend`'s and a `get`'s
  * of one alike; only `action_color`, EXISTS's yellow on a `get`, parts them.
  */
 const WRITES = new Set(['UPDATE', 'DELETE', 'OWRITE', 'RENAME', 'RETIME', 'UNDONE', 'REVERT', 'IGNORE', 'FINISH']);

@@ -568,9 +568,9 @@ fn a_track_row_adds_no_column_of_its_own() {
     );
     // The action WORD: the row's state cell says ATTENDED (da_d2hmrs7h).
     assert!(
-        !table.contains(datum_core::track::track_action_label(
-            datum_core::action::Action::Switch
-        )),
+        !table
+            .split_whitespace()
+            .any(|w| w == datum_core::track::TRACK_ACTION),
         "the declaration names no action in a table: {table:?}"
     );
 }

@@ -739,7 +739,7 @@ mod tests {
         };
         for (kind, glyph) in [
             (Action::Occur, "●"),
-            (Action::Start, "▬"),
+            (Action::Start, "■"),
             (Action::Switch, "▨"),
             (Action::Add, "¢"),
             (Action::AllDay, "▤"),

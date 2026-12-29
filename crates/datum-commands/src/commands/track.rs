@@ -313,8 +313,8 @@ fn finish_data(
     ))
 }
 
-/// A status row's echo, as any log's (da-te4id): `ATTEND` and the verb's glyph,
-/// or `IGNORE`, over the state change into TRACKED or IGNORED.
+/// A status row's echo, as any log's (da-te4id): `ATTEND` or `IGNORE`,
+/// over the state change into TRACKED or IGNORED.
 pub(crate) fn echo_status(db: &Db, row: &Entry, show: Show) -> Result<()> {
     let ignoring = row.state.as_ref().is_some_and(is_ignored_state);
     let action = if ignoring {

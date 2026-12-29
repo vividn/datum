@@ -9,11 +9,12 @@
 //
 // The claim that rots if nobody watches it is the first one: the five
 // glyphs are the CLI's, not the web's. `kind_symbol` in
-// crates/datum-core/src/track.rs, which a field with no symbol of its own
+// crates/datum-core/src/track.rs is what a field with no symbol of its own
 // draws, so a pictogram here that drifted from it would teach the wrong shape
-// for the field's rows. On/off's ■ is ahead of the CLI's until da_vdfdy831. The test below ends one field's ignoring per verb through the real CLI and reads the glyph back out of `get --show json`.
-// Not out of `tail`: a table names no action at all (da-ftg8p), because a
-// column only a declaration fills re-lays-out every row around it.
+// for the field's rows. The test below declares one field per verb through the
+// real CLI and reads the glyph back out of `fields --json`, and the action word
+// of the row that ends its ignoring out of `get --show json`: a table names no
+// action at all (da-ftg8p).
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -315,9 +316,9 @@ describe('in the app', () => {
 	const shared = sharedApp();
 
 	// The claim this file exists for. One field per verb, declared through
-	// the real CLI, and the action cell `tail` paints for each declaration
-	// read back: the web's table has to BE those glyphs, on/off's aside.
-	test('the pictograms are the glyphs the CLI prints for the row each one writes, but on/off’s until da_vdfdy831', async () => {
+	// the real CLI, and the symbol `fields` lists for each read back: the
+	// web's table has to BE those five glyphs.
+	test('the five pictograms are the glyphs the CLI lists for a field of each kind; ATTEND has none', async () => {
 		await withApp(async (app) => {
 			for (const { verb } of VERBS) await app.run(declareArgv(`f_${verb}`, { verb, color: '', description: '', states: [] }));
 			// Declared, none has a row; the one that ends an ignoring names itself (da_d2hmrs7h).
@@ -326,9 +327,10 @@ describe('in the app', () => {
 			await app.run(['ignore', fields]);
 			await app.clock.forward(1000);
 			await app.run(['attend', fields]);
+			const listed = JSON.parse((await app.run(['fields', '--json'])).stdout);
 			for (const { verb, glyph } of VERBS) {
-				if (verb === 'start') assert.equal(glyph, '■');
-				assert.equal(await actionWord(app, `f_${verb}`), `ATTEND${verb === 'start' ? '▬' : glyph}`, `the ${verb} pictogram is not the CLI's`);
+				assert.equal(await actionWord(app, `f_${verb}`), 'ATTEND', verb);
+				assert.equal(listed.find((f) => f.field === `f_${verb}`).symbol, glyph, `the ${verb} pictogram is not the CLI's`);
 			}
 			// And the table names none of them: no `action` column at all.
 			const { columns } = await app.tailRows();
