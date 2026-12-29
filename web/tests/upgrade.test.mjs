@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import './support/tmpdir.mjs';
+import { drawn, reloadedAt, SOON, watchReload } from './support/upgrade.mjs';
 
 const build = fileURLToPath(new URL('../build', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml' };
@@ -84,6 +85,7 @@ async function check(page) {
 test('«↑ new» shows for a newer build, and reloads onto the deployed page past the worker', async () => {
 	const context = await chromium.launchPersistentContext(profile, {});
 	try {
+		await watchReload(context);
 		const page = context.pages()[0] ?? (await context.newPage());
 		await page.goto(url, { waitUntil: 'load' });
 		await mounted(page);
@@ -156,14 +158,21 @@ test('«↑ new» shows for a newer build, and reloads onto the deployed page pa
 		const unsent = 'note kept_line half typed';
 		await page.locator('.prompt-bar input').fill(unsent);
 		const asked = pages;
+		const still = await drawn(upgrade);
+		assert.deepEqual([still.words, still.circle], [true, false]);
 		await upgrade.click();
-		// It says what it waits for, and still fits a 320 px phone.
+		// A spinning circle in the words' place, the same size; its name says what it waits for.
 		const waits = bar.getByRole('button', { name: 'New version: reloads once the command under way has answered' });
 		await waits.waitFor();
-		assert.equal((await waits.textContent()).trim(), '↑ after a command');
-		await page.setViewportSize({ width: 320, height: 640 });
-		assert.ok(await bar.evaluate((nav) => nav.scrollWidth <= nav.clientWidth && nav.querySelector('.upgrade').getBoundingClientRect().right <= 320), 'the waiting words overflow a 320 px screen');
-		await page.setViewportSize({ width, height });
+		const waiting = await drawn(waits);
+		assert.deepEqual([waiting.words, waiting.circle, waiting.spins], [false, true, true]);
+		assert.equal(waiting.title, waiting.label);
+		assert.deepEqual(waiting.box, still.box, 'the button moved or changed size as it waits');
+		assert.ok(await bar.locator('button.help').isVisible(), '«? help» gave way');
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		const reduced = await drawn(waits);
+		assert.deepEqual([reduced.circle, reduced.spins], [true, false], 'the circle spins under reduced motion');
+		await page.emulateMedia({ reducedMotion: null });
 		// A window for what must NOT happen, not a wait for rest: long enough for an
 		// unguarded press to have unregistered and asked the origin for the page,
 		// which it holds for `slow`. That path (#lib/upgrade.ts, idle() to
@@ -173,8 +182,10 @@ test('«↑ new» shows for a newer build, and reloads onto the deployed page pa
 		assert.ok(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())), 'the worker went before the write answered');
 
 		// Answered: then the page the origin answers, however slow, holding the entry.
-		await Promise.all([page.waitForEvent('load'), page.evaluate(() => window.release())]);
+		const [released] = await Promise.all([page.evaluate(() => (window.release(), Date.now())), page.waitForEvent('load')]);
 		await mounted(page);
+		const waited = (await reloadedAt(page)) - released;
+		assert.ok(waited < SOON, `${waited} ms from the command's end to the reload`);
 		assert.ok((await served(page)) > asked, `served ${await served(page)}, the origin's last before the press ${asked}`);
 		const { stdout } = await page.evaluate(() => window.datum.runQuiet(['tail', 'upgradeprobe']));
 		assert.match(stdout, /upgradeprobe/, 'the write was lost to the upgrade');

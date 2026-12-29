@@ -210,12 +210,22 @@ export function cutSync(): () => void {
 	return go;
 }
 
+/** This tab's sync processes under way. */
+let under = 0;
+/** Whether a sync process of this tab's is unanswered. */
+export const syncing = (): boolean => under > 0;
+
 /** `datum <argv>` (with `--db` in it) in the database worker, bypassing the seam's spies;
  * `session`: a run the sync worker's session asked for. */
 async function cli(argv: string[], stdin?: string, session?: boolean, env: string[] = []): Promise<RunResult> {
 	const { wasiRun } = await import('./runners/wasi.js');
 	await going;
-	return wasiRun(argv, stdin, undefined, undefined, undefined, env, undefined, session);
+	under++;
+	try {
+		return await wasiRun(argv, stdin, undefined, undefined, undefined, env, undefined, session);
+	} finally {
+		under--;
+	}
 }
 
 /** A vault exchange's command (da_qq995hf3): with the PRF output this tab holds, the account's door opens. */

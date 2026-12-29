@@ -723,14 +723,13 @@
 			.filter(Boolean)
 			.join(' ');
 
-	/** What a press on «↑ new» waits for, while it does (da_prs82rwd): its word on the button, and the whole sentence. */
+	/** What a press on «↑ new» waits for, while it does (da_prs82rwd): said in its name and title, the button itself a spinning circle (da_g9b2e90u). */
 	let upgrading: Wait | null = $state(null);
 	const upgradeWords = $derived.by(() => {
 		const far = applying ? `${applying.done.toLocaleString()} of ${applying.of.toLocaleString()}` : '';
-		if (upgrading === 'command') return ['↑ after a command', 'New version: reloads once the command under way has answered'];
-		if (upgrading === 'sync')
-			return [`↑ after sync${far && `: ${far}`}`, `New version: reloads once the sync’s step under way ends${far && ` (${far} applied)`}; the rest syncs after the reload`];
-		return upgrading ? ['↑ reloading', 'New version: reloading'] : ['↑ new', 'New version: reload to update'];
+		if (upgrading === 'command') return 'New version: reloads once the command under way has answered';
+		if (upgrading === 'sync') return `New version: reloads once the sync’s step under way ends${far && ` (${far} applied)`}; the rest syncs after the reload`;
+		return upgrading ? 'New version: reloading' : 'New version: reload to update';
 	});
 
 	/** A tab's word under its icon: its destination's, else what the tab is called. */
@@ -744,8 +743,7 @@
 	<span class="brand" title="{__DATUM_VERSION__} · {__DATUM_COMMIT__}"
 		><span><span class="word">datum</span> <span class="beta">beta</span></span><span class="version">v{__DATUM_VERSION__.replace(/-beta$/, '')}</span></span
 	>
-	<!-- Its room is the upgrade's words' while a press waits: a phone's bar has none beside both. -->
-	{#if !$editing && !upgrading}
+	{#if !$editing}
 	<button
 		type="button"
 		class="control badge help"
@@ -764,12 +762,12 @@
 			class="control upgrade"
 			use:act={'run'}
 			disabled={!!upgrading}
-			aria-label={upgradeWords[1]}
-			title={upgradeWords[1]}
+			aria-label={upgradeWords}
+			title={upgradeWords}
 			data-help="A newer datum.day is out. Loads it, past every cache, once the command under way has answered; a sync under way goes on after. Your data stays as it is."
 			onclick={() => {
 				upgrade((wait) => (upgrading = wait)).catch(() => (upgrading = null));
-			}}>{upgradeWords[0]}</button
+			}}>↑ new</button
 		>
 	{/if}
 	{#if error}<span class="error" role="alert">{error}</span>{/if}
@@ -782,7 +780,7 @@
 	{/if}
 	<!-- Any session's apply, not just a join's (da-a7oa4): each step holds the
 	     database, so a command typed meanwhile waits, and this says why. -->
-	{#if applying && upgrading !== 'sync'}
+	{#if applying}
 		<span class="syncing" role="status" title="a command typed meanwhile waits for the step under way"
 			>syncing {applying.done.toLocaleString()} of {applying.of.toLocaleString()}</span
 		>
@@ -1680,10 +1678,35 @@
 	.upgrade:disabled {
 		cursor: progress;
 		opacity: 0.8;
-		/* Its longest words give way on a narrow phone. */
-		flex: 0 1 auto;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		/* Pressed, a circle over its words, which keep its size (da_g9b2e90u). */
+		position: relative;
+		color: transparent;
+	}
+
+	.upgrade:disabled::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		margin: auto;
+		box-sizing: border-box;
+		inline-size: 14px;
+		block-size: 14px;
+		border: 2px solid var(--page);
+		border-block-start-color: transparent;
+		border-radius: 50%;
+		animation: upgrade-spin 0.8s linear infinite;
+	}
+
+	@keyframes upgrade-spin {
+		to {
+			rotate: 1turn;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.upgrade:disabled::after {
+			animation: none;
+		}
 	}
 
 	/* The ⚠ (da-8fucg) is a pill and not a badge: it opens a dialog, and so
