@@ -166,6 +166,8 @@ eval "$(just sandbox)"            # then `d …` runs this branch's datum on a s
 
 - `mq-check.sh` runs your branch as it is, but CI merges it with staging's newest green commit first: when staging has
   moved, merge it before you push, or an API change there is red only in CI.
+- Write no `.unit` member or `unit: string` in `web/src`, `crates` or `docs`: `unit_removed.rs` fails on it in CI, and `mq-check.sh`
+  runs no Rust test for a web or docs diff. Name it for what it is (`ticks.ts` says `step`), or run `cargo test -p datum-cli --test main unit_removed`.
 - Never run a branch's build against the default db, yours or anyone's: it migrates what it opens.
 - Don't run `cargo test --workspace` or `scripts/check.sh` for a localized change: staging runs everything.
 - Don't run `pnpm test` with `DATUM_TEST_CONCURRENCY` pinned in place of the gate.

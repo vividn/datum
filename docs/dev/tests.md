@@ -16,6 +16,9 @@ lies ahead of now or behind it by the hour CI runs at, and an entry ahead echoes
 10:00`; a test whose clock is the point sets the variable to `0` and holds the hour itself (`future_echo.rs`).
 A bare `-y` (no `-t`) is a full-day entry: a second `occur f -y` is the same entry, NODIFF, so give each its own `-t`.
 
+A Rust test that compares a wall clock freezes a local time, `freeze_time("2026-09-10T14:00:00")`: with a `Z` it passes in one zone
+and is red in another. Run it under `TZ=UTC` and once under another zone (`temporal_keys.rs`, da_2nrtf3zb).
+
 CI is four jobs in `ci.yml`: a gate, then `CI (cargo)` and `CI (web N/M)` side by side, each rerun alone, then
 `CI (cargo + web)`, the verdict the merge gate reads. Web is as many legs as the gate counts, a ship
 each, on a PR as on staging (the selection's time over a leg's concurrency, a leg each 15 min, at most 4), the
@@ -45,7 +48,8 @@ A web test that something draws at once counts animation frames from the press, 
 the runner's, and a loaded CI runner took 107 ms over a first-frame draw (`undo-instant.test.mjs`, da_tfuz42zy).
 
 A control that goes at a finger's lift (`pointerup`) leaves the tap's click to whatever it lay over, a root tab say: call
-`swallowTail` (`#lib/hold.ts`) as it goes (da_z5mvgzxx).
+`swallowTail` (`#lib/hold.ts`) as it goes (da_z5mvgzxx). Where the control goes for good at that lift, its own
+`touchend` can stop the click instead: listen by hand and `preventDefault` it (`NowButton.svelte`, da_zceqyelw).
 
 A loaded runner's click may come up `HOLD_MS` (450 ms) after it went down: a press held that long eats its click
 only where the hold acted (`reorder.ts`), and a test of a click that must stay one gives it `{ delay: 600 }` (da_ap2uxdt4).
@@ -53,6 +57,12 @@ only where the hold acted (`reorder.ts`), and a test of a click that must stay o
 A web test that drags to select text starts the drag on the text itself (`dragged` in `tests/support/syncactions.mjs`):
 one starting in a box's padding selected nothing, and one over a button presses it, so a label's unselectability is
 read as Ctrl+A reads it (`taken`, da_m8g7devf).
+
+A web test's press that now and then misses: log what it hit (`document.elementFromPoint`) before suspecting that the target
+moved. Home's flying name took a tab's press in 11 of 11 misses traced, the tab's box still each time (da_oo1afv0f).
+
+The root tab in front is a `PaneMenu`, whose tap opens its menu, and only the others call `activate()` (`RootBar.svelte`): test a tap on it
+by clicking the tab, since `shell.activate()` skips the menu (da_b8q7f0ix).
 
 A web test that asks whether a command ran reads the bar's receipt, `window.datum.bar.last()?.ranAt`, never a count of the
 output's `.prompt-bar .group`: a press outside the bar glides the output shut, and its groups go with it (da_j4ryvtb0).
@@ -89,12 +99,22 @@ modal's own back may still be on its way. Opening a root tab needs no wait: the 
 which SvelteKit sets a task or more after the popstate, never at the popstate itself: a push between the two is the entry it lands
 on (`back.ts`, da_mepfza39).
 
+Chromium fires a dialog's `close` with the next animation frame, not as a task: a wait for it takes a `requestAnimationFrame`,
+then a task, never a lone `setTimeout(0)` (`settled` in `back.ts`, da_t7rxc5mj).
+
 A web test served at `AT_DATUM_DAY` (a passkey's) reaches the loopback sync relay only once its context grants
 `local-network-access` to that origin: Chromium's Local Network Access refuses a public origin's request to 127.0.0.1,
 which the page reads as «reached no relay» (`synclogin.test.mjs`, da_xn25dqg6).
 
 A web test that opens on a first visit's tabs takes `home: ON_COLLECT` (`support/app.mjs`), read from the app's `FIRST_TABS`
 (`layout/firstTabs.ts`), and on the day strip as a tab of its own `ON_DAYVIEW`: never a list of tab names of its own (da_0ccbux5q).
+It takes `withApp` for that: `sharedApp`'s `solo`, `room` and `fresh` close every root tab but `main`, whatever `home:` named (da_rls053ol).
+
+A web test that needs the page's tick (`tenSeconds`, `minute`) after `app.clock.forward` dispatches `visibilitychange` on `document`: the
+tick's timer is a real one, up to 10 s later, unless the app is opened with `holdTimers` (`forward` in `nowfollow.test.mjs`, da_xrp4pjsc).
+
+What a build variable gates is tested in `kept-build.test.mjs`, which already serves a second real build, with no levers and no Dropbox
+key. Enter by `/v/<version>/` and the bar: a deep link there falls back to the root's build (da_ojulvumx).
 
 A web test that keeps the database worker's queue busy asks with a new argv each time: `run.ts` answers a pane read
 already out, or kept from before, on the main thread, and the worker never sees it (`syncfirefox.test.mjs`, da_cnxxgkab).
@@ -139,6 +159,12 @@ by `#[path]` (`sync_net/vault.rs`, OneDrive's Graph fake): no feature or crate c
 
 A sync_net test whose served copy prints to stderr after it is up keeps `up()`'s reader: `let (_runs, _says) = up(&a)`.
 Dropping it (`_`) closes the pipe, and the server's next `eprintln!` ends its session, «stream finished early» (da_0umsppw4).
+
+A test of several sync peers bounds the ops or bytes sent, not only that the copies converge: a catch-up sent several times over
+converges too (`sent_in`, `sync_net/catch_up.rs`, da_vyivb6v4).
+`a_big_import_reaches_a_slow_copy_without_sending_it_many_times` sends more or less by how the box's timing cuts its sessions, and its bound
+moves with them: one pass or one red says little. Run it several times beside its base with `--nocapture`, and compare what each
+run was sent with that run's own bound (da_54x0fjo2).
 
 A test step in ci.yml's `cargo` and `web` jobs runs its suite under `scripts/first-red.mjs` with `RED_TOKEN` (which it keeps from the
 tests): at the first `not ok` or nextest `FAIL` it posts `ci/first-red` on the head, naming the test, while the run goes

@@ -283,7 +283,8 @@ writing it down.
     followed by a refresh, exactly as typing is (da-6918 — a silent `run` cost a false bug
     report on 2026-09-11). `runQuiet` / `runQuietLine` are the exception and say so: the seam
     alone, nothing on the page moves, which is what the harness's `app.run` binds to so that a
-    test can seed and read without disturbing what it is about to assert.
+    test can seed and read without disturbing what it is about to assert. `$fields` (kinds, state
+    colors) stays as it was too: call `app.redraw()` after seeding when what you read is drawn from it (da_klr7u6jb).
 14. **Never assert a delta** ("more rows than before"): assert the thing itself — the count, the
     position, the text. A delta-blind probe cannot see output identical to what was there.
 15. **A browser leg whose browser cannot be launched is skipped with its reason**, never failed:
