@@ -5,6 +5,21 @@ import assert from 'node:assert/strict';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
+/** The sync worker: each dial is `answer`ed, or fails with what it throws. */
+let answer;
+globalThis.Worker = class {
+	postMessage({ id, addr }) {
+		queueMicrotask(() => {
+			let data;
+			try {
+				data = { id, ok: true, value: answer(JSON.parse(addr).id) };
+			} catch (e) {
+				data = { id, ok: false, error: e.message };
+			}
+			this.onmessage({ data });
+		});
+	}
+};
 const { dialWords, endedWords, logged, logText, servedWords, shown, LEVELS } = await import('../src/lib/syncLog.ts');
 const { Leader } = await import('../src/lib/sync.ts');
 
@@ -16,6 +31,8 @@ const report = { id: 'p', label: 'phone', sent: 0, got: 0, conflicts: 0, verifie
 function leader() {
 	const l = new Leader('datum');
 	l.refresh = async () => {};
+	// Its post sets a minute's timer, which node would wait for.
+	l.post = () => {};
 	l.peers = [{ endpoint: 'p', label: 'phone', addr: '{}' }];
 	return l;
 }
@@ -44,6 +61,45 @@ test('a member not reached is no failure, and says why, where it was looked for 
 		text: 'laptop: not reached\nretrying within 30 s\ntimed out: 5 s\ntried https://relay.example/',
 		failure: false
 	});
+});
+
+test('members not reached are said once an absence at INFO, and their retries move one line each at DEBUG (da_l5qo86sb)', async (t) => {
+	t.mock.timers.enable({ apis: ['Date'], now: 0 });
+	const l = leader();
+	const ids = ['a', 'b', 'c', 'd', 'e'];
+	l.endpoint = 'here';
+	l.peers = ids.map((id) => ({ endpoint: id, label: `copy ${id}`, addr: JSON.stringify({ id, addrs: [{ Relay: `https://${id}.example/` }] }) }));
+	const up = new Set();
+	answer = (id) => {
+		if (!up.has(id)) throw new Error(`could not reach ${id}: timed out`);
+		return { ...report, id, label: `copy ${id}` };
+	};
+	const round = async () => {
+		t.mock.timers.tick(30_000);
+		await l.push(true);
+		await Promise.all(l.busy.values());
+	};
+	const info = () => shown(l.log, 'INFO').map((x) => x.text);
+	const said = (id) => `copy ${id}: not reached\nretrying within 30 s\ntimed out\ntried https://${id}.example/`;
+	for (let i = 0; i < 3; i++) await round();
+	assert.deepEqual(info(), ids.map(said));
+	const failures = () => l.log.filter((x) => x.level === 'DEBUG' && x.text.startsWith('could not reach')).map((x) => [x.text, x.at]);
+	assert.deepEqual(failures(), ids.map((id) => [`could not reach ${id}: timed out`, 90_000]));
+	assert.equal(l.log.length, 15, 'at DEBUG a member is its dial, its failure and its INFO line');
+
+	up.add('c');
+	await round();
+	assert.deepEqual(info(), [...ids.map(said), 'copy c: caught up']);
+	up.delete('c');
+	for (let i = 0; i < 2; i++) await round();
+	assert.deepEqual(info(), [...ids.map(said), 'copy c: caught up', said('c')]);
+	// Its earlier absence keeps its own line and time.
+	assert.deepEqual(failures().filter(([text]) => text.includes(' c:')).map(([, at]) => at), [90_000, 180_000]);
+
+	// A session that kept changes back is a WARN line, with no INFO line between the two absences.
+	l.done('c', { ...report, id: 'c', label: 'copy c', held: 1, held_why: 'its spec' });
+	await round();
+	assert.equal(info().filter((text) => text === said('c')).length, 3);
 });
 
 test('a failure says what failed, with whom, and what happens next; a refusal, whom and why', () => {

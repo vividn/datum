@@ -65,7 +65,7 @@
 	with a passkey] and [Create an account], or «Signed in» and [Sign out], which opens SignOut.svelte in a modal.
 	The device line's «sync logs» turns the widget into what the sync said, oldest first and the newest at the bottom, kept in view as a
 	terminal keeps it while the reader is there (da_bsmmmbz9): each session's end,
-	each failure, the relay's changes and why, the endpoint's start failing (`SyncState.log`), as much as the level
+	each failure, a member not reached once an absence (da_l5qo86sb), the relay's changes and why, the endpoint's start failing (`SyncState.log`), as much as the level
 	chosen beside Copy shows (`LEVELS`, #lib/syncLog.ts), a red «!» on the
 	button while an error is under 15 minutes old. vividn, 2026-12-14: «remove showing logs about relay etc, in
 	the relay connectivity section». Bottom, for a database in a chain,

@@ -16,14 +16,19 @@ export interface SyncLogLine {
 	level: SyncLevel;
 	error?: boolean;
 	trouble?: 'broken' | 'relay' | 'session';
+	/** The dials it is one of: a member's, since its last session (da_l5qo86sb). */
+	dials?: string;
 }
 /** The lines a database's logs keep of each level, for the page's life: no level's push out another's. */
 const LOG_LINES = 200;
 
-/** `log` with `line`: its level's last line again only moves its time, so a peer offline at every push is one line. */
+/**
+ * `log` with `line`: its level's last line again only moves its time. A dial's moves its own earlier one, whatever
+ * came between, so several members offline at every pull are a line each (da_l5qo86sb).
+ */
 export function logged(log: SyncLogLine[], line: SyncLogLine): SyncLogLine[] {
 	const same = log.filter((l) => l.level === line.level);
-	const last = same.at(-1);
+	const last = line.dials ? same.find((l) => l.dials === line.dials && l.text === line.text) : same.at(-1);
 	const gone = last?.text === line.text ? last : same.length >= LOG_LINES ? same[0] : undefined;
 	return [...log.filter((l) => l !== gone), line];
 }

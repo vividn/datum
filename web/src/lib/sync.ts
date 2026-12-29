@@ -495,6 +495,8 @@ export class Leader {
 	private readonly times = new Map<string, SyncTimes>();
 	/** The peers whose last session failed: their next is logged, quiet or not. */
 	failedLast = new Set<string>();
+	/** The peers said not reached since their last session: their retries say it at DEBUG alone (da_l5qo86sb). */
+	away = new Set<string>();
 	/** The relay `sync relay` set for this copy, as last read (da-yts41); and the one its endpoint is bound through. */
 	relayUrl?: string;
 	through?: string;
@@ -634,7 +636,8 @@ export class Leader {
 		if (this.busy.has(p.endpoint)) return void this.again.add(p.endpoint);
 		let ended = () => {};
 		this.busy.set(p.endpoint, new Promise((r) => (ended = r)));
-		this.note(`dialing ${p.label}\n${tried(p.addr)}`, 'DEBUG');
+		const dials = `${p.endpoint} ${this.seen.get(p.endpoint) ?? ''}`;
+		this.note(`dialing ${p.label}\n${tried(p.addr)}`, 'DEBUG', undefined, dials);
 		try {
 			this.done(p.endpoint, await ask<SyncReport>(this.db, { op: 'dial', addr: p.addr, asked }));
 		} catch (e) {
@@ -644,7 +647,9 @@ export class Leader {
 			// session with this copy already syncs it there: no alarm (da-yts41).
 			// The address tried, so a member never reached says where it was looked for (da_0qytjlc9).
 			const { message, busy } = e as Error & { busy?: boolean };
-			this.noteEnd(dialWords(p.label, message, !!busy, tried(p.addr), AGAIN), message);
+			const away = !busy && !fails(message);
+			this.noteEnd(dialWords(p.label, message, !!busy, tried(p.addr), AGAIN), message, dials, away && this.away.has(p.endpoint));
+			if (away) this.away.add(p.endpoint);
 			this.failedLast.add(p.endpoint);
 		} finally {
 			this.busy.delete(p.endpoint);
@@ -767,16 +772,16 @@ export class Leader {
 	}
 
 	/** A line for the logs, an error where it is a `trouble`. */
-	note(text: string, level: SyncLevel, trouble?: SyncLogLine['trouble']): void {
-		this.log = logged(this.log, { at: Date.now(), text, level, error: trouble && true, trouble });
+	note(text: string, level: SyncLevel, trouble?: SyncLogLine['trouble'], dials?: string): void {
+		this.log = logged(this.log, { at: Date.now(), text, level, error: trouble && true, trouble, dials });
 		this.post();
 	}
 
-	/** A session that did not go through: a failure, or a copy busy or offline, whose own `error` is for a debugger. */
-	noteEnd({ text, failure }: Ended, error: string): void {
+	/** A session that did not go through: a failure, or a copy busy or offline, whose own `error` is for a debugger; `said`: all there is to say again. */
+	noteEnd({ text, failure }: Ended, error: string, dials?: string, said = false): void {
 		if (failure) this.failed = text;
-		else this.note(error, 'DEBUG');
-		this.note(text, failure ? 'ERROR' : 'INFO', failure ? 'session' : undefined);
+		else this.note(error, 'DEBUG', undefined, dials);
+		if (!said) this.note(text, failure ? 'ERROR' : 'INFO', failure ? 'session' : undefined, failure ? undefined : dials);
 	}
 
 	/** An apply moved on, `done` over every session open; undefined once it is over. */
@@ -802,6 +807,7 @@ export class Leader {
 	done(id: string, report: SyncReport): void {
 		this.seen.set(id, Date.now());
 		this.errors.delete(id);
+		this.away.delete(id);
 		// One that refused ops or left some waiting kept them back, which the pane says (da_immyclv1).
 		const kept = !!(report.refused_why || report.held_why);
 		this.failed = kept ? endedWords(report) : undefined;
