@@ -397,18 +397,22 @@ describe('a place on a phone', () => {
 		});
 	});
 
-	test('it is kept at once, across a reload (da_i6mpb36b)', async () => {
+	test('a reload keeps it while it is in front, and closes it once it is left (da_t8tn2xum)', async () => {
 		await phone.solo(async (app) => {
 			const { page } = app;
 			await openPlace(page, 'sync');
 			assert.deepEqual(await italic(page), []);
 			await until(() => openList(page), (l) => l?.names.join() === 'main,sync' && l.active === 1);
-			// Kept, it is a tab like any other: leaving it leaves it where it is.
-			await rootTab(page, 'main').click();
 			await app.reload();
+			await until(() => shown(page), (t) => t === 'sync');
 			assert.deepEqual(await rootTabs(page), ['main', 'sync']);
 			await openPlace(page, 'sync');
 			assert.deepEqual(await rootTabs(page), ['main', 'sync'], 'opening it again made a second');
+			await rootTab(page, 'main').click();
+			// Left only once the slide lands: a reload before that finds it still in front (da_qlyrggg3).
+			await until(() => openList(page), (l) => l?.names.join() === 'main');
+			await app.reload();
+			assert.deepEqual(await rootTabs(page), ['main']);
 		});
 	});
 
