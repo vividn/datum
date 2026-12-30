@@ -1,7 +1,10 @@
 //! scripts/name-guard.py (da-r6o39) against a fixture repo: a NAME_GUARD
 //! entry the PR adds — in a line, a commit, its title or body — fails, and
-//! one it only removes passes. The entry is a made-up word.
+//! one it only removes passes. The entry is a made-up word. Every run posts its one
+//! `ci/name-guard` status to a socket standing in for the forge (da_pf0r4cc9).
 
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -73,11 +76,46 @@ impl Repo {
         assert!(cmd.status().unwrap().success());
     }
 
-    /// Runs the guard against `base`, with `pr` as the forge's PR object.
+    /// Runs the guard against `base`, with `pr` as the forge's PR object, and
+    /// holds it to one status, a fixed sentence that agrees with its verdict.
     fn guard(&self, guard: &str, pr: Option<&str>) -> (bool, String) {
+        let forge = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/statuses/abc", forge.local_addr().unwrap());
+        let taker = std::thread::spawn(move || {
+            let body = take_post(&forge);
+            forge.set_nonblocking(true).unwrap();
+            (body, forge)
+        });
+        let (ok, text) = self.run(guard, pr, &url);
+        assert!(!text.contains("::warning::"), "{text}");
+        let (body, forge) = taker.join().unwrap();
+        assert!(forge.accept().is_err(), "a second post");
+        let (state, says) = if ok {
+            ("success", "no guarded word was found")
+        } else if text.contains("::error::NAME_GUARD") {
+            ("failure", "the word list has a fault")
+        } else {
+            ("failure", "a guarded word was found")
+        };
+        assert_eq!(
+            body,
+            format!(
+                r#"{{"state": "{state}", "context": "ci/name-guard", "description": "{says}", "target_url": "http://run/7"}}"#
+            )
+        );
+        (ok, text)
+    }
+
+    /// Runs the guard, posting to `url`.
+    fn run(&self, guard: &str, pr: Option<&str>, url: &str) -> (bool, String) {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/name-guard.py");
         let mut cmd = self.cmd("python3");
-        cmd.arg(script).arg("base").env("NAME_GUARD", guard);
+        cmd.arg(script)
+            .arg("base")
+            .env("NAME_GUARD", guard)
+            .env("RED_STATUSES", url)
+            .env("RED_TARGET", "http://run/7")
+            .env("TOKEN", "t");
         if let Some(pr) = pr {
             self.write(".git/pr.json", pr);
             cmd.arg(self.0.join(".git/pr.json"));
@@ -94,6 +132,28 @@ impl Repo {
         );
         (out.status.success(), text)
     }
+}
+
+/// The body of the next post, answered 201.
+fn take_post(forge: &TcpListener) -> String {
+    let mut r = BufReader::new(forge.accept().unwrap().0);
+    let mut len = 0;
+    loop {
+        let mut h = String::new();
+        r.read_line(&mut h).unwrap();
+        if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+            len = v.trim().parse().unwrap();
+        }
+        if h == "\r\n" {
+            break;
+        }
+    }
+    let mut body = vec![0; len];
+    r.read_exact(&mut body).unwrap();
+    r.into_inner()
+        .write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    String::from_utf8(body).unwrap()
 }
 
 /// The guard fails and its whole log is `places`, one a row, between the count
@@ -264,5 +324,19 @@ fn a_word_after_a_form_feed_or_a_carriage_return_fails() {
         repo.write("new.txt", &format!("a{end}said {WORD} hi\n"));
         repo.commit("ann@example.com", "cy@example.com", "adds a file");
         fails_with(&repo, None, &["a line of the diff"]);
+    }
+}
+
+#[test]
+fn a_failed_post_warns_and_leaves_the_verdict() {
+    let repo = Repo::new("no-forge");
+    for (title, clean) in [("t", true), (WORD, false)] {
+        let pr = format!(r#"{{"title":"{title}","body":""}}"#);
+        let (ok, text) = repo.run(GUARD, Some(&pr), "http://127.0.0.1:1/statuses/abc");
+        assert_eq!(ok, clean, "{text}");
+        assert!(
+            text.contains("::warning::could not post ci/name-guard"),
+            "{text}"
+        );
     }
 }

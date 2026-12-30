@@ -13,16 +13,37 @@ prints no match, line, file, sha or entry's number, only the kind of place, once
 however often it is hit: a PR's author reads the log, and could otherwise learn
 the entries by guessing, a guess a line, a file or a commit. An empty or unset
 NAME_GUARD fails, as a guard with nothing to look for examined nothing.
+
+The outcome is also posted as the status `ci/name-guard` at the PR's head
+(RED_STATUSES, RED_TARGET and TOKEN in the env), so the cannery can notice
+somebody trying words (da_pf0r4cc9). It matches the sentences below: change them
+there too. A failed post only warns.
 """
 import json
 import os
 import re
 import subprocess
 import sys
+import urllib.request
+
+CLEAN = "no guarded word was found"
+FOUND = "a guarded word was found"
+BROKEN = "the word list has a fault"
 
 
 def git(*args):
     return subprocess.run(["git", *args], check=True, stdout=subprocess.PIPE).stdout.decode("utf-8", "replace")
+
+
+def post(outcome):
+    try:
+        body = {"state": "success" if outcome == CLEAN else "failure", "context": "ci/name-guard",
+                "description": outcome, "target_url": os.environ["RED_TARGET"]}
+        urllib.request.urlopen(urllib.request.Request(
+            os.environ["RED_STATUSES"], data=json.dumps(body).encode(), method="POST",
+            headers={"Authorization": f"token {os.environ['TOKEN']}", "Content-Type": "application/json"}), timeout=20).close()
+    except Exception as e:  # whatever it is, the verdict stands
+        print(f"::warning::could not post ci/name-guard ({type(e).__name__})")
 
 
 def main(argv, guard):
@@ -32,10 +53,10 @@ def main(argv, guard):
             entries.append(re.compile(e, re.IGNORECASE))
         except re.error:
             print("::error::NAME_GUARD holds an entry that is not a valid regex")
-            return 1
+            return BROKEN
     if not entries:
         print("::error::NAME_GUARD secret missing")
-        return 1
+        return BROKEN
     print(f"name guard: read {len(entries)} entries")
     found = set()
 
@@ -72,10 +93,12 @@ def main(argv, guard):
         print(where)
     if found:
         print("::error::name guard: each kind of place above holds a NAME_GUARD entry; if you can't find it, ask a maintainer")
-        return 1
+        return FOUND
     print("name guard: no entry found")
-    return 0
+    return CLEAN
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv, os.environ.get("NAME_GUARD", "")))
+    outcome = main(sys.argv, os.environ.get("NAME_GUARD", ""))
+    post(outcome)
+    sys.exit(outcome != CLEAN)
