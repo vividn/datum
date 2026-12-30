@@ -177,7 +177,7 @@
 		userArgv,
 		wipeArgv
 	} from '#lib/calls.ts';
-	import { browserDeviceName, deviceName, setDeviceName, setUsername, username } from '#lib/clientId.ts';
+	import { browserDeviceName, deviceName, owedNames, setDeviceName, setOwedNames, setUsername, username, type Owed } from '#lib/clientId.ts';
 	import { act } from '#lib/act.ts';
 	import { clockSecondsLabel, dateLabel, localTime, now } from '#lib/clock.ts';
 	import { LEVELS, logText, shown, type SyncLevel } from '#lib/syncLog.ts';
@@ -222,8 +222,9 @@
 	 * not read as this one, and `relay` this copy's iroh relay once typed, empty for n0's: untyped, it is never written.
 	 */
 	let edit = $state<{ name: string; user: string; was: string; relay?: string } | null>(null);
-	/** A save some chain was not told of, and whether it renamed: the settings open on it again, and Save stays, until every chain is told (da_zl4dhrg5). */
-	let owed = $state.raw<{ name: string; user: string; was: string; renamed: boolean } | null>(null);
+	/** The chains a save has not told: the settings open on what is kept, and Save stays, until every one is, across a reload too (da_zl4dhrg5, da_egdkmpso). */
+	let owed = $state.raw<Owed | null>(browser ? owedNames() : null);
+	const owe = (to: Owed | null) => setOwedNames((owed = to));
 	/**
 	 * The last share (da-48kc3): its ticket (the code), join link, QR, until
 	 * when it works, its invite's id, whether it names this device's relay,
@@ -742,9 +743,10 @@
 	const saveSettings = (e: NonNullable<typeof edit>) =>
 		doing(async () => {
 			const [name, user, relay] = [e.name.trim(), e.user.trim(), e.relay?.trim()];
-			const [renamed, told] = [!!owed?.renamed || name !== e.was.trim(), !!owed || user !== kept.user];
+			const changed = name !== e.was.trim() || user !== kept.user;
+			const renamed = !!owed?.renamed || name !== e.was.trim();
 			// Listed here, before anything is kept: `dbs` is empty until the first read ends (da_norae6nv).
-			const all = renamed || told ? await databases() : [];
+			const all = changed || owed ? (await databases()).filter((db) => changed || owed?.dbs.includes(db)) : [];
 			if (relay !== undefined && relay !== (cur.relay ?? '')) {
 				ok(await syncAct(db, relayArgv(relay || null)));
 				// Held as written, so the sheet opened again before the next read shows it.
@@ -755,17 +757,22 @@
 			if (renamed) setDeviceName(name);
 			kept = { name: deviceName(), user: username() };
 			// Kept first, since the CLI is handed both from there; one chain's failure keeps no other from being told.
+			// All are owed until told, so a reload midway forgets none.
 			const untold: string[] = [];
+			let left = all;
+			const oweLeft = () => owe(left.length ? { renamed, dbs: left } : null);
+			oweLeft();
 			for (const db of all)
 				try {
 					const [d] = await readSync([db]);
 					if (d.unread) throw new Error(d.unread);
 					if (d.this) ok(await syncAct(db, !renamed ? userArgv(user) : name ? renameArgv(name) : unsetRenameArgv()));
+					left = left.filter((other) => other !== db);
+					oweLeft();
 				} catch (e) {
 					untold.push(`${db} (${(e as Error).message})`);
 				}
-			owed = untold.length ? { name, user, was: e.was, renamed } : null;
-			if (owed) throw new Error(`Not told yet, Save tries again: ${untold.join(', ')}`);
+			if (untold.length) throw new Error(`Not told yet, Save tries again: ${untold.join(', ')}`);
 			edit = null;
 		});
 
@@ -1333,7 +1340,10 @@
 				disabled={busy}
 				aria-label="sync settings"
 				title="sync settings"
-				onclick={() => (edit = owed ? { name: owed.name, user: owed.user, was: owed.was } : { name: named, user: kept.user, was: named })}>⚙</button
+				onclick={() => {
+					const name = owed?.renamed ? kept.name : named;
+					edit = { name, user: kept.user, was: name };
+				}}>⚙</button
 			>
 			<!-- What the sync said (da_xjct6cm1), a red «!» while an error is under 15 minutes old; the guide is the Help place's. -->
 			<button type="button" class="info open-logs" use:act={'show'} onclick={() => ((logsOpen = true), (copied = ''))}
@@ -1405,7 +1415,8 @@
 							<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => pause(cur as DbSync)}>{cur.paused ? 'Resume sync' : 'Pause sync'}</button>
 						{/if}
 					</div>
-					{#if failure}<p class="failure selectable" role="alert">{failure}</p>{/if}
+					{#if failure}<p class="failure selectable" role="alert">{failure}</p>
+					{:else if owed && !busy}<p class="failure selectable" role="alert">Not told yet, Save tries again: {owed.dbs.join(', ')}</p>{/if}
 				</form>
 			</Sheet>
 		{/if}

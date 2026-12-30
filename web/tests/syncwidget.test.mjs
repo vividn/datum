@@ -523,7 +523,12 @@ describe('the sync widget', () => {
 				await gear.click();
 				assert.equal(await edit.getByLabel(label).inputValue(), text);
 				assert.ok(await save.isEnabled());
-				await page.evaluate(() => (window.__fail = false));
+				// So it is after a reload, which also ends the failure (da_egdkmpso).
+				await app.reload();
+				await gear.click();
+				assert.equal(await edit.getByLabel(label).inputValue(), text);
+				assert.ok(await save.isEnabled());
+				assert.match(await edit.getByRole('alert').innerText(), /Save tries again: work$/);
 				assert.equal(await said('home'), text);
 				assert.notEqual(await said('work'), text);
 				await save.click();

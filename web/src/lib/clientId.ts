@@ -93,6 +93,24 @@ export const deviceName = (): string => kept(DEVICE_NAME_KEY);
 
 export const setDeviceName = (name: string): void => keep(DEVICE_NAME_KEY, name);
 
+const OWED_KEY = 'datum-name-owed';
+
+/**
+ * The databases whose chains are still to be told the name and username kept here, and whether that is a rename
+ * (da_egdkmpso). Kept, not read off the chains: another device may rename this one, so a label that differs is no sign.
+ */
+export type Owed = { renamed: boolean; dbs: string[] };
+
+export function owedNames(): Owed | null {
+	try {
+		return JSON.parse(kept(OWED_KEY) || 'null') as Owed | null;
+	} catch {
+		return null;
+	}
+}
+
+export const setOwedNames = (owed: Owed | null): void => keep(OWED_KEY, owed ? JSON.stringify(owed) : '');
+
 /** The first of `pairs` whose key `ua` holds: its name. */
 const first = (ua: string, pairs: [string, string][]): string | undefined => pairs.find(([k]) => ua.includes(k))?.[1];
 
