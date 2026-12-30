@@ -1402,6 +1402,28 @@ fn now_reads_no_flag_as_a_fields_state_or_last_event() {
     );
 }
 
+/// da_jkyqxdi6: a moment field never ignored is left out of plain `now` and
+/// listed by `-A`, and both help pages send its reader to `-A`.
+#[test]
+fn now_lists_a_moment_field_under_all_alone_as_help_says() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = dir.path().join("now-moment.db");
+    run_datum(&db, &[], &["moment", "walk", "-y", "-t", "10:00"]);
+    run_datum(&db, &[], &["change", "mood", "good", "-y", "-t", "10:00"]);
+
+    let plain = run_datum(&db, &[], &["now", "--bare"]);
+    assert!(plain.contains("mood") && !plain.contains("walk"), "{plain}");
+    let all = run_datum(&db, &[], &["now", "-A", "--bare"]);
+    assert!(all.contains("mood") && all.contains("walk"), "{all}");
+
+    let help = run_datum(&db, &[], &["help", "now"]);
+    let line = help.lines().find(|l| l.contains("datum now -A"));
+    assert!(line.is_some_and(|l| l.contains("stateless")), "{help}");
+    let help = run_datum(&db, &[], &["help", "track"]);
+    assert!(help.contains("holds a state"), "{help}");
+    assert!(help.contains("`datum now -A`"), "{help}");
+}
+
 /// da-k1q9o: an occur field is tracked but holds no state, so `now` says
 /// that and not «No tracked fields»; the `datum track` advice is for a
 /// database whose every field is ignored. The band is drawn either way.

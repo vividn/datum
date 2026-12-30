@@ -1057,22 +1057,23 @@ const IDS_FLAGS: &[FlagSpec] = &[
 // ---------------------------------------------------------------------------
 
 const NOW_INTRO: &str = "\
-Now says where things stand: each tracked field's state at this moment,
-then the last hour drawn as a band below it.
+Now says where things stand: the state each tracked field holds at this
+moment, then the last hour drawn as a band below it.
 
   datum now                           the states, then the band
   datum now --context 3h              the band three hours long
   datum now --bare                    the states alone
-  datum now -A                        ignored fields too, dimmed
+  datum now -A                        the off, stateless and ignored too
   datum now mood,work                 these two, whatever they hold
 
-A change field shows its state, an on/off field «on». An
-moment field holds no state, so it shows in the band alone. With nothing to
-list, now says which emptiness it is: no tracked field, every field
+A change field shows its state, an on/off field «on». One that is off is
+left out, and so is a moment field, which holds no state and shows in the
+band alone; `-A` lists both, dimmed, and the ignored fields. With nothing
+to list, now says which emptiness it is: no tracked field, every field
 ignored, or no tracked field holding a state now.
 ";
 
-const NOW_BODY: &str = "USAGE:\n  datum now [FIELD,...] [-A] [--bare] [--context DUR] [-w] [--no-color] [--width N]\n\n  -A           Show ignored fields too (dim)\n      --bare   Suppress the terminal nowview band; only show the state list\n      --context DUR   How long the band is (default 1h, 0 none; half either side of -t)\n  -w, --watch  Draw again on every change, and each minute\n      --no-color   Disable ANSI color in the nowview band\n      --width N    Fit the list and the band to N columns, 0 for an unlimited\n                   list (default: the terminal's width; piped, the list\n                   unlimited)\n";
+const NOW_BODY: &str = "USAGE:\n  datum now [FIELD,...] [-A] [--bare] [--context DUR] [-w] [--no-color] [--width N]\n\n  -A           List every field: the off, the stateless (a moment\n               field) and the ignored too, dimmed\n      --bare   Suppress the terminal nowview band; only show the state list\n      --context DUR   How long the band is (default 1h, 0 none; half either side of -t)\n  -w, --watch  Draw again on every change, and each minute\n      --no-color   Disable ANSI color in the nowview band\n      --width N    Fit the list and the band to N columns, 0 for an unlimited\n                   list (default: the terminal's width; piped, the list\n                   unlimited)\n";
 
 const GET_BODY: &str = "USAGE:\n  datum get <ID_OR_SLUG[,ID_OR_SLUG]...> [--pretty]\n  datum get <ID_OR_SLUG>::<NAME>[,<ID_OR_SLUG>::<NAME>]...\n  datum get <ID_OR_SLUG>::<REF>[::<REF>]...::<NAME>\n  datum get <FIELD>::[<KEY>]\n  datum get <FIELD> --backlinks\n\nA comma list prints each entry in the order given (`--pretty` and `--show json`\ntoo). An id that does not resolve is named on stderr after the documents that\ndid, and the command exits 1.\n\n`<id>::<name>` prints one value of the entry alone on stdout, for scripts:\n  datum get di91z::hid       the full 12-char hid\n  datum get di91z::state     the whole state\n  datum get di91z::.title    state.title (the `.key` shorthand of data entry)\n  datum get di91z::priority  a data key\nA name is resolved in this order: an entry column (hid, slug, field, verb,\nstate, dur, following_state, data, at, create_time, modify_time, …)\nalways means the column; `.x.y` walks the state; anything else walks data.\nA string prints bare, an object or array as compact JSON. A missing or null\nvalue exits 1 with a message on stderr; an empty string prints an empty line\nand exits 0. A path splits on `.` as data entry does. `::name` alone reads\n`_LAST`: the entry or entries the last command wrote or printed, a `get`\nincluded. After a command that touched several, `::name` refuses, listing\nthem: name one as `<id>::<name>`. A comma list prints one value per line\nand takes only `<id>::<name>` pieces; `--show` and `--pretty` do not apply.\n\n`::state::<name>` follows the state (or following_state) to the entry it\nrefers to and reads <name> there, in the same order: di91z::state::class\nreads class from issue_state:queued. A state `field:id`, no space at the `:`, is that slug; any\nother refers through the spec's state lookup field. Hops chain\n(`::state::state::x`, at most 8). A data key hops too, when its value is a\nreference: `ref://<slug>`, or a bare slug on a key the spec types `ref` —\ndi91z::needs::title. A value that refers to nothing, an array, a missing\nentry or a loop exits 1 naming it.\n\n`<field>::` prints the field's RECORD as compact JSON: `state`, its state now\n(`datum now`'s, not its newest entry's), and each data key from the latest\nof its entries carrying it, in time order (a timeless entry at its create\ntime). A key set to null is cleared. That is JSON Merge Patch (RFC 7396): a\nlist is replaced whole. `comment` gathers every comment with its entry's\ntime instead, and a null one clears none. `<field>::<key>` prints one key\nof the record, and a name it lacks (hid, at, …) the newest entry's.\nA reference to a record, `ref://<field>::`, hops to that record.\n\n`<field> --backlinks` prints each record that refers to the field's, one a\nline: its field, then the keys holding the reference, comma-separated.\n\nStructured states (objects with `id` and other fields) render as an `{id}`\nchip on the main info line, with sub-fields broken out on a state second\nline below. Parallel states wrap in `[ … ]` with one inner state per line.\nThe per-entry data block follows the same alignment convention — keys are\nright-aligned so their trailing `:` shares a column when the block goes\nmultiline.\n";
 
@@ -2104,8 +2105,9 @@ its own.
   datum track mood --kind change --add-state good --add-state bad
                                       `datum good` changes mood to good
 
-A field does not need it to be seen: every field you have logged is in
-`datum now` already. Tracking gives a field its kind, not its place.
+A field does not need it to be seen: `datum now` lists every logged field
+that holds a state, and `datum now -A` every one. Tracking gives a
+field its kind, not its place.
 ";
 
 const SPEC_INTRO: &str = "\
