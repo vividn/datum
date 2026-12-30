@@ -892,13 +892,23 @@ pub fn nowview_config(
         geom.time_axis_height
     };
 
-    let day_height = if across > 0.0 {
-        // Use the requested extent as the per-day band, leaving room for
-        // axis + margins. Floor at a sensible minimum so labels stay
-        // readable.
-        (across - 2.0 * geom.margin - time_axis_height - clock_axis_height).max(50.0)
+    // The SVG is the height asked, however short, or a pane cuts off its
+    // lowest lanes (da_ta2kagpp). The band thins, the labels at their size
+    // (da-un684), until the relative axis's strip would leave it under half
+    // of `BAND`: that strip is then its line alone. Down the page the band
+    // keeps `BAND` across.
+    const BAND: f64 = 50.0;
+    let (time_axis_height, day_height) = if across > 0.0 {
+        let room = across - 2.0 * geom.margin - clock_axis_height;
+        let strip = if vertical || room - time_axis_height >= BAND / 2.0 {
+            time_axis_height
+        } else {
+            time_axis_height.min(1.0)
+        };
+        let least = if vertical { BAND } else { 1.0 };
+        (strip, (room - strip).max(least))
     } else {
-        DEFAULT_DAY_HEIGHT
+        (time_axis_height, DEFAULT_DAY_HEIGHT)
     };
 
     DayviewConfig {
@@ -1056,6 +1066,33 @@ mod config_tests {
         let cfg = nowview_config(Vec::new(), 0, 0, None, &geom);
         // Less both axis strips: the relative one and the clock's (da-b9glf).
         assert_eq!(cfg.day_height, 300.0 - 4.0 - 22.0 - 22.0);
+    }
+
+    /// da_ta2kagpp: a phone's 44px pane was handed an 84px picture, and cut
+    /// off its lowest lanes. The band thins, then the foot's axis strip goes, whole.
+    #[test]
+    fn a_short_nowview_is_the_height_asked() {
+        for (height, strip, band) in [
+            // With room for both strips and a 50px band, as it always was.
+            (100.0, 15.0, 66.0),
+            (84.0, 15.0, 50.0),
+            (75.0, 15.0, 41.0),
+            (59.0, 15.0, 25.0),
+            (44.0, 1.0, 24.0),
+            (30.0, 1.0, 10.0),
+        ] {
+            let geom = NowviewGeometry {
+                height,
+                ..NowviewGeometry::default()
+            };
+            let cfg = nowview_config(Vec::new(), 0, 0, None, &geom);
+            assert_eq!(
+                (cfg.time_axis_height, cfg.day_height),
+                (strip, band),
+                "{height}"
+            );
+            assert_eq!(crate::dayview::compute_dayview(&cfg).height, height);
+        }
     }
 
     /// da-9g3bf: the now strip is a sliver, the same share of the plot

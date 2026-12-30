@@ -30,8 +30,8 @@
 // scales. The collect widget: one row, as tall as the «Track +» it began
 // with (33px; a field's button is no taller, da-y6jfb), plus padding. The aliases list: three of its lines
 // (18.4px each) plus padding, 72px. The input widget: its prompt row
-// (36.4px) and one document line of receipt (21.6px), 58px. nowview: datum draws it no shorter than a 50px band plus its
-// axis, 92px of picture (da-wb2n), plus padding. Widths are where each
+// (36.4px) and one document line of receipt (21.6px), 58px. nowview: a 50px band plus its
+// axes, 92px of picture (da-wb2n), plus padding; in less, datum still draws it whole, its lanes thinner (da_ta2kagpp). Widths are where each
 // stops making sense rather than where it stops rendering: an hour of the
 // strip per 10px, a CLI line, the tail's four columns, four chips. The
 // frame's own chrome is added by the renderer, not counted. One reader

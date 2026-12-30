@@ -304,3 +304,45 @@ test('on each lesson’s tab no two of its fields’ lanes in the nowview overla
 		{ ...PHONE, query: '?db=tutorial' }
 	);
 });
+
+// da_ta2kagpp: the nowview's picture was taller than its pane, which cut off the cake's and the bagel's lanes, so two of
+// three taps vanished. Cut by every ancestor: the nearest that clips, `.picture`, is as tall as the picture.
+for (const [screen, options] of [
+	['390×664, an iPhone 12 under its browser’s bars', PHONE],
+	['390×844', { ...PHONE, viewport: { width: 390, height: 844 }, resize: true }]
+])
+	test(`at ${screen}, each moment tapped in a round is drawn inside what the nowview shows`, async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				await lessonTab(page, 'moment').click();
+				const start = app.clock.at();
+				await page.getByRole('button', { name: 'Start', exact: true }).click();
+				await settled(page, '[data-pane="moment-lesson"]');
+				const fields = ['croissant', 'cake', 'bagel'];
+				for (const [i, field] of fields.entries()) {
+					await app.clock.set(start + 1000 * (i + 1));
+					await page.locator(`[data-pane="moment-fields"] .fields button[data-field="${field}"]`).click();
+					await page.locator(`[data-pane="moment-now"] g.field[data-field="${field}"] .point-fg`).waitFor({ state: 'attached' });
+				}
+				const points = await page.locator('[data-pane="moment-now"] .point-fg').evaluateAll((all) =>
+					all.map((point) => {
+						const { top, bottom, height } = point.getBoundingClientRect();
+						const seen = { top: 0, bottom: innerHeight };
+						for (let el = point.closest('svg.svg').parentElement; el; el = el.parentElement) {
+							const style = getComputedStyle(el);
+							if (style.display === 'contents' || style.overflowY === 'visible') continue;
+							const box = el.getBoundingClientRect();
+							seen.top = Math.max(seen.top, box.top);
+							seen.bottom = Math.min(seen.bottom, box.bottom);
+						}
+						return { field: point.closest('g.field').dataset.field, top, bottom, height, seen };
+					})
+				);
+				assert.deepEqual(points.map((p) => p.field).sort(), [...fields].sort());
+				for (const p of points) assert.ok(p.height > 3 && p.top >= p.seen.top && p.bottom <= p.seen.bottom, `${JSON.stringify(p)} is in sight`);
+				assert.deepEqual(app.errors, []);
+			},
+			{ ...options, query: '?db=tutorial' }
+		);
+	});
