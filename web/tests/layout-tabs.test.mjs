@@ -146,8 +146,11 @@ describe('a tab behind takes no focus and no key', () => {
 			await page.keyboard.type('occur kettle');
 			await page.keyboard.press('Enter');
 			await app.idle();
-			// What was typed ran nowhere; the tail in front may ask again as its
-			// box settles under the tab row, which is no key of this test's.
+			// Only what was typed: two others run here, traced in 20 of 20 runs
+			// (da_95ezok6u). The added tab's bar takes 24px of the tail's box, and
+			// the tail asks for one row fewer SETTLE_MS (resizing.ts) later, often
+			// after the click, which itself runs nothing. And Enter, in layout
+			// mode, keeps the layout, which saves it.
 			const ran = (await seen()).filter((argv) => JSON.stringify(argv).includes('kettle'));
 			assert.deepEqual(ran, [], 'a key reached the tab behind');
 
