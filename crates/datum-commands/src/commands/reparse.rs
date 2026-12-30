@@ -258,8 +258,10 @@ fn replay_side(
     // was logged, and the line does not say which: each key takes the
     // reading the row holds, the first where it holds neither.
     let mut later = BTreeMap::new();
+    let now = base.at_utc(entry.create_time)?;
     let parsed = loop {
-        let err = match parse_log_args(&log_args, action, Some(base.clone()), Some(&later)) {
+        let (base, now) = (Some(base.clone()), Some(now.clone()));
+        let err = match parse_log_args(&log_args, action, base, now, Some(&later)) {
             Ok(parsed) => break parsed,
             Err(err) => err,
         };

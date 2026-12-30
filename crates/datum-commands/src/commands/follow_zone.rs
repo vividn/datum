@@ -19,8 +19,8 @@ use std::io::IsTerminal;
 
 use crate::args::{LogArgs, LogArgsExt};
 use crate::commands::log_core::{
-    build_time_from_flags, compound_field, extract_reserved_columns, log_entry, parse_log_args,
-    parse_reserved_at, resolve_underscore_state, whole_day, written_field,
+    build_time_from_flags, compound_field, extract_reserved_columns, line_now, log_entry,
+    parse_log_args, parse_reserved_at, resolve_underscore_state, whole_day, written_field,
 };
 use crate::commands::question::{is_yes, page, Question};
 
@@ -40,7 +40,7 @@ pub(crate) fn may_name_timezone(args: &LogArgs) -> bool {
 /// the log reads it, at now and so with no need of the instant this zone will
 /// place.
 pub(crate) fn timezone_line(args: &LogArgs, action: Action, db: &Db) -> Option<Option<String>> {
-    let mut parsed = parse_log_args(args, action, None, None).ok()?;
+    let mut parsed = parse_log_args(args, action, None, None, None).ok()?;
     let mut reserved = extract_reserved_columns(&mut parsed.extra_data).ok()?;
     let field = compound_field(
         reserved.field.take().unwrap_or(parsed.field),
@@ -139,10 +139,17 @@ fn read_in(
         full_day: false,
         ..time.clone()
     };
-    let base = build_time_from_flags(&clock, now).ok()?;
+    let clock_now = line_now(&time, now);
+    let base = (build_time_from_flags(&clock, now).ok()).or_else(|| clock_now.clone())?;
     let mut later = BTreeMap::new();
     let parsed = loop {
-        match parse_log_args(args, action, Some(base.clone()), Some(&later)) {
+        match parse_log_args(
+            args,
+            action,
+            Some(base.clone()),
+            clock_now.clone(),
+            Some(&later),
+        ) {
             Ok(parsed) => break parsed,
             Err(err) => {
                 let Some(ParseError::RepeatedTime(readings)) = err.downcast_ref() else {

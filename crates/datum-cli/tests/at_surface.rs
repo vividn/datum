@@ -190,6 +190,59 @@ fn an_at_key_keeps_its_uncertainty_as_the_flag_does() {
     }
 }
 
+/// da_1gnq4u12: `-q` and `-t ±N` shift an `at=` as they shift a `-t`, whether
+/// the key names its day, takes the flags' or is relative itself.
+#[test]
+fn the_flags_shift_an_at_key_as_they_do_a_clock() {
+    let (key, flag) = (dir(), dir());
+    let (key, flag) = (key.path(), flag.path());
+    for (i, (flags, time, rest)) in [
+        ("-q", "2026-10-05T02:30", ""),
+        ("-qq", "2026-10-05T02:30±7m", ""),
+        ("-q", "2026-10-05T02:30:00+02:00", ""),
+        ("-q", "2026-10-05T02:30", "dur=+30m"),
+        ("-q", "2026-10-05T02:30", "wake_time=+30"),
+        ("-t -6", "2026-10-05T02:30", ""),
+        ("-q -D", "2026-10-05T00:02", ""),
+        ("-q -d 2026-10-05", "02:30", ""),
+        ("-q -d 2026-10-05", "00:02", ""),
+        ("-q -d 2026-10-05 -t 18:30", "-10", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let field = format!("r{i}");
+        let line = |time: &[&str]| -> Vec<String> {
+            (["on", &field].into_iter())
+                .chain(flags.split_whitespace())
+                .chain(time.iter().copied())
+                .chain(rest.split_whitespace())
+                .map(String::from)
+                .collect()
+        };
+        let log = |dir: &Path, time: &[&str]| {
+            let line = line(time);
+            ok(dir, &line.iter().map(String::as_str).collect::<Vec<_>>());
+            pretty(dir, &field)
+        };
+        let k = log(key, &[&format!("at={time}")]);
+        let f = log(flag, &["-t", time]);
+        for part in ["at", "state", "data", "dur"] {
+            assert_eq!(k[part], f[part], "{flags} {time} {rest}: {part}");
+        }
+    }
+    assert_eq!(pretty(key, "r0")["at"]["utc"], "2026-10-05T02:25:00Z");
+    // A shift past the calendar is refused, never dropped.
+    let end = "9999-12-29T23:55";
+    for line in [
+        vec!["on", "r", "-t", "+10", &format!("at={end}")],
+        vec!["on", "r", "-t", "+10", "-t", end],
+    ] {
+        let said = refused(key, &line);
+        assert!(said.contains("outside the calendar"), "{said}");
+    }
+}
+
 /// `at=` makes `add`'s first bare word no id, as `occur_time=` does.
 #[test]
 fn at_is_a_time_to_add_as_the_old_name_is() {

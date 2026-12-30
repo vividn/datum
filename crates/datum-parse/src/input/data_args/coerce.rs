@@ -171,6 +171,17 @@ pub(super) fn infer_typed_value(
     is_required: bool,
     compat: Compat,
 ) -> Result<Option<Value>> {
+    // The entry's own time is read from what its flags are; any other key from it.
+    let compat = match path {
+        "at" => Compat {
+            base: compat.now.or(compat.base),
+            ..compat
+        },
+        _ => Compat {
+            time_flags: None,
+            ..compat
+        },
+    };
     // `undefined` / empty → undefined; error if required.
     if value.is_empty() || value.eq_ignore_ascii_case("undefined") {
         if is_required {
@@ -243,11 +254,13 @@ pub(super) fn infer_typed_value(
     // da-johpu: the flags alone are a day and the key alone a shift, of the
     // midnight that day is stored as. So the two are asked as one line, the
     // key one more `-t`.
-    if let (true, Some(flags)) = (path == "at", compat.time_flags) {
+    if let Some(flags) = compat.time_flags {
         let key = parse_time(value, time_ctx(compat));
         if let (Ok(flags), Ok(key)) = (flags.builder_anchored(TimeCtx::now()), key) {
             let names_day = key.date.is_some();
-            let line = flags.with_time_arg(key).shift_needs_clock()?;
+            let line = (flags.with_time_arg(key))
+                .shift_needs_clock()?
+                .in_range(time_ctx(compat))?;
             // da_tz9b1sq2: a key naming a day is that whole day, as `-t` is,
             // and so is one that leaves the flags' day without a clock (`now`).
             let whole = names_day || line.is_only_date();
@@ -262,15 +275,15 @@ pub(super) fn infer_typed_value(
     if let (true, Some(part_day)) = (path == "dur", compat.part_day) {
         part_day.replace((!is_whole_days(value)).then(|| value.to_string()));
     }
-    // da_0vpacpfn: the entry's time keeps the `±` typed on it, as `-t`'s does.
-    let stated = (path == "at")
-        .then(|| {
-            parse_time(value, time_ctx(compat))
-                .ok()?
-                .uncertainty?
-                .to_iso()
-        })
-        .flatten();
+    // da_0vpacpfn: the entry's time keeps the `±` typed on it, as `-t`'s does,
+    // or `-q`'s own.
+    let stated = match compat.time_flags {
+        Some(_) => instant(value, compat, false).and_then(|(at, _)| at.uncertainty),
+        None if path == "at" => parse_time(value, time_ctx(compat))
+            .ok()
+            .and_then(|t| t.uncertainty?.to_iso()),
+        None => None,
+    };
     let with_stated = |mut v: Value| {
         if let Some(iso) = &stated {
             v["uncertainty"] = iso.as_str().into();
@@ -366,14 +379,22 @@ fn coerce_as(ty: KeyType, value: &str, compat: Compat) -> Option<Value> {
 /// offset, `Z` being UTC (da-kvosn).
 /// With it, whether the value was an instant given with its offset. A wall
 /// time a fall-back night repeats is its `later` reading, or its first.
+/// Beside a log's flags it is one more `-t` (da_1gnq4u12): `-q` and `-t ±N`
+/// shift it. A key that is a whole datetime keeps its own day.
 fn instant(value: &str, compat: Compat, later: bool) -> Option<(DatumTime, bool)> {
     let ctx = time_ctx(compat);
     let t = parse_time(value, ctx).ok()?;
     let zoned = t.iso_instant.is_some();
     let base = compat.base.cloned().or_else(wall_clock)?;
+    let mut flags = compat.time_flags.cloned().unwrap_or_default();
+    (flags.full_day, flags.timezone) = (false, None);
+    if zoned || t.iso_naive.is_some() {
+        (flags.date, flags.yesterday) = (None, 0);
+        flags.time.take_if(|t| !t.starts_with(['+', '-']));
+    }
     let at = TimeBuilder {
         later,
-        ..TimeBuilder::default()
+        ..flags.builder_anchored(ctx).ok()?
     }
     .with_time_arg(t)
     .in_range(ctx)

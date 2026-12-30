@@ -172,6 +172,10 @@ pub struct DataArgs {
     /// beside a named day needs a clock as theirs does. `None` where the
     /// base is a clock of its own, an entry's time (`update`).
     pub time_flags: Option<TimeArgs>,
+    /// The clock [`Self::time_flags`] move, in the line's zone (da_1gnq4u12):
+    /// an `at=` beside them is composed from it as one more `-t` is. When
+    /// `None`, from `base`.
+    pub now: Option<DatumTime>,
     /// The types a field's spec declares for its keys (da-b2f8o), by
     /// key name. A typed key parses as its type or refuses; one with no
     /// entry here is typed by its suffix, or guessed by [`infer_type`].
@@ -229,6 +233,8 @@ pub(crate) struct Compat<'a> {
     pub(crate) base: Option<&'a DatumTime>,
     /// See [`DataArgs::time_flags`].
     pub(crate) time_flags: Option<&'a TimeArgs>,
+    /// See [`DataArgs::now`].
+    pub(crate) now: Option<&'a DatumTime>,
     /// See [`DataArgs::types`].
     pub(crate) types: Option<&'a BTreeMap<String, KeyType>>,
     /// See [`DataArgs::literal`].
@@ -273,6 +279,7 @@ pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String
         part_day: Some(&part_day),
         base: args.base.as_ref(),
         time_flags: args.time_flags.as_ref(),
+        now: args.now.as_ref(),
         types: Some(&args.types),
         literal: args.literal,
         later: args.later.as_ref(),

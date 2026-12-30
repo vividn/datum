@@ -239,8 +239,9 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // da-job98: and so is a `*_time` key's, each time the line is read.
     let mut later = BTreeMap::new();
     let mut parse = |args: &LogArgs, base: Option<DatumTime>| {
+        let clock = line_now(&args.time, now.timestamp());
         asking(&mut later, |later| {
-            parse_log_args(args, action, base.clone(), Some(later))
+            parse_log_args(args, action, base.clone(), clock.clone(), Some(later))
         })
     };
     let Some(mut parsed) = parse(&args, base.clone())? else {
@@ -248,32 +249,17 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         return Ok(());
     };
     // da-bcdjm: an `at=` key places the entry, so the relative keys
-    // anchor at it as they do at `-t`. Resolved against the same base the
-    // column gets below, then the line is parsed again at that anchor —
-    // keeping the first pass's `at`, which a second coercion at the
-    // new base would shift again (`at=+5` must not become +10).
+    // anchor at it as they do at `-t`: the line is parsed again at that
+    // anchor. The key itself is read from `line_now` each time, the same.
     let data_at = |p: &ParsedLogArgs| p.extra_data.as_ref()?.get("at").cloned();
     // da-2mti0: `-D` wins over the key as it does over `-t`, the key being
-    // one more `-t`. So beside `-D` it is read from the flags' time and not
-    // from the midnight `-D` made of it (`-D at=-6` is today), and
-    // the relative keys anchor at its day's midnight, as at `-D -t`'s.
+    // one more `-t`, and the relative keys anchor at its day's midnight, as at
+    // `-D -t`'s.
     // da_tz9b1sq2: a key naming a day is `-D` too, so the parses below hold the
     // duration to whole days.
     // `at=10:00±1d` is a clock, and is not.
     args.time.full_day |= data_at(&parsed).is_some_and(|t| t["day"] == true);
     let full_day = args.time.full_day;
-    if full_day && data_at(&parsed).is_some() {
-        let clock = TimeArgs {
-            full_day: false,
-            ..args.time.clone()
-        };
-        let read_from = build_time_from_flags(&clock, now.timestamp()).ok();
-        let Some(again) = parse(&args, read_from)? else {
-            println!("Aborted.");
-            return Ok(());
-        };
-        parsed = again;
-    }
     if let Some(t) = data_at(&parsed) {
         let mut anchor = parse_reserved_at(&t, &base.unwrap_or_else(DatumTime::now))?;
         if full_day {
@@ -284,9 +270,9 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             return Ok(());
         };
         parsed = again;
-        if let Some(JsonValue::Object(obj)) = parsed.extra_data.as_mut() {
-            obj.insert("at".into(), t);
-        }
+        // The key's time is the entry's and has `-q` in it. Left on the flags,
+        // a `-q` beside a `-y` is refused below for want of a clock.
+        args.time.quick = 0;
     }
     // da-x34md: a side of a multi line that states its time keeps it.
     let own_time = args.time.places() || args.time.omit_timestamp || data_at(&parsed).is_some();
@@ -1367,6 +1353,7 @@ pub(crate) fn parse_log_args(
     args: &LogArgs,
     action: Action,
     base: Option<DatumTime>,
+    now: Option<DatumTime>,
     later: Option<&BTreeMap<String, bool>>,
 ) -> Result<ParsedLogArgs> {
     use datum_parse::input::data_args::{handle_log_data_args, DataArgs};
@@ -1396,6 +1383,7 @@ pub(crate) fn parse_log_args(
         base,
         later: later.cloned(),
         time_flags: Some(args.time.clone()),
+        now,
         types: args.key_types.clone(),
         command_change: matches!(
             action,
@@ -2667,6 +2655,16 @@ pub(crate) fn whole_day(t: &DatumTime) -> Result<DatumTime> {
 /// fifteen minutes apart exactly.
 pub(crate) fn build_time_from_flags(time: &TimeArgs, now: Timestamp) -> Result<DatumTime> {
     build_time_anchored(time, now, None, false)
+}
+
+/// `now` in the zone `time` names, or the host's: what a line's `at=` is read
+/// from (`DataArgs::now`).
+pub(crate) fn line_now(time: &TimeArgs, now: Timestamp) -> Option<DatumTime> {
+    let zone = TimeArgs {
+        timezone: time.timezone.clone(),
+        ..Default::default()
+    };
+    build_time_from_flags(&zone, now).ok()
 }
 
 /// A `-z` on a `timezone` entry names the zone the entry does (da-yw6o2).
