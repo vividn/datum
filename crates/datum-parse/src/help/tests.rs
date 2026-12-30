@@ -972,6 +972,15 @@ fn rekey_help_says_it_renames_data_keys_in_place() {
     );
 }
 
+#[test]
+fn rename_help_names_the_merged_side_as_conflicts_list_does() {
+    let help = command_help("rename");
+    assert!(
+        help.contains("the side it came from reading `rename`"),
+        "{help}"
+    );
+}
+
 const EXPECTED_COUNT: &str = "\
 datum count — count entries (optionally filtered/grouped/since-bounded)
 
