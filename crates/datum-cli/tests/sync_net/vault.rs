@@ -105,10 +105,7 @@ fn a_p2p_session_after_a_vault_exchange_verifies() {
     assert!(said.contains(": offline, "), "{said}");
     assert!(said.contains("the vault: 1 bundle(s) read"), "{said}");
     assert!(b.has("coffee"));
-    let _a_runs = a.serve(&["sync", "run"]);
-    // A run applying as it starts refuses a session as busy, to be tried again.
-    let verified = || String::from_utf8_lossy(&b.run(&["sync"]).stdout).contains("verify ok");
-    eventually("a session that verifies", verified);
+    meet(&a, &b);
     assert_eq!(a.hash(), b.hash());
 }
 
@@ -179,11 +176,7 @@ fn a_member_joins_the_vault_by_its_own_grant_with_nothing_pasted() {
         copy.run_in(&["sync", "vault", "keep"], &grant.to_string())
     };
     assert!(own(&a, dir.path()).status.success());
-    {
-        let _a_runs = a.serve(&["sync", "run"]);
-        let verified = || String::from_utf8_lossy(&b.run(&["sync"]).stdout).contains("verify ok");
-        eventually("b holds a's chain records", verified);
-    }
+    meet(&a, &b);
     let kept = own(&b, dir.path());
     assert!(
         kept.status.success(),
@@ -421,11 +414,7 @@ fn copies_across_a_sync_floor_hold_each_others_vault_ops_until_both_update() {
     let dir = tempfile::tempdir().unwrap();
     keeps(&a, dir.path());
     vault_sync(&a);
-    {
-        let _a_runs = a.serve(&["sync", "run"]);
-        let verified = || String::from_utf8_lossy(&b.run(&["sync"]).stdout).contains("verify ok");
-        eventually("b holds a's chain records", verified);
-    }
+    meet(&a, &b);
     keeps(&b, dir.path());
     vault_sync(&b);
     vault_sync(&a);
@@ -722,10 +711,18 @@ fn one_allow(fake: &Fake) -> (Copy, Copy) {
 }
 
 /// One session of `b` with `a`, `a` serving it and nothing after.
+/// A run applying as it starts refuses a session as busy, to be tried again.
+/// `a` is up, so its dial has the product's own limit: the 1 s that gives up
+/// on a copy that is down also misses one that is up on a loaded box, each try.
+/// The product promises no time for it: the minute only ends a stuck test.
 fn meet(a: &Copy, b: &Copy) {
     let _a_runs = a.serve(&["sync", "run"]);
-    let met = || String::from_utf8_lossy(&b.run(&["sync"]).stdout).contains("verify ok");
-    eventually("a session with a", met);
+    let met = || {
+        let mut sync = b.cmd(&["sync"]);
+        let out = sync.env_remove("DATUM_SYNC_DIAL_TIMEOUT_S").output();
+        String::from_utf8_lossy(&out.unwrap().stdout).contains("verify ok")
+    };
+    until("a session with a", std::time::Duration::from_secs(60), met);
 }
 
 /// What `copy` logged after it reaches `to`, by the vault alone.
