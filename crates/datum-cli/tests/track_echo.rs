@@ -111,6 +111,28 @@ fn already_tracked_or_ignored_writes_nothing_and_says_no_change() {
     assert_eq!(count(), before);
 }
 
+/// With no row, only its spec holds the field, and the JSON says what the
+/// terminal does, not the spec entry at 1970 (da_3rminq04).
+#[test]
+fn already_tracked_with_no_row_says_no_change_in_json_too() {
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("t.db");
+    run(&db, "", &["setup", "phone", "--kind", "on/off"]);
+    run(&db, "", &["setup", "tv", "--kind", "on/off"]);
+    for verb in ["track", "attend"] {
+        assert_eq!(run(&db, "", &[verb, "phone"]), "no change\n");
+        let echo: Value = serde_json::from_str(&run(&db, "json", &[verb, "phone,tv"])).unwrap();
+        for (doc, field) in echo["docs"].as_array().unwrap().iter().zip(["phone", "tv"]) {
+            assert_eq!(doc["action"], "NODIFF", "{doc}");
+            assert_eq!(doc["info"], "no change", "{doc}");
+            assert_eq!(doc["field"], field, "{doc}");
+            assert_eq!(doc["data"], serde_json::json!([]), "{doc}");
+            assert!(!doc.to_string().contains("1970"), "{doc}");
+        }
+        assert_eq!(echo["docs"].as_array().unwrap().len(), 2, "{echo}");
+    }
+}
+
 /// The JSON echo is what a log's is, its `action`, `shape` and the state it
 /// came from.
 #[test]

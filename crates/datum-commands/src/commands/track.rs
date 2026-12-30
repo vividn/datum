@@ -190,13 +190,17 @@ fn status_one(args: SpecSetArgs, attend: bool, db: &Db) -> Result<()> {
     };
     // Nothing if it's already in that status, as `setup --track` (da-2pbvd).
     let Some(mut entry) = entry else {
-        let held = match db.entries_for_field(field, Some(1))?.pop() {
-            Some(row) => Some(row),
-            None => db.spec_entry(field)?,
-        };
-        match held.filter(|_| args.show == Show::Json) {
-            Some(row) => echo(db, &row, Outcome::NoDiff, args.show)?,
-            None => println!("no change"),
+        if args.show != Show::Json {
+            println!("no change");
+        } else if let Some(row) = db.entries_for_field(field, Some(1))?.pop() {
+            echo(db, &row, Outcome::NoDiff, args.show)?;
+        } else if let Some(row) = db.spec_entry(field)? {
+            // Only its spec holds the field: the terminal's words, not that entry's (da_3rminq04).
+            echo(db, &row, Outcome::NoDiff, args.show)?;
+            super::spec::in_place_of_entry("no change");
+            let color = render::colors::field_hex(field, db.load_spec(field)?.as_ref());
+            render::json_echo::annotate_last("field", field.as_str().into());
+            render::json_echo::annotate_last("field_color", color.into());
         }
         return Ok(());
     };

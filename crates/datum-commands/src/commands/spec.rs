@@ -130,7 +130,7 @@ fn echo(db: &Db, entry: &Entry, action: Outcome, show: Show) -> Result<()> {
 /// Under `--show json`, the block the terminal prints in place of the spec
 /// entry's own line and data (da-a3u8x): its head the info line, with no
 /// time, as no clock means anything for a spec, and each line under it a row.
-fn in_place_of_entry(block: &str) {
+pub(super) fn in_place_of_entry(block: &str) {
     let mut lines = block.lines();
     let info = lines.next().unwrap_or_default();
     let rows: Vec<&str> = lines.map(|l| l.strip_prefix("  ").unwrap_or(l)).collect();
