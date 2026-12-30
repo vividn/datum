@@ -219,9 +219,9 @@
 	let kept = $state(browser ? { name: deviceName(), user: username() } : { name: '', user: '' });
 	/**
 	 * The settings open (da-yts41), as edited: `was` the name they began from, so a rename that lands meanwhile is
-	 * not read as this one, and `relay` this copy's iroh relay, empty for n0's.
+	 * not read as this one, and `relay` this copy's iroh relay once typed, empty for n0's: untyped, it is never written.
 	 */
-	let edit = $state<{ name: string; user: string; was: string; relay: string } | null>(null);
+	let edit = $state<{ name: string; user: string; was: string; relay?: string } | null>(null);
 	/**
 	 * The last share (da-48kc3): its ticket (the code), join link, QR, until
 	 * when it works, its invite's id, whether it names this device's relay,
@@ -735,13 +735,15 @@
 	 */
 	/** Whether the settings differ from what is kept: Save writes nothing otherwise, so it waits. */
 	const unsaved = $derived(
-		!!edit && (edit.name.trim() !== edit.was.trim() || edit.user.trim() !== kept.user || edit.relay.trim() !== (cur.relay ?? ''))
+		!!edit && (edit.name.trim() !== edit.was.trim() || edit.user.trim() !== kept.user || (edit.relay ?? cur.relay ?? '').trim() !== (cur.relay ?? ''))
 	);
-	const saveSettings = (e: { name: string; user: string; was: string; relay: string }) =>
+	const saveSettings = (e: NonNullable<typeof edit>) =>
 		doing(async () => {
-			const [name, user, relay] = [e.name.trim(), e.user.trim(), e.relay.trim()];
+			const [name, user, relay] = [e.name.trim(), e.user.trim(), e.relay?.trim()];
 			const [renamed, told] = [name !== e.was.trim(), user !== kept.user];
-			if (relay !== (cur.relay ?? '')) {
+			// Read here, before anything is kept: `dbs` is empty until the first read ends, and a read that fails leaves Save to press again (da_norae6nv).
+			const all = renamed || told ? await readSync(await databases()) : [];
+			if (relay !== undefined && relay !== (cur.relay ?? '')) {
 				ok(await syncAct(db, relayArgv(relay || null)));
 				// Held as written, so the sheet opened again before the next read shows it.
 				dbs = dbs.map((d) => (d.db === db ? { ...d, relay: relay || null } : d));
@@ -750,7 +752,7 @@
 			setUsername(user);
 			if (renamed) setDeviceName(name);
 			kept = { name: deviceName(), user: username() };
-			if (renamed || told) for (const d of dbs) if (d.this) ok(await syncAct(d.db, !renamed ? userArgv(user) : name ? renameArgv(name) : unsetRenameArgv()));
+			for (const d of all) if (d.this) ok(await syncAct(d.db, !renamed ? userArgv(user) : name ? renameArgv(name) : unsetRenameArgv()));
 			edit = null;
 		});
 
@@ -1318,7 +1320,7 @@
 				disabled={busy}
 				aria-label="sync settings"
 				title="sync settings"
-				onclick={() => (edit = { name: named, user: kept.user, was: named, relay: cur.relay ?? '' })}>⚙</button
+				onclick={() => (edit = { name: named, user: kept.user, was: named })}>⚙</button
 			>
 			<!-- What the sync said (da_xjct6cm1), a red «!» while an error is under 15 minutes old; the guide is the Help place's. -->
 			<button type="button" class="info open-logs" use:act={'show'} onclick={() => ((logsOpen = true), (copied = ''))}
@@ -1381,7 +1383,7 @@
 					<!-- A database in no chain runs no endpoint, and its status is not read: its relay is set once it syncs. -->
 					{#if cur.chain}
 						<label class="name relay"
-							>iroh relay (this database) <input type="url" bind:value={edit.relay} disabled={busy} placeholder="n0’s relays (default)" spellcheck="false" autocomplete="off" /></label
+							>iroh relay (this database) <input type="url" bind:value={() => edit?.relay ?? cur.relay ?? '', (relay) => edit && (edit.relay = relay)} disabled={busy} placeholder="n0’s relays (default)" spellcheck="false" autocomplete="off" /></label
 						>
 					{/if}
 					<div class="actions">

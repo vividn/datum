@@ -438,6 +438,55 @@ describe('the sync widget', () => {
 			);
 	});
 
+	test('settings saved before the list of databases has loaded are told to every chain, and leave the relay as it was (da_norae6nv)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			for (const db of ['home', 'work']) await member(app, db, 'phone');
+			await cli(app, ['--db', 'home', 'sync', 'relay', 'https://relay.example/']);
+			const status = async (db) => JSON.parse(await cli(app, ['--db', db, 'sync', 'status', '--json']));
+			const top = page.locator(`${WIDGET} header`);
+			const edit = page.locator('dialog[data-sync-settings]');
+			/** `label` filled and saved as `text`, the widget's first read held until Save has had a second to close the sheet. */
+			const saveAtOnce = async (label, text) => {
+				await app.goto('/?db=home');
+				await page.evaluate(() => {
+					const held = new Promise((resolve) => (window.__letGo = resolve));
+					const previous = window.datum.setRunner(async (argv, ...rest) => {
+						if (argv.join(' ').includes('sync chain list')) await held;
+						return previous(argv, ...rest);
+					});
+					// A link of the app's own, so the runner stays.
+					const a = Object.assign(document.createElement('a'), { href: '/sync?db=home' });
+					document.body.append(a);
+					a.click();
+					a.remove();
+				});
+				await top.locator('button.settings').click();
+				await edit.getByLabel(label).fill(text);
+				await edit.getByRole('button', { name: 'Save' }).click();
+				await edit.waitFor({ state: 'detached', timeout: 1_000 }).catch(() => {});
+				await page.evaluate(() => window.__letGo());
+				await edit.waitFor({ state: 'detached' });
+			};
+			const mine = async (db) => {
+				const { endpoint } = (await status(db)).this;
+				const { label, user } = JSON.parse(await cli(app, ['--db', db, 'sync', 'chain', 'list', '--json'])).members.find((m) => m.endpoint === endpoint);
+				return [label, user];
+			};
+
+			await saveAtOnce('This device’s name', 'laptop browser');
+			for (const db of ['home', 'work']) assert.equal((await mine(db))[0], 'laptop browser', db);
+			await saveAtOnce('Your username (optional)', 'bo');
+			for (const db of ['home', 'work']) assert.deepEqual(await mine(db), ['laptop browser', 'bo'], db);
+			assert.equal((await status('home')).relay, 'https://relay.example/');
+
+			await app.reload();
+			await until(() => page.locator(`${ROWS}.here th`).first().innerText(), (t) => t === 'laptop browser');
+			assert.equal(await top.locator('.device').innerText(), 'laptop browser');
+			assert.equal(await top.locator('.user').innerText(), '@bo');
+		}, DESKTOP);
+	});
+
 	test('settings saved after a rename lands meanwhile keep that rename: only what the edit changed is written', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
