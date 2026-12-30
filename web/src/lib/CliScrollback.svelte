@@ -166,20 +166,21 @@
 	 * does `sync chain join`, to the sync worker (#lib/sync.ts).
 	 *
 	 * `env` is the press's own: its frozen clock (`gesture` in engine.ts).
+	 * `own` is `record`'s: the page ran it, nobody pressed.
 	 */
-	export async function runArgv(argv: string[], line?: string, stdin?: string, env: string[] = []): Promise<RunResult> {
+	export async function runArgv(argv: string[], line?: string, stdin?: string, env: string[] = [], own = false): Promise<RunResult> {
 		const ranAt = Date.now();
 		const result = await (
 			(stdin === undefined ? (fileCommand(argv) ?? syncCommand(argv)) : null) ??
 			measuring.then(() => runEchoed(asking(run), fitArgv(argv, width), stdin, [...helpEnv(argv, characters()), ...env]))
 		);
-		await land(line ?? shellJoin(argv), result, ranAt);
+		await land(line ?? shellJoin(argv), result, ranAt, own);
 		return result;
 	}
 
 	/** Into the shared store, and the view pinned to it. */
-	async function land(line: string, result: RunResult, ranAt: number): Promise<void> {
-		record(line, ranAt, result);
+	async function land(line: string, result: RunResult, ranAt: number, own: boolean): Promise<void> {
+		record(line, ranAt, result, undefined, own);
 		await tick();
 		pin();
 		onran?.(result);

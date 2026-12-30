@@ -23,7 +23,8 @@
 	ends, by its time or «End now», after its own writes have landed (`keep`
 	in tutorial.ts, da-uzyih.4882), so Reset changes their status only by
 	the IGNORED of a `never_false` field that holds a state. Each of these
-	is shown, in the output and the CLI, as the command it is (`loudly`).
+	is shown, in the output and the CLI, as the command it is (`loudly`), but in the CLI alone where it changed nothing
+	(da_3xysxjrt).
 
 	A game that starts itself (the switch lesson's, da-uzyih.4867) gives a
 	`cue`, drawn at rest in Start's place, and calls `begin` when its moment

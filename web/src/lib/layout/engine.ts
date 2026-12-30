@@ -144,7 +144,7 @@ export async function resort(): Promise<void> {
 }
 
 export interface CliLike {
-	runArgv(argv: string[], line?: string, stdin?: string, env?: string[]): Promise<RunResult>;
+	runArgv(argv: string[], line?: string, stdin?: string, env?: string[], own?: boolean): Promise<RunResult>;
 }
 
 let cli: CliLike | null = null;
@@ -445,12 +445,13 @@ async function pressing(argv: string[], line: string | undefined, stdin: string 
  * the prompt, the command and what it printed in the history (da-uzyih.4893;
  * vividn, 2026-10-28: «let's not hide the plumbing»). The tutorial's setup,
  * a game's `track` and `ignore`, its reset. It never waits for the tree, as
- * a press does: the boot still building it runs the setup.
+ * a press does: the boot still building it runs the setup. One that changed
+ * nothing leaves the last answer and its undo as they were (`idle`, da_3xysxjrt).
  */
 export async function shown(argv: string[], stdin?: string, env: string[] = []): Promise<RunResult> {
 	const line = shellJoin(argv);
 	const ghost = showGhost(line);
-	const result = await (cli ? cli.runArgv(argv, line, stdin, env) : alone(argv, line, stdin, env));
+	const result = await (cli ? cli.runArgv(argv, line, stdin, env, true) : alone(argv, line, stdin, env, true));
 	sweep(ghost, result.code === 0);
 	return result;
 }
@@ -525,10 +526,10 @@ export function gestureAt(): number | undefined {
 }
 
 /** With no CLI widget mounted: run it, record it, and bump the epoch here. */
-async function alone(argv: string[], line?: string, stdin?: string, env?: string[]): Promise<RunResult> {
+async function alone(argv: string[], line?: string, stdin?: string, env?: string[], own = false): Promise<RunResult> {
 	const ranAt = Date.now();
 	const result = await ((stdin === undefined ? (fileCommand(argv) ?? syncCommand(argv)) : null) ?? runEchoed(asking(run), argv, stdin, env));
-	record(line ?? shellJoin(argv), ranAt, result);
+	record(line ?? shellJoin(argv), ranAt, result, undefined, own);
 	// Not awaited, as the CLI widget's is not: the bar's own reads held the spent pills on the line for their length (da_s9g93cv5).
 	void ran(result);
 	return result;
@@ -635,7 +636,7 @@ const refused = writable<Command | null>(null);
 /** That press, said over the bar as a notice: a title is never seen on a touch screen (da_sp2xvnjm). */
 export const undoRefused = derived(refused, Boolean);
 
-const newest = derived(history, ({ scrollback }) => scrollback.findLast((entry) => !stepped(entry)));
+const newest = derived(history, ({ scrollback }) => scrollback.findLast((entry) => !stepped(entry) && !entry.idle));
 
 /** The newest command's ↶ is live (it wrote, and is neither undone, buried, nor being stepped), or was just refused. */
 export const undoable = derived([newest, marks, steps, refused], ([entry, all, busy, no]) => {

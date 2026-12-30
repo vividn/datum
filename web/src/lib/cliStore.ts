@@ -24,9 +24,11 @@ import { parseEcho, type EchoDoc } from './echo.js';
 /**
  * `of` is the `ranAt` of the command whose undo or redo button ran this one
  * (da-25q3k): the strip draws it as that command's mark, never as a command
- * of its own.
+ * of its own. `idle` is one the page ran of its own accord that changed
+ * nothing (da_3xysxjrt): in the scrollback alone, the last answer and its
+ * undo staying the reader's own command's.
  */
-export type Command = { line: string; ranAt: number; result: RunResult; of?: number };
+export type Command = { line: string; ranAt: number; result: RunResult; of?: number; idle?: true };
 
 export interface CliState {
 	scrollback: Command[];
@@ -84,8 +86,11 @@ function restore(): CliState {
 /**
  * A command has run: into the scrollback with its result and the instant
  * it was run, and into the recall history unless it repeats the last one.
+ * `own` says the page ran it of its own accord (`shown`, layout/engine.ts).
  */
-export function record(line: string, ranAt: number, result: RunResult, of?: number): void {
+export function record(line: string, ranAt: number, result: RunResult, of?: number, own = false): void {
+	const docs = own && result.code === 0 ? parseEcho(result.stdout) : null;
+	const idle = !!docs?.length && docs.every((d) => d.action === 'NODIFF');
 	// A sync ticket is one-time, but no secret belongs in a store kept on
 	// disk and recalled with Up (da-l9kdr).
 	line = maskTicket(line);
@@ -97,12 +102,12 @@ export function record(line: string, ranAt: number, result: RunResult, of?: numb
 	// day would otherwise keep every command in memory and in the DOM while
 	// the store on disk held the last KEEP (review threads on #156, #166).
 	cli.update(({ scrollback, history }) => ({
-		scrollback: [...scrollback, { line, ranAt, result, ...(of === undefined ? {} : { of }) }].slice(-KEEP),
+		scrollback: [...scrollback, { line, ranAt, result, ...(of === undefined ? {} : { of }), ...(idle ? { idle } : {}) }].slice(-KEEP),
 		history: (history[history.length - 1] === line ? history : [...history, line]).slice(-KEEP)
 	}));
 	// The bottom bar's echo and receipt (da-0a5o): told here, so that
 	// every prompt and every press that records is a command the bar shows.
-	noteRun(line, ranAt, result);
+	if (!idle) noteRun(line, ranAt, result);
 	save();
 }
 

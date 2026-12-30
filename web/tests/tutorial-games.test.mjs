@@ -187,6 +187,37 @@ test('each game’s fields are TRACKED once it begins and IGNORED once it ends, 
 	);
 });
 
+// da_3xysxjrt: a game's `track` of fields tracked already changes nothing, and its NODIFF took the strip from the
+// visitor's own CHANGE, its undo with it. It is in the CLI's history alone.
+test('a game that begins on fields tracked already leaves the strip the visitor’s own answer and its undo', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			const strip = page.locator('.last-strip');
+			const tracked = (fields) =>
+				page.waitForFunction((line) => JSON.parse(localStorage.getItem('datum.repl.v1:tutorial'))?.scrollback.some((c) => c.line === line && /NODIFF/.test(c.result.stdout)), `track ${fields}`);
+
+			await lessonTab(page, 'on-off').click();
+			await page.getByRole('button', { name: 'Start', exact: true }).click();
+			await settled(page, '[data-pane="on-off-lesson"]');
+			const { fields } = await page.evaluate(() => window.datum.tutorial.lessons.find((l) => l.name === 'on-off'));
+			await tracked(fields.join(','));
+			assert.doesNotMatch(await strip.innerText(), /NODIFF/, 'after Start');
+
+			await app.clock.forward(1000);
+			await lessonTab(page, 'change').click();
+			const room = await startSwitch(page);
+			await settled(page, '[data-pane="change-lesson"]');
+			await tracked('room');
+			assert.match(await strip.locator('.last').innerText(), new RegExp(`CHANGE[^]*${room}`), 'the change that began the game');
+			await strip.locator('.bar-undo').click();
+			await until(() => strip.innerText(), (said) => /REVERT|UNDONE/.test(said));
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, query: '?db=tutorial' }
+	);
+});
+
 // vividn, 2026-10-27 15:35: «The fields widget should always be active, even
 // when the game is not going, so that you can experiment with logging data
 // outside the game». A tap before Start and one after the game logs as any
