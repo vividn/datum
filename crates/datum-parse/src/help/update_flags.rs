@@ -10,7 +10,7 @@ pub(super) const UPDATE_FLAGS: &[FlagSpec] = &[
         takes_value: true,
         value_hint: Some("S"),
         value_optional: false,
-        summary: "update|merge|rekey, or a combine: useOld|useNew|preferOld|preferNew|append",
+        summary: "update|merge|rekey, or a combine: useNew drops the keys not given, useOld changes nothing; preferNew|preferOld|append keep every key, with the new value, the old, or both",
         long_description: None,
         left_override: None,
     },
