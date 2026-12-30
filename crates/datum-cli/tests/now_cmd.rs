@@ -1469,8 +1469,8 @@ fn now_w_redraws_in_place_on_a_terminal_and_appends_piped() {
     run_datum(&db, &[], &["start", "work"]);
 
     // What `now -w` drew, its stdout `out` and read from `from` (the pipe's
-    // read end when `None`), until `reading` started under it showed.
-    let drawn = |out: Stdio, from: Option<std::fs::File>| -> String {
+    // read end when `None`), until a frame with `field`, started under it, was whole.
+    let drawn = |field: &str, out: Stdio, from: Option<std::fs::File>| -> String {
         let mut child = crate::common::datum()
             .env("DATUM_DB", &db)
             .env("HOME", dir.path())
@@ -1494,16 +1494,20 @@ fn now_w_redraws_in_place_on_a_terminal_and_appends_piped() {
             }
         });
         let text = || String::from_utf8_lossy(&seen.lock().unwrap()).into_owned();
+        // A frame comes line by line: it is whole once its axis, «└», is drawn.
         let wait_for = |what: &str| {
             let deadline = Instant::now() + Duration::from_secs(30);
-            while !text().contains(what) {
+            while !text()
+                .split_once(what)
+                .is_some_and(|(_, rest)| rest.contains('└'))
+            {
                 assert!(Instant::now() < deadline, "no {what:?} in {:?}", text());
                 std::thread::sleep(Duration::from_millis(20));
             }
         };
         wait_for("work");
-        run_datum(&db, &[], &["start", "reading"]);
-        wait_for("reading");
+        run_datum(&db, &[], &["start", field]);
+        wait_for(field);
         let _ = child.kill();
         let _ = child.wait();
         text()
@@ -1527,7 +1531,7 @@ fn now_w_redraws_in_place_on_a_terminal_and_appends_piped() {
             std::fs::File::from_raw_fd(slave),
         )
     };
-    let on_terminal = drawn(slave.into(), Some(master));
+    let on_terminal = drawn("reading", slave.into(), Some(master));
     let frames: Vec<&str> = on_terminal.split(CLEAR).skip(1).collect();
     assert!(
         frames.len() >= 2,
@@ -1540,7 +1544,7 @@ fn now_w_redraws_in_place_on_a_terminal_and_appends_piped() {
         "{last:?}"
     );
 
-    let piped = drawn(Stdio::piped(), None);
+    let piped = drawn("writing", Stdio::piped(), None);
     assert!(!piped.contains('\x1b'), "no escape piped: {piped:?}");
-    assert!(piped.matches("work").count() >= 2, "{piped:?}");
+    assert!(piped.matches("● work").count() >= 2, "{piped:?}");
 }
