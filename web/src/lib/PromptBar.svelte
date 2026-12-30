@@ -161,7 +161,7 @@
 
 	/**
 	 * THE LINE THAT RAN SWEEPS OUT to the right (`sweep`, #lib/bar.ts): a copy of the row as it stood, taken before the
-	 * draw that empties it, showing only the ghost and the pills that go. On the shell and not in the bar, where it
+	 * draw that empties it, showing only the ghost and the pills that go (a word's pill is of the line being typed, and stays). On the shell and not in the bar, where it
 	 * would be a second line. A phone's open output covers the row, so nothing sweeps there.
 	 */
 	$effect.pre(() => {
@@ -170,7 +170,7 @@
 			if (prefersReducedMotion.current || (!wide.current && $shown > 0)) return;
 			const copy = row.cloneNode(true) as HTMLElement;
 			const going = [...copy.querySelectorAll<HTMLElement>('.ghost, [data-pill]')].filter((el) =>
-				el.dataset.pill ? !$pills.some((p) => p.id === el.dataset.pill) : !$ghost
+				el.dataset.pill ? !el.closest('.typed') && !$pills.some((p) => p.id === el.dataset.pill) : !$ghost
 			);
 			if (!going.length) return;
 			for (const el of going) el.style.visibility = 'visible';

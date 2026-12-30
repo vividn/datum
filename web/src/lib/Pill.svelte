@@ -61,7 +61,8 @@
 	rather than the circle end». Its press, hold and lock are any pill's.
 
 	STILL, it is shown and not pressed: the state an open field is in, in
-	collect's head row (da_37iind1m).
+	collect's head row (da_37iind1m), and a word typed on the CLI tab, whose
+	press is the line's (da_3p53aqmd, Prompt.svelte).
 
 	Its size is the command line's (`--input-font`), because beside the
 	caret that is what a pill has to read at; a caller that draws pills
@@ -89,6 +90,8 @@
 		context?: boolean;
 		/** Drawn as a section of the bar: a field, or its state. */
 		pointed?: boolean;
+		/** The field a state is of, where it is not the bar's chosen one's. */
+		of?: string;
 		/**
 		 * The pill as the way out of a view it opened (da-dswuc: collect's
 		 * field and entry views): a press anywhere on it is this, and it has
@@ -100,7 +103,7 @@
 		disabled?: boolean;
 	}
 
-	let { pill, context = false, pointed = false, closes, still = false, disabled = false }: Props = $props();
+	let { pill, context = false, pointed = false, of, closes, still = false, disabled = false }: Props = $props();
 
 	const locked = $derived(!!pill.locked && !closes);
 	/** A length says `dur=25m` under a field with positional keys, `←25m` otherwise (`saysKey`, da-wdcbo). */
@@ -119,7 +122,7 @@
 	/** An entry's is its field's, and the ink's where they are several fields'. */
 	const entryColor = $derived(docs.length ? (docs.every((d) => d.field === docs[0].field) ? docs[0].field_color : 'var(--ink)') : undefined);
 	/** A field's is its listing's now (da_vv2pt60n), read here: a write spends the very pill it took, so none is replaced to recolor it. */
-	const button = $derived($fields.find((b) => b.field === (pill.kind === 'field' ? pill.text : $fieldPill)));
+	const button = $derived($fields.find((b) => b.field === (pill.kind === 'field' ? pill.text : (of ?? $fieldPill))));
 	/** A pointed state's name, and its states where it is several, each a listed one. */
 	const said = $derived(pointed && pill.kind === 'state' ? (shellSplit(pill.text)[0] ?? '') : '');
 	const parts = $derived.by(() => {
@@ -161,7 +164,7 @@
 	data-pill={pill.id}
 	title={context ? `narrowed to ${pill.text}` : undefined}
 	use:holds={{ run: closes || still ? undefined : () => toggleLockPill(pill.id), still: true }}
-	>{#if still}<span class="face"><span class="label">{#if parts}<StateParts {parts} />{:else}{sectionsOf(pill)[0].text}{/if}</span></span>{:else}{#each sectionsOf(pill) as section, i}{#if entry && i}<span class="comma">{', '}</span>{/if}<button
+	>{#if still}<span class="face">{#if isLength(pill) && !keyed}<LengthArrow ahead={pill.text.startsWith('+')} />{/if}<span class="label">{#if parts}<StateParts {parts} />{:else}{sectionsOf(pill)[0].text}{/if}</span></span>{:else}{#each sectionsOf(pill) as section, i}{#if entry && i}<span class="comma">{', '}</span>{/if}<button
 			type="button"
 			class="remove"
 			aria-label={closes ? `close ${pill.text}` : locked ? `locked: unlock ${pill.text}` : section.rest ? `drop ${section.text}` : `remove ${pill.text}`}
@@ -339,6 +342,8 @@
 	.face {
 		display: flex;
 		align-items: center;
+		gap: 0.3em;
+		padding: 0.25rem 0.55rem;
 	}
 
 	.pill.pointed :is(button, .face) {

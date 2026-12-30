@@ -18,7 +18,12 @@ after(stopApp);
 const shared = sharedApp({ viewport: { width: 1280, height: 800 } });
 // `main` as a draft of ONE CLI widget: nothing here reads the day frame,
 // and drawing it costs what a boot did (da-m1m9a).
-const onSeam = (fn) => shared.solo(fn, ONE_PANE);
+// The line as plain text: beside words drawn as pills, the frames are `wordpills.test.mjs`'s.
+const onSeam = (fn) =>
+	shared.solo(async (app) => {
+		await app.page.locator('[data-word-pills]').uncheck();
+		await fn(app);
+	}, ONE_PANE);
 
 const TEA = 'setup tea --verb occur --data-key amount --data-key size= --data-key cups=1 --assign brand=acme';
 const WORK = 'setup work --verb start --data-key project --data-key n=1';

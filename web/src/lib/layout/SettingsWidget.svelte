@@ -27,6 +27,7 @@
 	import { askDeviceName, confirm } from '#lib/confirm.ts';
 	import { storageSentence } from '#lib/storageState.ts';
 	import { press } from './engine.js';
+	import { wordPills } from '#lib/wordPills.ts';
 	import { openPlace, resetDefaults, wrapTabs } from './shell.js';
 
 	let { epoch = 0 }: { epoch?: number } = $props();
@@ -117,6 +118,10 @@
 	<section class="setting">
 		<label><input type="checkbox" data-setting="wrap" bind:checked={$wrapTabs} /> Wrap tabs when swiping</label>
 		<p>On this device, a swipe past the last tab goes to the first, and past the first to the last.</p>
+	</section>
+	<section class="setting">
+		<label><input type="checkbox" data-setting="word-pills" bind:checked={$wordPills} /> Draw words as pills in the CLI</label>
+		<p>On this device, a word you finish typing on the CLI tab (a field, a state, a time) turns into its pill. What runs is the text you typed.</p>
 	</section>
 	<section class="setting">
 		<button type="button" class="command" data-setting="layouts" use:act={'open'} onclick={resetLayouts}>Reset default layouts</button>

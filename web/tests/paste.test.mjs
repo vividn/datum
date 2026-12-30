@@ -58,6 +58,7 @@ const fields = async (app, n = 20) =>
 describe('pasting several lines into the prompt', () => {
 	test('runs each line in order, skipping blank and # lines', async () => {
 		const app = await shared();
+		await app.page.locator('[data-word-pills]').uncheck(); // the box is read as the whole line
 		// `coffee` is a word only once the setup has made it the field's alias,
 		// so the second line runs only if the first ran before it.
 		await paste(app.page, '# coffee, for the morning\nsetup coffee --verb occur\n\ncoffee\ntail -n 1\n');
@@ -70,6 +71,7 @@ describe('pasting several lines into the prompt', () => {
 
 	test('stops at a failing line and leaves it in the box, the rest held behind it', async () => {
 		const app = await shared();
+		await app.page.locator('[data-word-pills]').uncheck(); // the box is read as the whole line
 		await paste(app.page, 'occur tea\noccur --nonsense\noccur juice');
 		await until(() => app.page.locator(BOX).inputValue(), (v) => v === 'occur --nonsense');
 		const seen = await fields(app);

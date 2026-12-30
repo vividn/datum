@@ -414,7 +414,11 @@ The strip keeps the hours you zoom onto until you reload, and **Reset widget** b
 
 ## Its options
 
-- **newest first**: the newest command at the top, and the view kept there; off, it reads as a terminal does, the newest last.`,
+- **newest first**: the newest command at the top, and the view kept there; off, it reads as a terminal does, the newest last.
+
+## Words as pills
+
+On a tab that is the CLI alone, a word you finish on the bar (a field, its state, a \`key=value\`, a time, a length) is drawn as its pill, and Backspace after one makes it text again. What runs is what you typed. The checkbox at the top turns it off, on this device, as the one in Settings does.`,
 		props: ({ reversed }) => ({ reversed: reversed === true }),
 		tour: [
 			{ at: WHOLE, say: 'Every command run on this page and what datum answered, a frame each. The bar is its prompt.' },

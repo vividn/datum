@@ -38,7 +38,7 @@ export interface Frame extends Key {
 }
 
 /** A word is KEY=VALUE only where a plain key comes before its first `=` and no space after it, as the CLI's `split_key_value` reads it (da-8xg6b): `\p{White_Space}` is Rust's `char::is_whitespace`, where `\s` adds U+FEFF and lacks U+0085. */
-const keyed = (word: string): boolean => /^(?:\.?[\p{Alphabetic}\d_-]+(?:\.[\p{Alphabetic}\d_-]+)*\+?|\+)=(?!\p{White_Space})/u.test(word);
+export const keyed = (word: string): boolean => /^(?:\.?[\p{Alphabetic}\d_-]+(?:\.[\p{Alphabetic}\d_-]+)*\+?|\+)=(?!\p{White_Space})/u.test(word);
 
 /** The text a frame puts on the line when a positional cannot reach it. */
 export const writes = (key: Key): string => `${key.name}=`;

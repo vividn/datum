@@ -130,6 +130,8 @@ laid out the same way.
   a root tab that is the CLI alone (`/cli`, `/repl`) draws no output
   section at all: the widget is the output there, under a ‹ Back to the tab
   it was opened from (`goBack`, `layout/shell.ts`, da_l58dtmsw).
+  On that tab a finished word of the line is drawn as its pill, or its key's box (`marksOf`, `#lib/wordPills.ts`, da_3p53aqmd):
+  a drawing over `text`, which is what runs, and none of `pills`, so it narrows no pane. Its switch is on the tab and in Settings, this device's.
 
 ### The root tabs
 

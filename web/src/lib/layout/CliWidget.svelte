@@ -7,11 +7,16 @@
 	(registry.ts, da-gvdc).
 
 	Alone in its root tab it has a ‹ Back over it, to the tab it was opened
-	from (vividn, 2026-12-30: «let's add a nice chevron back», da_l58dtmsw).
+	from (vividn, 2026-12-30: «let's add a nice chevron back», da_l58dtmsw), and
+	beside it the switch that draws the words typed on the bar as pills
+	(da_3p53aqmd, #lib/wordPills.ts): at the top, so nothing is between the
+	newest answer and the line.
 -->
 <script lang="ts">
 	import CliScrollback from '#lib/CliScrollback.svelte';
 	import { act } from '#lib/act.ts';
+	import { outputless } from '#lib/log.ts';
+	import { wordPills } from '#lib/wordPills.ts';
 	import { layout } from './current.js';
 	import { ran, registerCli } from './engine.js';
 	import { keyOf } from './session.js';
@@ -36,18 +41,37 @@
 	});
 </script>
 
-{#if leaves}
-	<button type="button" class="back" use:act={'show'} onclick={() => void goBack()}><span aria-hidden="true">‹</span> Back</button>
-{/if}
+<div class="top">
+	{#if leaves}
+		<button type="button" class="back" use:act={'show'} onclick={() => void goBack()}><span aria-hidden="true">‹</span> Back</button>
+	{/if}
+	{#if $outputless}
+		<label><input type="checkbox" data-word-pills bind:checked={$wordPills} /> words as pills</label>
+	{/if}
+</div>
 <CliScrollback bind:this={scrollback} {reversed} onran={(result) => void ran(result)} />
 
 <style>
+	.top {
+		display: flex;
+		align-items: center;
+		flex: none;
+	}
+
+	label {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		padding: 0.25rem 0.4rem;
+		color: var(--quiet);
+		font-size: 0.8rem;
+	}
+
 	/* The fields' ‹ (FieldPage.svelte), a thumb's size. */
 	.back {
 		display: flex;
 		align-items: center;
 		gap: 0.4rem;
-		align-self: start;
 		flex: none;
 		min-block-size: 44px;
 		min-inline-size: 44px;
