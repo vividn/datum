@@ -1898,7 +1898,7 @@ describe('past the first or last tab', () => {
 	const wrap = async (page) => {
 		const before = await tabNames(page);
 		await settingsDoor(page);
-		const box = page.locator('section.pane[data-title="settings"]').getByRole('checkbox', { name: 'Wrap tabs when swiping' });
+		const box = page.locator('section.pane[data-title="settings"]').getByRole('switch', { name: 'Wrap tabs when swiping' });
 		await box.waitFor();
 		await until(() => shown(page), (name) => name === 'settings');
 		const was = await box.isChecked();

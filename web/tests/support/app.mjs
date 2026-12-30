@@ -1051,9 +1051,7 @@ function app(page, errors, query, clean, internal) {
 		 * Opened if it is not, and left open: a poll reads it again.
 		 */
 		async bannerText() {
-			const note = page.locator('section.pane[data-title="settings"] .about p:not(.stamp)');
-			if ((await note.count()) === 0) await (await import('./layout.mjs')).settingsDoor(page);
-			return note.innerText();
+			return (await (await import('./layout.mjs')).settingsNote(page)).innerText();
 		},
 
 		/**

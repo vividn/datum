@@ -17,7 +17,7 @@ const { DEFAULT_LAYOUT } = await import('../src/lib/layout/defaults.ts');
 
 // The shipped tree, as act-taps-desktop has it, with the settings widget
 // beside it: its doors were the gear's menu, a layer, until da_ny50xf4t, and
-// are a place's buttons now, which More opens as a tab no walk follows.
+// are a place's buttons now, which More opens as a tab no walk follows. Twice, a widget on each of its sub-tabs.
 const desk = {
 	...DEFAULT_LAYOUT,
 	root: {
@@ -25,7 +25,7 @@ const desk = {
 		tabs: [
 			{
 				id: 'beside-tab',
-				content: { id: 'beside-split', direction: 'row', ratios: [3 / 4, 1 / 4], children: [DEFAULT_LAYOUT.root, widgetPane('settings', 'settings')] }
+				content: { id: 'beside-split', direction: 'row', ratios: [1 / 2, 1 / 4, 1 / 4], children: [DEFAULT_LAYOUT.root, widgetPane('settings', 'settings'), widgetPane('settings-db', 'settings', { tab: 'database' })] }
 			}
 		],
 		active: 0,

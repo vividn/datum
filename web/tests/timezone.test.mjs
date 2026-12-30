@@ -21,28 +21,30 @@ const held = async (app) => JSON.parse((await app.run(['fields', 'timezone', '--
 /** The settings place's timezone button: More's «settings» opens it, a tab on a desktop too (da_ny50xf4t). */
 async function item(page) {
 	await settingsDoor(page);
+	await page.locator('section.pane[data-title="settings"]').getByRole('tab', { name: 'Database', exact: true }).click();
 	const it = page.locator('section.pane[data-title="settings"] button[data-setting="timezone"]');
 	await it.waitFor();
 	return it;
 }
 
-test("Settings' timezone button logs the device's zone, and again IGNORED, and says which", async () => {
+test("Settings' timezone switch logs the device's zone, and again IGNORED, and says which", async () => {
 	await withApp(async (app) => {
 		const { page } = app;
 		assert.equal(await held(app), null, 'nothing logs a zone unless someone asks');
 		const it = await item(page);
-		assert.equal((await it.textContent()).trim(), 'Track timezone (Europe/Berlin)');
+		assert.equal(await it.textContent(), 'Track timezone Europe/Berlin');
+		assert.equal(await it.getAttribute('aria-checked'), 'false');
 		await it.click();
 		await until(() => held(app), (zone) => zone === 'Europe/Berlin');
 		await app.clock.forward(60_000);
-		await until(() => it.textContent(), (label) => label.trim() === 'Stop tracking timezone (Europe/Berlin)');
+		await until(() => it.getAttribute('aria-checked'), (on) => on === 'true');
 
 		await it.click();
 		await until(() => held(app), (zone) => zone === null);
 		await app.clock.forward(60_000);
 		const state = JSON.parse((await app.run(['fields', 'timezone', '--json'])).stdout)[0];
 		assert.equal(state.ignored, true);
-		await until(() => it.textContent(), (label) => label.trim() === 'Track timezone (Europe/Berlin)');
+		await until(() => it.getAttribute('aria-checked'), (on) => on === 'false');
 	}, BERLIN);
 });
 

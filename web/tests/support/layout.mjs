@@ -257,7 +257,8 @@ export async function more(page, label) {
 
 /**
  * What the gear held (da_ny50xf4t moved it into the settings widget): More's «settings», or its tab where it is on the bar, in front, then the
- * button named `label` in it — «Backups», «Sync», «Sign in with a passkey», «Reset default layouts» — if any.
+ * button named `label` in it — «Backups», «Sync», «Sign in with a passkey», «Reset default layouts» — if any,
+ * on the sub-tab that holds it (da_quqiahd2): «App», or «Database» for the first two.
  */
 export async function settingsDoor(page, label) {
 	// On the bar already, its tab, but not in front, where a tap opens a menu over what it shows.
@@ -270,7 +271,17 @@ export async function settingsDoor(page, label) {
 	// In front, and not still sliding there.
 	await rootTab(page, 'settings').and(page.locator('[aria-selected="true"]')).waitFor();
 	await rested(page, settings);
+	await settings.getByRole('tab', { name: ['Backups', 'Sync'].includes(label) ? 'Database' : 'App', exact: true }).click();
 	if (label) await settings.getByRole('button', { name: label, exact: true }).click();
+}
+
+/** Settings' word on the beta and where the data is kept, opened by its ⓘ where it is not shown (da_quqiahd2), and left open. */
+export async function settingsNote(page) {
+	const about = page.locator('section.pane[data-title="settings"] .about');
+	const note = about.locator('.why');
+	if ((await about.count()) === 0) await settingsDoor(page);
+	if ((await note.count()) === 0) await about.getByRole('button').click();
+	return note;
 }
 
 /**

@@ -62,7 +62,7 @@ import {
 	rootSettled,
 	rootTab,
 	saveOpenTab,
-	settingsDoor,
+	settingsNote,
 	settled,
 	titledPane,
 	withBar
@@ -230,15 +230,18 @@ async function openItems(page, open) {
 
 /**
  * The settings widget's buttons — the page's settings, the gear's until
- * da_ny50xf4t — opened from More: label and whether it is disabled; and its
+ * da_ny50xf4t — opened from More, of both its sub-tabs (da_quqiahd2): label and whether it is disabled; and its
  * facts, the build stamp and the beta note.
  */
 async function settingsItems(page) {
-	await settingsDoor(page);
-	return page.locator('section.pane[data-title="settings"]').evaluate((pane) => ({
-		buttons: [...pane.querySelectorAll('button')].map((el) => ({ label: el.textContent.trim(), disabled: el.disabled })),
-		facts: [...pane.querySelectorAll('.about p')].map((el) => el.textContent.trim())
-	}));
+	await settingsNote(page);
+	const pane = page.locator('section.pane[data-title="settings"]');
+	const buttons = () => pane.locator('button').evaluateAll((all) => all.map((el) => ({ label: el.textContent.trim(), disabled: el.disabled })));
+	const app = await buttons();
+	const facts = (await pane.locator('.about p').allTextContents()).map((t) => t.trim());
+	await pane.getByRole('tab', { name: 'Database', exact: true }).click();
+	await pane.locator('[data-setting="backups"]').waitFor();
+	return { buttons: [...app, ...(await buttons())], facts };
 }
 
 const layouts = (app, fn, ...args) =>

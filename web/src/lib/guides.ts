@@ -54,7 +54,7 @@ The small dotted **⋯** in the middle of the bar shows every layout there is, t
 
 ## Settings and Help
 
-**Settings**, under the bar's **⋯**, holds **Backups** and **Sync**, each opening a place of its own (a modal on a desktop, a tab on a phone), signing in, **Reset default layouts**, which puts datum's own tabs back as they shipped and leaves the layouts you saved alone, and the version.
+**Settings**, under the bar's **⋯**, has two tabs. **App** holds signing in, **Reset default layouts**, which puts datum's own tabs back as they shipped and leaves the layouts you saved alone, and the version. **Database** holds the open database's **Sync** and **Backups**, each opening a place of its own (a modal on a desktop, a tab on a phone). The **ⓘ** beside a setting says what it does.
 
 **(?)** is Help. Press it, then tap anything: a command, a pill or a control is explained instead of used, here, and a widget starts its tour. Press it twice for this page. Escape lets it go.
 

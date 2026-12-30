@@ -22,7 +22,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { focusTop, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
-import { settingsDoor } from './support/layout.mjs';
+import { settingsNote } from './support/layout.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
@@ -843,12 +843,12 @@ describe('the beta mark', () => {
 		});
 	});
 
-	test('its word is in settings, under the version, and whole on a phone', async () => {
+	test('its word is in settings, by the version’s ⓘ, and whole on a phone', async () => {
 		await phone.solo(async ({ page }) => {
-			await settingsDoor(page);
+			await settingsNote(page);
 			const at = await page.locator('section.pane[data-title="settings"] .about').evaluate((about) => {
 				const stamp = about.querySelector('.stamp');
-				const note = stamp.nextElementSibling;
+				const note = about.querySelector('.why');
 				note.scrollIntoView();
 				return {
 					stamp: stamp.textContent.trim(),

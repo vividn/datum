@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import { chromium, devices, webkit } from 'playwright';
 import { startApp, stopApp, withApp } from './support/app.mjs';
 import { holdFile } from './support/holdfile.mjs';
-import { settingsDoor } from './support/layout.mjs';
+import { settingsNote } from './support/layout.mjs';
 
 async function launchable(engine) {
 	try {
@@ -38,11 +38,7 @@ before(startApp);
 after(stopApp);
 
 /** The beta note's sentence about the data, which Settings says since da_ny50xf4t (`app.bannerText` still reads the gear). */
-async function bannerText(page) {
-	const note = page.locator('section.pane[data-title="settings"] .about p:not(.stamp)');
-	if ((await note.count()) === 0) await settingsDoor(page);
-	return note.innerText();
-}
+const bannerText = async (page) => (await settingsNote(page)).innerText();
 
 /** How long the page gone keeps the file into the reload: well inside the worker's 5 s for a turn. */
 const HELD_MS = 1500;

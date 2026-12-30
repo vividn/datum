@@ -1093,20 +1093,28 @@ A plan backs up while a datum.day tab is open: every 15 minutes, hourly, every 6
 		legible: { width: 206, height: 99 }
 	},
 	// «Settings» (da-99g5q), a place: the gear's «Settings» opens it
-	// (`openPlace`). The page's settings, each with a line saying what it
-	// does. Legible at the first setting and its line (about 70px,
-	// estimated) plus padding; the rest scrolls.
+	// (`openPlace`). The page's settings, on two sub-tabs. Legible at the
+	// sub-tabs and part of the first setting; the rest scrolls.
 	settings: {
 		meta: meta('settings', 'settings'),
 		component: SettingsWidget,
-		guide: `The page's settings, each with a line saying what it does.
+		guide: `The page's settings, on two tabs: **App** is what this browser keeps, whichever database is open, and **Database** is the open database's. The **ⓘ** beside a setting says what it does.
 
-## The settings
+## App
 
-- **Track timezone** logs this device's zone to the timezone field, so each day is drawn in the zone you lived it in; pressed again, as **Stop tracking timezone**, it stops.
-- **Wrap tabs when swiping**, on this device: a swipe past the last tab goes to the first, and past the first to the last; the tab bar's pages go round the same way.`,
+- **Sign in with a passkey** is the account sync joins your devices by.
+- **Wrap tabs when swiping**, on this device: a swipe past the last tab goes to the first, and past the first to the last; the tab bar's pages go round the same way.
+- **Words as pills in the CLI**, on this device: a word you finish typing on the CLI tab is drawn as its pill.
+- **Reset default layouts** puts back the layouts datum ships with.
+- **Factory reset…** deletes everything datum.day keeps in this browser. It asks first.
+
+## Database
+
+- **Sync** and **Backups** each open a place of their own.
+- **Track timezone** logs this device's zone to the timezone field, so each day is drawn in the zone you lived it in; turned off, it stops.`,
+		onChange: (settings, tab) => ({ ...settings, tab }),
 		tour: [
-			{ at: WHOLE, say: "The page's settings, each with a line saying what it does." }
+			{ at: WHOLE, say: "The page's settings: App is this browser's, Database the open database's. The ⓘ beside one says what it does." }
 		],
 		legible: { width: 200, height: 86 }
 	},
