@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # FAIL-BEFORE, A REPORT AND NEVER A RED (da_flrfm50p; vividn, 2026-12-10:
-# «report, only run on tests that have been added or changed»). The last step of
-# ci.yml's `CI (cargo)` (`rust`) and of `CI (web)` (`web`), once the job's own
-# tests passed: the tests this PR adds or changes, Rust by name and web by file,
-# run on the PR's parent, the base the gate merged it with. One that passes there
+# «report, only run on tests that have been added or changed»).
+# .forgejo/workflows/fail-before.yml runs both halves, and no merge waits for it
+# (da_md68211h): the tests this PR adds or changes, Rust by name and web by file,
+# run on the PR's parent, the base ci.yml's gate merges it with. One that passes there
 # may not test the change, but a correct PR can have one (a missing test added, a
 # test moved), so it is named in the PR's fail-before comment, with why it was
 # picked and whether only its retry passed (each web file with its outcome,
 # da_s8nla3ax: «not run» is no «fails»), and this always exits 0: an error
-# says so in the report. It checks the parent out in place, over the job's tree,
-# so the parent's build reuses the job's. The report is the step's output `says`,
-# which the job hands to `CI (cargo + web)`, and scripts/fail-before-comment.py
-# there writes the comment: no token reaches the tests run here.
+# says so in the report. It checks the parent out in place, over the job's tree.
+# The report is the step's output `says`, which the job hands to the
+# workflow's `comment` job, where scripts/fail-before-comment.py writes it: no
+# token reaches the tests run here.
 #
 #   BASE_SHA=<parent> scripts/fail-before.sh rust|web
 set -uo pipefail
@@ -58,7 +58,7 @@ if ( "$half" ); then
     else says=$(printf 'of the %s it adds or changes, %s pass on the parent:\n%s' "$n" "$(grep -c ': passes' "$out/outcomes")" "$(cat "$out/outcomes")")
     fi
 else
-    says="this check errored, so it says nothing: see the job's last step."
+    says="this check errored, so it says nothing: see its step in the job's log."
 fi
 echo "$half: $says"
 # The tree as the job had it, for anything after (though nothing should follow).

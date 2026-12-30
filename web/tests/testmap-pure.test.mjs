@@ -226,13 +226,15 @@ test('every test running a chain command with no relay is a chain test, so a cha
 // ci.yml installs WebKit where a selected test file says `webkit` or
 // `iphone.mjs` (da-ssci6). A support module reaching WebKit under another name
 // would leave the tests using it run with none, their iPhone legs skipped.
-test("iphone.mjs is the one support module that reaches WebKit, and ci.yml's WebKit install looks for it", () => {
+// fail-before.yml looks for the same on the parent (da_md68211h).
+test("iphone.mjs is the one support module that reaches WebKit, and ci.yml's and fail-before.yml's WebKit installs look for it", () => {
 	const dir = new URL('support/', import.meta.url);
 	const reaching = readdirSync(dir).filter(
 		(f) => f.endsWith('.mjs') && /\bwebkit\b[^;]*from 'playwright'|iphone\.mjs'/.test(readFileSync(new URL(f, dir), 'utf8'))
 	);
 	assert.deepEqual(reaching, ['iphone.mjs']);
-	assert.match(readFileSync(new URL('../../.forgejo/workflows/ci.yml', import.meta.url), 'utf8'), /grep -qsE 'webkit\|iphone\\\.mjs'/);
+	for (const yml of ['ci', 'fail-before'])
+		assert.match(readFileSync(new URL(`../../.forgejo/workflows/${yml}.yml`, import.meta.url), 'utf8'), /grep -qsE 'webkit\|iphone\\\.mjs'/);
 });
 
 test('a use:act line added or taken out runs the double-outline sweep, live; any other change leaves it to staging (da-isvl4)', () => {
@@ -683,13 +685,13 @@ test('select runs the narrow rule unless a Web-Tests: all trailer or DATUM_WEB_T
 	assert.equal(none.unnamed, `${line}\n`);
 	assert.ok(none.stdout.includes(`${line}; staging's full run tests it`), none.stdout);
 	const script = fileURLToPath(new URL('../../scripts/fail-before-comment.py', import.meta.url));
-	const comment = (dir) =>
+	const comment = (unnamed) =>
 		execFileSync('python3', ['-c', 'import os, runpy, sys; print(runpy.run_path(sys.argv[1])["render"](os.environ))', script], {
-			env: { ...process.env, HEAD_SHA: 'a', BASE_SHA: 'b', WEB_TESTS: execFileSync('tar', ['-C', dir, '-cz', '.']).toString('base64') },
+			env: { ...process.env, HEAD_SHA: 'a', BASE_SHA: 'b', UNNAMED: unnamed },
 			encoding: 'utf8'
 		});
-	assert.ok(comment(none.out).includes(`- ${line}\n`), comment(none.out));
-	assert.doesNotMatch(comment(narrow.out), /no web test names/);
+	assert.ok(comment(none.unnamed).includes(`- ${line}\n`), comment(none.unnamed));
+	assert.doesNotMatch(comment(narrow.unnamed), /no web test names/);
 	const asked = selected(t, edit, { narrow: true, texts, trailers: ['Web-Tests: all'] })();
 	assert.deepEqual(asked.tests, BOOTS);
 	assert.match(asked.stdout, /by the map, as asked \(a Web-Tests: all trailer\)/);

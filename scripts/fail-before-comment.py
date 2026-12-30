@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""The PR's one fail-before comment (da_flrfm50p), written by ci.yml's
-`CI (cargo + web)` from the reports scripts/fail-before.sh's two halves hand
-out of `CI (cargo)` and `CI (web)`: created once, then edited at each head.
+"""The PR's one fail-before comment (da_flrfm50p), written by
+.forgejo/workflows/fail-before.yml's `comment` job from the reports
+scripts/fail-before.sh's two halves hand out of its `report` job: created once,
+then edited at each head.
 
-    fail-before-comment.py   (env: HEAD_SHA, BASE_SHA, RUST_SAYS, RUST_JOB,
-                              WEB_SAYS, WEB_JOB, WEB_TESTS, NUMBER, REPO, SERVER, TOKEN)
+    fail-before-comment.py   (env: HEAD_SHA, BASE_SHA, RUST_SAYS, WEB_SAYS,
+                              UNNAMED, NUMBER, REPO, SERVER, TOKEN)
 
-A half with no report says why from its job's result. WEB_TESTS is the gate's web
-selection (testmap.mjs select's OUT_DIR, a tar.gz in base64), whose UNNAMED, the
-changed files no web test names, closes the comment (da_g6wye27f).
+A half with no report says so; the job's result can't say why, as each of its
+steps continues on error. UNNAMED is the web
+selection's (testmap.mjs select), the changed files no web test names, a line
+each, and closes the comment (da_g6wye27f).
 """
-import base64
-import io
 import json
 import os
-import tarfile
 import urllib.request
 
 MARK = "<!-- fail-before -->"
@@ -43,21 +42,14 @@ def comments(listing):
         page += 1
 
 
-def unnamed(env):
-    with tarfile.open(fileobj=io.BytesIO(base64.b64decode(env["WEB_TESTS"]))) as tar:
-        return tar.extractfile("./UNNAMED").read().decode().splitlines() if "./UNNAMED" in tar.getnames() else []
-
-
 def render(env):
     out = [MARK]
     for half, title in HALVES.items():
         says = env.get(f"{half}_SAYS", "").strip()
         if not says:
-            job = env.get(f"{half}_JOB", "")
-            says = ("not run: its job's own tests did not pass." if job == "failure"
-                    else f"no report (its job: {job or 'unknown'}).")
+            says = "no report (its setup failed, or it was cut short: see the `report` job's log)."
         out.append(f"**{title}**: {says}\n")
-    if env.get("WEB_TESTS") and (lines := unnamed(env)):
+    if lines := env.get("UNNAMED", "").splitlines():
         out.append("**Changed files no web test names**, which this run's web selection left to staging. A "
                    "`Web-Tests: all` commit trailer, or the `web-tests/all` label (no push needed), runs the "
                    "map's tests:\n" + "\n".join(f"- {line}" for line in lines) + "\n")

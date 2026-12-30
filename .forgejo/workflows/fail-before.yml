@@ -1,0 +1,178 @@
+# Fail-before, a report and never a red (da_flrfm50p): the tests a PR adds or
+# changes, run on its parent, and one PR comment saying which pass there;
+# scripts/fail-before.sh says how.
+#
+# Its own workflow, so it never gates anything (da_md68211h; vividn, 2026-12-30):
+# an expected failure waits out its timeouts, twice, and as the last steps of
+# ci.yml's cargo and web jobs these held the verdict, 17 min on #2993. The
+# town's merge waits for every context at the head but those it sets aside, this
+# one by the prefix `fail-before / `, so the workflow's name is part of that.
+# Every step continues on error, so the run stays green; a half whose setup
+# failed is not run, and the comment says it has no report.
+name: fail-before
+
+# A draft runs nothing, and a title or body edit tests only a head no run has
+# (da-283i3: ci.yml's `on` says why `edited`).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [main, staging]
+
+concurrency:
+  group: fail-before-${{ github.ref }}
+  cancel-in-progress: ${{ github.event.action != 'edited' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  # No step that runs the PR's tests has a token in its env.
+  report:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    outputs:
+      base: ${{ steps.setup.outputs.base }}
+      unnamed: ${{ steps.unnamed.outputs.says }}
+      rust: ${{ steps.rust.outputs.says }}
+      web: ${{ steps.web.outputs.says }}
+    steps:
+      - uses: https://github.com/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        continue-on-error: true
+
+      - name: An edit tests only a head no run has tested
+        if: github.event.action == 'edited'
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.base_ref }}
+        run: scripts/ci-edited.sh fail-before.yml
+
+      # The base ci.yml's gate picks and its cargo job's installs, under the same
+      # lock (da-nmf83). A conflict ends here, before `base`: no comment.
+      # WEB_FILES are what the web half runs: with none, no browser.
+      - name: Merge the PR with its base's newest green commit, and install Rust
+        id: setup
+        if: env.TRAIN != '1'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          BASE: ${{ github.base_ref }}
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git fetch -q --no-tags --unshallow origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          git -c user.name=ci -c user.email=ci@localhost merge -q --no-edit "$(scripts/green-base.sh "origin/$BASE")"
+          sha=$(git merge-base HEAD "origin/$BASE")
+          echo "base=$sha" >> "$GITHUB_OUTPUT"
+          { echo "BASE_SHA=$sha"; echo "TREE=$(git rev-parse HEAD)"
+            echo "WEB_FILES=$(git diff --name-only --no-renames --diff-filter=AM "$sha" HEAD -- ':(glob)web/tests/**/*.test.mjs' | xargs)"; } >> "$GITHUB_ENV"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          mkdir -p "$HOME/.cargo" && exec 9>"$HOME/.cargo/.ci-install.lock" && flock 9
+          RUSTUP_AUTO_INSTALL=0 rustup --version >/dev/null 2>&1 ||
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal --no-modify-path
+          rustup toolchain install --no-self-update
+          rustup target add wasm32-wasip1
+          scripts/install-nextest.sh
+          scripts/ci-cache.sh cargo-registry || echo "::warning::no cargo registry from the cache"
+          scripts/ci-cache.sh sccache || echo "::warning::no sccache"
+
+      - uses: https://github.com/actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        id: node
+        if: steps.setup.outcome == 'success'
+        continue-on-error: true
+        with:
+          node-version: 24
+
+      # The changed files no web test names, which ci.yml's web selection leaves
+      # to staging (da_g6wye27f), by the same selection.
+      - name: Which changed files does no web test name?
+        id: unnamed
+        if: steps.node.outcome == 'success'
+        continue-on-error: true
+        env:
+          BASE: ${{ github.base_ref }}
+          DATUM_WEB_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'web-tests/all') && 'all' || '' }}
+        run: |
+          set -euo pipefail
+          sel="$RUNNER_TEMP/web-tests" map="$RUNNER_TEMP/testmap-web.json"
+          mkdir -p "$sel"
+          git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap || echo "no testmap branch"
+          git show origin/testmap:testmap-web.json > "$map" || rm -f "$map"
+          node web/scripts/testmap.mjs select "$map" "origin/$BASE" "$sel"
+          [ ! -e "$sel/UNNAMED" ] || { echo 'says<<UNNAMED_EOF'; cat "$sel/UNNAMED"; echo UNNAMED_EOF; } >> "$GITHUB_OUTPUT"
+
+      - uses: https://github.com/pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        id: pnpm
+        if: steps.node.outcome == 'success' && env.WEB_FILES != ''
+        continue-on-error: true
+        with:
+          package_json_file: web/package.json
+
+      # As ci.yml's web job: the native datum the sync tests run, and each
+      # browser a changed test launches.
+      - name: Install what the web half runs on
+        id: browsers
+        if: steps.pnpm.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          cargo build --locked -p datum-cli
+          scripts/ci-cache.sh pnpm-store "$(cd web && pnpm store path)" || echo "::warning::no pnpm store from the cache"
+          webkit= firefox=
+          ! grep -qsE 'webkit|iphone\.mjs' $WEB_FILES || webkit=1
+          ! grep -qsE 'firefox' $WEB_FILES || firefox=1
+          cd web && pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps --only-shell chromium
+          [ -z "$webkit" ] || { pnpm exec playwright install --with-deps webkit; echo "DATUM_TEST_WEBKIT=1" >> "$GITHUB_ENV"; }
+          [ -z "$firefox" ] || { pnpm exec playwright install --with-deps firefox; echo "DATUM_TEST_FIREFOX=1" >> "$GITHUB_ENV"; }
+
+      - name: Which of the PR's new or changed web test files pass on its parent?
+        id: web
+        if: steps.browsers.outcome == 'success' || (steps.setup.outcome == 'success' && env.WEB_FILES == '')
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          DATUM_TEST_PR: '1'
+        run: scripts/fail-before.sh web
+
+      # From the PR's tree again: a web half cut at its timeout leaves the parent's.
+      - name: Which of the PR's new or changed Rust tests pass on its parent?
+        id: rust
+        if: steps.setup.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 45
+        run: git checkout -q -f --detach "$TREE" && scripts/fail-before.sh rust
+
+  # A job that runs no test and only reads the report, so its token is never
+  # beside the PR's tests.
+  comment:
+    needs: report
+    if: ${{ !cancelled() && needs.report.outputs.base != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: https://github.com/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        continue-on-error: true
+      - name: Write the fail-before comment
+        continue-on-error: true
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ needs.report.outputs.base }}
+          RUST_SAYS: ${{ needs.report.outputs.rust }}
+          WEB_SAYS: ${{ needs.report.outputs.web }}
+          UNNAMED: ${{ needs.report.outputs.unnamed }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          TOKEN: ${{ github.token }}
+        run: python3 scripts/fail-before-comment.py
