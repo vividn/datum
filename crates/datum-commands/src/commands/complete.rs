@@ -31,7 +31,7 @@ use datum_core::shape::is_status_state;
 use datum_core::time::{iana_names, Zone};
 use datum_core::track::NOT_A_DECLARATION_SQL;
 use datum_parse::alias::{self as palias, expand_argv};
-use datum_parse::help::{find_command, FlagSpec, COMMANDS, GLOBAL_FLAGS};
+use datum_parse::help::{find_command, usage_flags, usage_value, FlagSpec, COMMANDS, GLOBAL_FLAGS};
 
 use crate::args::DbAliasResolver;
 use crate::config;
@@ -211,7 +211,8 @@ fn after_command(mut rest: Vec<String>, db: Option<&Db>, cur: &str) -> Candidate
         // (`db purge --chain`, da-8x1vv), and so are a command's that has
         // no table of them (`backup --auto`, da-tsna7).
         if sub.is_some() || spec.flags.is_empty() {
-            found.extend(usage_flags(if lines.is_empty() { usage } else { &lines }));
+            let named = usage_flags(if lines.is_empty() { usage } else { &lines });
+            found.extend(named.map(str::to_string));
         }
         return found;
     }
@@ -364,35 +365,6 @@ fn file_slot(tok: &str) -> Option<Slot> {
     words
         .any(|w| w.ends_with("FILE") || w.ends_with("PATH"))
         .then_some(Slot::File { dash })
-}
-
-/// The value a usage line gives `flag`, for a flag only the usage lines
-/// name (`--to DIR`, `[--admin-key <FILE>]`); none where its group closes
-/// on it (`--merge]`) or the next word is another flag or alternative.
-fn usage_value<'a>(usage: &[&'a str], flag: &str) -> Option<&'a str> {
-    let flag = flag.split('=').next().filter(|f| f.starts_with('-'))?;
-    usage.iter().find_map(|line| {
-        let toks: Vec<&str> = line.split_whitespace().collect();
-        toks.windows(2)
-            .find(|w| w[0].trim_start_matches(['[', '(']) == flag && !w[0].ends_with([']', ')']))
-            .map(|w| w[1])
-            .filter(|v| !v.starts_with(['-', '|', '[', '(']))
-    })
-}
-
-/// The flags usage lines name: `--leave`, `-y` in `[--yes | -y]`.
-fn usage_flags(usage: &[&str]) -> Candidates {
-    usage
-        .iter()
-        .flat_map(|l| l.split([' ', '|', '[', ']', '(', ')']))
-        .filter(|w| {
-            let name = w.trim_start_matches('-');
-            w.starts_with('-')
-                && name.starts_with(|c: char| c.is_ascii_alphabetic())
-                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        })
-        .map(str::to_string)
-        .collect()
 }
 
 /// A file position's answer: the shell's own completion, and `-`.

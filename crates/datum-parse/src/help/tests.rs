@@ -6,7 +6,7 @@
 //! per-command `body_override`, the top-level layout, or the `tail`
 //! flag table will trip these.
 
-use super::{command_help, render_json, top_level_help};
+use super::{command_help, render_json, top_level_help, usage_flags};
 
 // ---------------------------------------------------------------------------
 // Top-level — fully structurally rendered.
@@ -2027,4 +2027,54 @@ fn every_wrapped_entry_fits_80_columns() {
     }
     assert!(wrapped > 100, "only {wrapped} wrapped entries found");
     assert!(wide.is_empty(), "past 80 columns:\n{}", wide.join("\n"));
+}
+
+/// `help --json` lists the commands `datum --help` does, in its order, under
+/// its headings, each with every flag its usage names (da_4il7f19w).
+#[test]
+fn json_lists_what_the_top_level_page_lists() {
+    let table: serde_json::Value = serde_json::from_str(&render_json()).unwrap();
+    let (mut rows, mut heading) = (Vec::new(), "");
+    for c in table.as_array().unwrap() {
+        let category = c["category"].as_str().unwrap();
+        if category != heading {
+            heading = category;
+            rows.push(format!("{heading}:"));
+        }
+        rows.push(format!(
+            "{} {}",
+            c["name"].as_str().unwrap(),
+            c["summary"].as_str().unwrap()
+        ));
+        let subs = c["subcommands"].as_array().unwrap();
+        // A parent's usage lines are its subcommands'.
+        let pages = if subs.is_empty() {
+            vec![c]
+        } else {
+            subs.iter().collect()
+        };
+        for page in pages {
+            let options = page["options"].as_array().unwrap();
+            for u in page["usage"].as_array().unwrap() {
+                for flag in usage_flags(&[u.as_str().unwrap()]) {
+                    let name = flag.trim_start_matches('-');
+                    let named = |o: &serde_json::Value| o["long"] == name || o["short"] == name;
+                    assert!(
+                        options.iter().any(named),
+                        "{} leaves out {flag}",
+                        page["name"]
+                    );
+                }
+            }
+        }
+    }
+    let page = top_level_help();
+    let listed: Vec<String> = page
+        .lines()
+        .skip_while(|l| *l != "LOGGING:")
+        .take_while(|l| *l != "GLOBAL OPTIONS:")
+        .filter(|l| !l.is_empty())
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    assert_eq!(rows, listed);
 }

@@ -22,6 +22,7 @@ pub mod commands;
 mod db_subcommands;
 mod fit;
 mod import;
+mod options;
 mod rename;
 pub mod render;
 mod script;
@@ -33,6 +34,7 @@ mod upgrade_flags;
 
 pub use commands::{find_command, find_topic, page_name, COMMANDS, ENV_VARS, GLOBAL_FLAGS, TOPICS};
 pub use fit::fit;
+pub use options::{options, usage_flags, usage_value, OptionRow};
 pub use render::{render_help_text, render_json, render_markdown, render_page_json, render_roff};
 pub use spec::{
     ArgSpec, Category, CommandSpec, EnvVarSpec, ExampleSpec, FlagSpec, FormGroup, FormSpec,

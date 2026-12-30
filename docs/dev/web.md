@@ -132,6 +132,12 @@ laid out the same way.
   it was opened from (`goBack`, `layout/shell.ts`, da_l58dtmsw).
   On that tab a finished word of the line is drawn as its pill, or its key's box (`marksOf`, `#lib/wordPills.ts`, da_3p53aqmd):
   a drawing over `text`, which is what runs, and none of `pills`, so it narrows no pane. Its switch is on the tab and in Settings, this device's.
+- Under the CLI widget's scrollback is the command palette (`#lib/CommandPalette.svelte`, da_4il7f19w), opened by its
+  button or Ctrl+K alone and closed by a run, never by itself; the ‹ Back gives way to its own while it is open:
+  `datum --help`'s commands under its headings, a command's subcommands and what can stand next on the line, and its flags, a level at a time. A pick writes the bar's own line,
+  and the palette reads back off it what is chosen. It lists no command of its own: they are `help --json`'s
+  (`options`: every flag a command's page names, `crates/datum-parse/src/help/options.rs`), and what comes next is
+  `datum __complete`'s.
 
 ### The root tabs
 

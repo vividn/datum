@@ -13,7 +13,7 @@
 // is the caller's to choose.
 
 import type { BackupRun, Listed, Plan, PlanRows, Reach } from './backups.js';
-import type { Alias, GrammarEntry } from './commands.js';
+import type { Alias, ListedCommand } from './commands.js';
 import type { Conflicted } from './conflicts.js';
 import type { RestorePreview } from './dbio.js';
 import type { Version } from './entry.js';
@@ -63,6 +63,11 @@ export function frecencyArgv(): string[] {
 
 export function grammarArgv(): string[] {
 	return ['help', '--json'];
+}
+
+/** What can stand where `cur` is being typed after `words`, a candidate a line: the shells' own completion. */
+export function completeArgv(words: string[], cur: string): string[] {
+	return ['__complete', String(words.length + 1), '--', 'datum', ...words, cur];
 }
 
 export function nowArgv(): string[] {
@@ -726,7 +731,7 @@ export interface Reads {
 	fieldArgv: Omit<FieldListing, 'last_used'>[];
 	recencyArgv: FieldListing[];
 	frecencyArgv: (Omit<FieldListing, 'last_used'> & { frecency: number })[];
-	grammarArgv: GrammarEntry[];
+	grammarArgv: ListedCommand[];
 	nowArgv: NowListing;
 	firstEntryArgv: TailListing;
 	lastEntryArgv: TailListing;

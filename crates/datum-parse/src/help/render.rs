@@ -11,6 +11,7 @@ use super::commands::{
     find_command, find_topic, page_name, starts_with_words, COMMANDS, ENV_VARS, GLOBAL_FLAGS,
     GLOBAL_FLAGS_COL, TOP_LEVEL_EXAMPLES, TOP_LEVEL_FOOTER, TOP_LEVEL_USAGE,
 };
+use super::options::{options, OptionRow};
 use super::spec::{Category, CommandSpec, FlagSpec, TopicSpec};
 use crate::input::output_args::{shows_for, Show};
 
@@ -232,6 +233,11 @@ fn render_topic(topic: &TopicSpec) -> String {
 /// commands take an id or `-t` from here, and which drill into
 /// subcommands. `bare` is whether the command runs with nothing after its
 /// name (`sync` and `db` do, `kit` does not), asked of the parser itself.
+///
+/// The commands come in the top-level page's order, each with its `category`
+/// and `summary` as that page says them, and its `options`: every option it
+/// takes, read off its page where it has no table (`help/options.rs`), for
+/// the web's command palette (da_4il7f19w).
 pub fn render_json() -> String {
     let flags = |flags: &[FlagSpec]| {
         flags
@@ -247,11 +253,28 @@ pub fn render_json() -> String {
             })
             .collect::<Vec<_>>()
     };
-    let commands: Vec<_> = COMMANDS
+    let rows = |rows: Vec<OptionRow>| {
+        rows.into_iter()
+            .map(|o| {
+                serde_json::json!({
+                    "short": o.short.map(String::from),
+                    "long": o.long,
+                    "value": o.value,
+                    "value_optional": o.value_optional,
+                    "help": o.help,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let commands: Vec<_> = Category::order()
         .iter()
+        .flat_map(|cat| COMMANDS.iter().filter(move |c| c.category == *cat))
         .map(|c| {
             serde_json::json!({
                 "name": c.name,
+                "category": c.category.label(),
+                "summary": capitalize_first(c.summary),
+                "options": rows(command_options(c)),
                 "aliases": c.aliases,
                 "usage": c.usage,
                 "flags": flags(c.flags),
@@ -260,12 +283,43 @@ pub fn render_json() -> String {
                     "aliases": s.aliases,
                     "usage": s.usage,
                     "flags": flags(s.flags),
+                    "options": rows(options(
+                        s.flags,
+                        &said_of(c.body_override.unwrap_or(""), &[s.name]).join("\n\n"),
+                        s.usage,
+                        &format!("{}\n{}", c.body_override.unwrap_or(""), output_text(c)),
+                    )),
                 })).collect::<Vec<_>>(),
                 "bare": crate::parse_argv(&["datum".into(), c.name.into()]).is_ok(),
             })
         })
         .collect();
     format!("{}\n", serde_json::Value::from(commands))
+}
+
+/// A command's own options: its page's, OUTPUT's among them, less the usage
+/// lines that are a subcommand's.
+fn command_options(c: &CommandSpec) -> Vec<OptionRow> {
+    let own: Vec<&str> = c
+        .usage
+        .iter()
+        .copied()
+        .filter(|u| !c.subcommands.iter().any(|s| s.usage.contains(u)))
+        .collect();
+    // A command with subcommands says theirs on its page.
+    let body = match c.subcommands {
+        [] => c.body_override.unwrap_or(""),
+        _ => "",
+    };
+    options(c.flags, &format!("{body}\n{}", output_text(c)), &own, "")
+}
+
+/// The OUTPUT rows as page text.
+fn output_text(c: &CommandSpec) -> String {
+    output_rows(c.name)
+        .iter()
+        .map(|(left, summary)| format!("  {left}  {summary}\n"))
+        .collect()
 }
 
 /// The headings whose sections are what the curious and the keyboarders

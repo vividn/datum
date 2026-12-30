@@ -4,16 +4,19 @@
 	Whichever pane it sits in, it announces itself to `engine.ts` so a
 	widget-bar press finds it (`press`), and its `ran` is the engine's
 	`ran` — the one beat every pane refreshes on. `reversed` is its option
-	(registry.ts, da-gvdc).
+	(registry.ts, da-gvdc). Under it, the command palette, which a command
+	that runs closes.
 
 	Alone in its root tab it has a ‹ Back over it, to the tab it was opened
 	from (vividn, 2026-12-30: «let's add a nice chevron back», da_l58dtmsw), and
 	beside it the switch that draws the words typed on the bar as pills
 	(da_3p53aqmd, #lib/wordPills.ts): at the top, so nothing is between the
-	newest answer and the line.
+	newest answer and the line. The ‹ Back gives way to the palette's own ‹
+	while that is open.
 -->
 <script lang="ts">
 	import CliScrollback from '#lib/CliScrollback.svelte';
+	import CommandPalette from '#lib/CommandPalette.svelte';
 	import { act } from '#lib/act.ts';
 	import { outputless } from '#lib/log.ts';
 	import { wordPills } from '#lib/wordPills.ts';
@@ -35,6 +38,7 @@
 	);
 
 	let scrollback = $state<CliScrollback>();
+	let open = $state(false);
 
 	$effect(() => {
 		if (scrollback) return registerCli(scrollback);
@@ -42,14 +46,15 @@
 </script>
 
 <div class="top">
-	{#if leaves}
+	{#if leaves && !open}
 		<button type="button" class="back" use:act={'show'} onclick={() => void goBack()}><span aria-hidden="true">‹</span> Back</button>
 	{/if}
 	{#if $outputless}
 		<label><input type="checkbox" data-word-pills bind:checked={$wordPills} /> words as pills</label>
 	{/if}
 </div>
-<CliScrollback bind:this={scrollback} {reversed} onran={(result) => void ran(result)} />
+<CliScrollback bind:this={scrollback} {reversed} onran={(result) => ((open = false), void ran(result))} />
+<CommandPalette bind:open />
 
 <style>
 	.top {

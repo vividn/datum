@@ -388,6 +388,25 @@ export interface GrammarEntry {
 	bare?: boolean;
 }
 
+/** One option of a command as the palette lists it: every one its page names, where `flags` is the CLI's flag table alone (da_4il7f19w). */
+export interface CommandOption {
+	short: string | null;
+	long: string;
+	/** What its value is called, or null for a switch. */
+	value: string | null;
+	value_optional: boolean;
+	/** One sentence, or empty where the CLI says none. */
+	help: string;
+}
+
+/** A command as `datum --help` lists it, for the palette (CommandPalette.svelte). */
+export interface ListedCommand extends GrammarEntry {
+	category: string;
+	summary: string;
+	options: CommandOption[];
+	subcommands: { name: string; aliases: string[]; usage: string[]; options: CommandOption[] }[];
+}
+
 /** One flag of `datum help --json`: its spellings, its help line, and whether a value follows it (da-st2xl). */
 export interface Flag {
 	short: string | null;
@@ -779,7 +798,7 @@ export function fixedCommands(grammar: Grammar | null, command: string): Command
 const FIRST_FLAGS = ['-t', '-d', '-y', '-q', '-c', '-m', '-k'];
 
 /** The word that goes on the line: the short spelling where there is one. */
-export const flagWord = (flag: Flag): string => (flag.short ? `-${flag.short}` : `--${flag.long}`);
+export const flagWord = (flag: Pick<Flag, 'short' | 'long'>): string => (flag.short ? `-${flag.short}` : `--${flag.long}`);
 
 /** Does holding `name` open its flags? Only a command that has some. */
 export const hasFlags = (grammar: Grammar | null, name: string): boolean => !!grammar?.get(name)?.flags.length;

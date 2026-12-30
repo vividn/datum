@@ -214,6 +214,7 @@ const SAMPLES = {
 	specShowArgv: [['coffee'], ['mood']],
 	specHistoryArgv: [['coffee'], ['mood']],
 	entryArgv: [[HID]],
+	completeArgv: [[['moment'], ''], [['change', 'mood'], 'ha'], [['db'], '']],
 	entryDocsArgv: [[HID]],
 	statesArgv: [['mood']],
 	entrySpanArgv: [[HID]],

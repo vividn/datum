@@ -17,7 +17,7 @@
 import { tick } from 'svelte';
 import { derived, get, writable } from 'svelte/store';
 import { clearUnlockedPills, dropHids, fieldPill, focusLine, pills, setFieldPill, showGhost, sweep, text, type Pill } from '#lib/bar.ts';
-import { grammarOf, pillWord, type Grammar, type GrammarEntry } from '#lib/commands.ts';
+import { grammarOf, pillWord, type Grammar, type ListedCommand } from '#lib/commands.ts';
 import { withPills } from '#lib/selection.ts';
 import { shellJoin, shellSplit } from '#lib/shellSplit.ts';
 import { initDb } from '#lib/db.ts';
@@ -164,6 +164,8 @@ export function registerCli(instance: CliLike): () => void {
  * command is known to take.
  */
 export const grammar = writable<Grammar | null>(null);
+/** The same table as the CLI lists it, in its order: the palette's (CommandPalette.svelte). */
+export const commandTable = writable<ListedCommand[]>([]);
 
 /** Resolved once `boot` has read the grammar, or failed to. */
 let booting = () => {};
@@ -177,7 +179,11 @@ export async function boot(): Promise<void> {
 	await initDb().catch((e) => console.error('datum: the database did not open:', e));
 	const help = await run(grammarArgv());
 	try {
-		if (help.code === 0) grammar.set(grammarOf(JSON.parse(help.stdout) as GrammarEntry[]));
+		if (help.code === 0) {
+			const table: ListedCommand[] = JSON.parse(help.stdout);
+			grammar.set(grammarOf(table));
+			commandTable.set(table);
+		}
 	} catch {
 		// No grammar: every command stays active.
 	}
