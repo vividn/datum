@@ -40,6 +40,8 @@ export interface TailRow {
 	time: string | null;
 	/** Which stamp `time` is — `occur`, or `create` for a timeless row. */
 	time_metric: string | null;
+	/** The offset of the time shown, painted as the `tz` column paints it, on every row; empty where no clock is shown. */
+	tz_cell: string;
 	state_label: string | null;
 	/** The row's data, its keys and values as stored. */
 	data?: Record<string, unknown> | null;

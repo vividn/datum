@@ -221,10 +221,15 @@
 	const GIVES = ['field', 'time'];
 	const gives = (key: string) => (GIVES.includes(key) ? GIVES.indexOf(key) : GIVES.length);
 
-	let keys: string[] = $state([]);
+	/** The columns the listings held came with (`adopt`). */
+	let adopted: string[] = $state([]);
 	let headers: Record<string, string> = $state({});
 	/** Oldest first, newest at the bottom. */
 	let rows = $state.raw<Shown[]>([]);
+	/** The columns adopted, and `tz` where a merge left a row off the header's offset that its own listing's header had. */
+	const keys = $derived(
+		[...adopted, ...(!adopted.includes('tz') && rows.some(offHeader) ? ['tz'] : [])].sort((a, b) => rank(a) - rank(b))
+	);
 	/** The rows of the screen as last replaced: what the width probe decides the columns by (da-gtk48). */
 	let probed = $state.raw<Shown[]>([]);
 	/** The columns' widths, held while rows arrive, and the box width they were measured in; null lays them out afresh. */
@@ -693,9 +698,16 @@
 	/** A cell a row has no listing's word for: `keys` is every listing's columns. */
 	const BLANK = ansiSpans('');
 
+	/** Whether the row's offset is not the one the header names, whichever listing the row came from (da_blhur6rg). */
+	function offHeader(row: Shown): boolean {
+		return !(headers.time ?? '').startsWith(row.cells.tz);
+	}
+	const spansOf = (row: Shown, key: string) => (key === 'tz' && !offHeader(row) ? BLANK : (row.spans[key] ?? BLANK));
+
 	function toShown(table: { rows: TailRow[]; columns: TailColumn[] }): Shown[] {
 		return table.rows.map((row, i) => {
 			const cells = Object.fromEntries(table.columns.map((column) => [column.key, column.cells[i] ?? '']));
+			cells.tz = row.tz_cell;
 			const spans = Object.fromEntries(Object.entries(cells).map(([key, cell]) => [key, ansiSpans(cell)]));
 			return { hid: row.hid, time: row.time, cells, spans, row };
 		}).filter(stands);
@@ -737,8 +749,9 @@
 	}
 
 	/**
-	 * Take a listing's columns on: new keys join, the newest header word
-	 * wins, and the CLI's shrink of a word (`f` for `field`, `s` for
+	 * Take a listing's columns on: new keys join, the time's header keeps
+	 * the first offset it named until the screen is replaced, so a page in
+	 * another zone relabels no row on screen (da_blhur6rg), and the CLI's shrink of a word (`f` for `field`, `s` for
 	 * `state`, printed when no row is wide) is the whole word.
 	 *
 	 * There is no `action` column to skip any more (da-ftg8p): the CLI's
@@ -751,14 +764,14 @@
 	 */
 	function adopt(columns: TailColumn[], replace: boolean): void {
 		if (replace) {
-			keys = [];
+			adopted = [];
 			headers = {};
 		}
 		for (const column of columns) {
-			headers[column.key] = column.key.startsWith(column.header) ? column.key : column.header;
-			if (!keys.includes(column.key)) keys.push(column.key);
+			if ((headers[column.key] ?? column.key) === column.key)
+				headers[column.key] = column.key.startsWith(column.header) ? column.key : column.header;
+			if (!adopted.includes(column.key)) adopted.push(column.key);
 		}
-		keys.sort((a, b) => rank(a) - rank(b));
 	}
 
 	/** The first row on screen and where it is, to put it back there after a change. */
@@ -1365,7 +1378,7 @@
 			{#each keys as key (key)}
 				<div class="cell {key}">
 					{#if key === 'state'}<StateCell row={row.row} painted={row.cells.state ?? ''} />{:else}<AnsiText
-							spans={row.spans[key] ?? BLANK}
+							spans={spansOf(row, key)}
 						/>{/if}
 				</div>
 			{/each}
@@ -1488,7 +1501,7 @@
 							>{#if key === 'state'}<StateCell
 									row={row.row}
 									painted={row.cells.state ?? ''}
-								/>{:else}<AnsiText spans={row.spans[key] ?? BLANK} />{/if}</td
+								/>{:else}<AnsiText spans={spansOf(row, key)} />{/if}</td
 						>
 					{/each}
 				</tr>

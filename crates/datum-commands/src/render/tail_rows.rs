@@ -64,6 +64,12 @@ pub struct TailRow {
     /// create time, and this is how a consumer tells the two apart (the
     /// table's marker for it is a gray `c` prefix).
     pub time_metric: Option<&'static str>,
+    /// The offset of the time shown, painted as the table's `tz` column
+    /// paints it. On every row, also one in the header's zone, whose cell in
+    /// `columns` is empty: a caller that merges listings with different
+    /// headers draws it where it differs from the header it kept
+    /// (da_blhur6rg). Empty where the time column shows no clock.
+    pub tz_cell: String,
     /// ISO-8601 ± radius on the occur time (`PT5M` for `-q`), or `null`
     /// when unstated. The table draws a gray `±` in the time's seconds'
     /// place for it, without the amount, which is here alone (da-dj8v0).
@@ -211,6 +217,7 @@ pub fn tail_rows(
                 verb: e.verb.to_string(),
                 time,
                 time_metric,
+                tz_cell: super::tz_cell(e, metric),
                 time_uncertainty: e.at_uncertainty().map(str::to_string),
                 previous_state_label: previous.as_ref().map(state_label),
                 previous_state_color: previous
@@ -364,6 +371,7 @@ mod tests {
                 "time",
                 "time_metric",
                 "time_uncertainty",
+                "tz_cell",
                 "verb",
             ]
         );
@@ -423,6 +431,12 @@ mod tests {
         let occur = &tail_rows(std::slice::from_ref(&e), None, TimeMetricCol::Hybrid, None)[0];
         assert_eq!(occur.time.as_deref(), Some("2024-03-16T10:15:00-05:00"));
         assert_eq!(occur.time_metric, Some("occur"));
+        // Its offset on a row in the header's own zone too; none on a day alone.
+        assert!(occur.tz_cell.contains("(-5)"), "{:?}", occur.tz_cell);
+        let mut day = e.clone();
+        day.set_at_uncertainty(Some("P1D".to_string()));
+        let day = &tail_rows(&[day], None, TimeMetricCol::Hybrid, None)[0];
+        assert_eq!(day.tz_cell, "");
 
         let modify = &tail_rows(std::slice::from_ref(&e), None, TimeMetricCol::Modify, None)[0];
         assert_eq!(modify.time_metric, Some("modify"));

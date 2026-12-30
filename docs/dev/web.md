@@ -427,6 +427,9 @@ laid out the same way.
   capped at 300 rows) with the
   reader's row anchored, and a write while scrolled up keeps the place
   and shows `↓ new`. `web/tests/tailwatch.test.mjs` holds it to that.
+  Each listing picks its own header offset, so the merged table keeps the
+  first one until the screen is replaced, and draws a row's `tz_cell`
+  wherever it differs (da_blhur6rg).
   It follows the page's selection (da-lqz3j): an entry or an instant not
   held is listed around (`tail --above` / `-t`, then `head --below`) and
   centered, an instant with a white dotted line over the first row after

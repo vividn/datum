@@ -144,8 +144,9 @@ const marker = (page) => page.locator('section.pane[data-title="tail"] button.ho
  * UTC, restored in one command (`db restore -`) rather than logged one at
  * a time: a page of 300 rows is not a thing to log through the CLI widget.
  * The hids are the minute's ordinal, so `seed(i)` names the i-th oldest.
+ * `hours(i)` is the offset it was logged at.
  */
-async function seed(app, count, timeless = [], field = () => 'seed') {
+async function seed(app, count, timeless = [], field = () => 'seed', hours = () => 0) {
 	const at = (i) => new Date(Date.UTC(2026, 8, 10, 5, 0) - (count - 1 - i) * 60_000).toISOString();
 	// The header the CLI itself writes, so the schema version is its own.
 	const backup = await app.run(['db', 'backup', '-']);
@@ -165,7 +166,7 @@ async function seed(app, count, timeless = [], field = () => 'seed') {
 				dur: 'MOMENT',
 				following_state: null,
 				data: null,
-				at: none ? null : { utc: at(i), offset_minutes: 0, timezone: 'UTC' },
+				at: none ? null : { utc: at(i), offset_minutes: 60 * hours(i), timezone: hours(i) ? `Etc/GMT${hours(i) < 0 ? '+' : '-'}${Math.abs(hours(i))}` : 'UTC' },
 				create_time: at(i),
 				modify_time: at(i),
 				client_id: '01M281T64122KN04Z1VN626W9J',
@@ -509,6 +510,40 @@ describe('scrolling up', () => {
 			},
 			{ viewport: { width: 390, height: 844 }, device: { hasTouch: true, isMobile: true } }
 		);
+	});
+
+	// Each listing names its own most common offset and leaves the tz cell of
+	// a row at it empty, so the merged table reads every row against the one
+	// header it draws (da_blhur6rg).
+	test('a page from another zone keeps the header, and every row off its offset shows its tz', async () => {
+		await at(1280, 1200, async (app) => {
+			const { page } = app;
+			const total = 290;
+			const zones = () =>
+				page.evaluate(() => {
+					const pane = document.querySelector('section.pane[data-title="tail"]');
+					return {
+						time: pane.querySelector('thead th[data-key="time"]').textContent,
+						tz: [...pane.querySelectorAll('tbody tr')].map((tr) => [tr.dataset.hid, tr.querySelector('td[data-key="tz"]')?.textContent ?? ''])
+					};
+				});
+			// The first listing all at +0, all above it at -5: neither has a tz column of its own.
+			const zoned = 100;
+			await seed(app, total, [], undefined, (i) => (i < zoned ? -5 : 0));
+			const g = await atRest(page);
+			assert.ok(askFor(g.n) < total - zoned, `the first listing (${askFor(g.n)}) reaches the other zone`);
+			assert.deepEqual(await zones(), { time: '(+0) time', tz: g.hids.map((hid) => [hid, '']) });
+			for (let held = g.hids[0]; seedIndex(held) > 0; held = (await geometry(page)).hids[0]) {
+				await toTop(page);
+				await waitTopNot(page, held);
+				await until(() => geometry(page), (g) => !g.busy && g.inflight === 0);
+			}
+			const all = await zones();
+			assert.equal(all.time, '(+0) time');
+			assert.equal(all.tz.length, total);
+			assert.deepEqual(all.tz, all.tz.map(([hid]) => [hid, seedIndex(hid) < zoned ? '(-5)' : '']));
+			assert.deepEqual(app.errors, []);
+		});
 	});
 
 	// A log shorter than the pane is all on screen: the wheel has nothing

@@ -1151,17 +1151,7 @@ fn build_rows(
     let mut rows: Vec<Row> = Vec::with_capacity(entries.len());
     for (i, e) in entries.iter().enumerate() {
         let ctx = contexts.and_then(|c| c.get(i));
-        let shown = match args.metric {
-            TimeMetricCol::At => e.at.clone(),
-            TimeMetricCol::Hybrid => (e.at.clone())
-                .or_else(|| Some(self::action::synthesize_local_datumtime(e.create_time))),
-            TimeMetricCol::Create => Some(self::action::synthesize_local_datumtime(e.create_time)),
-            TimeMetricCol::Modify => Some(self::action::synthesize_local_datumtime(e.modify_time)),
-            TimeMetricCol::None => None,
-        };
-        let day_only = e.at.is_some()
-            && e.at_uncertainty() == Some("P1D")
-            && matches!(args.metric, TimeMetricCol::At | TimeMetricCol::Hybrid);
+        let (shown, day_only) = shown_stamp(e, args.metric);
         // The row's own offset as its reference leaves the time cell the time alone.
         let offset = shown.as_ref().map(DatumTime::offset_minutes);
         let ex = extract_with_context_at(
@@ -1228,6 +1218,30 @@ fn build_rows(
         });
     }
     (rows, reference_offset)
+}
+
+/// The stamp the time column shows for `e`, and whether it shows its date alone.
+fn shown_stamp(e: &Entry, metric: TimeMetricCol) -> (Option<DatumTime>, bool) {
+    let local = self::action::synthesize_local_datumtime;
+    let shown = match metric {
+        TimeMetricCol::At => e.at.clone(),
+        TimeMetricCol::Hybrid => e.at.clone().or_else(|| Some(local(e.create_time))),
+        TimeMetricCol::Create => Some(local(e.create_time)),
+        TimeMetricCol::Modify => Some(local(e.modify_time)),
+        TimeMetricCol::None => None,
+    };
+    let day_only = e.at.is_some()
+        && e.at_uncertainty() == Some("P1D")
+        && matches!(metric, TimeMetricCol::At | TimeMetricCol::Hybrid);
+    (shown, day_only)
+}
+
+/// `e`'s own offset as the `tz` column paints it, whatever the header's; empty where no clock is shown.
+fn tz_cell(e: &Entry, metric: TimeMetricCol) -> String {
+    match shown_stamp(e, metric) {
+        (Some(t), false) => offset_cell(t.offset_minutes()),
+        _ => String::new(),
+    }
 }
 
 /// A UTC offset as the table prints it, in the header and the `tz` column: `(+2)`, gray.
