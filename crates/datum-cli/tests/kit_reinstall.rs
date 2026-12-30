@@ -97,3 +97,41 @@ fn a_skipped_view_command_or_alias_says_where_it_differs() {
         );
     }
 }
+
+/// The `[kit]` table a reinstall keeps is named where its version or
+/// description differs from the file's, and nowhere else (da_w4qhyu23).
+#[test]
+fn a_kept_kit_table_says_where_it_differs() {
+    let kit = |version: &str, description: &str| {
+        KIT.replace(
+            "name = \"habits\"\n",
+            &format!(
+                "name = \"habits\"\nversion = \"{version}\"\ndescription = \"{description}\"\n"
+            ),
+        )
+    };
+    let dir = TempDir::new().unwrap();
+    for _ in 0..2 {
+        let same = install(&dir, &kit("0.12", "old"));
+        assert!(!same.contains("kit habits: kept"), "{same}");
+    }
+    for (version, description, kept) in [
+        ("0.13", "old", "version 0.12 (the file's is 0.13)"),
+        ("0.12", "new", "the stored description (the file's differs)"),
+        (
+            "0.13",
+            "new",
+            "version 0.12 (the file's is 0.13) and the stored description (the file's differs)",
+        ),
+    ] {
+        let out = install(&dir, &kit(version, description));
+        let line = format!("kit habits: kept {kept}; --force takes the file's\n");
+        assert!(out.contains(&line), "{out}");
+    }
+    let path = dir.path().join("kit.toml");
+    let forced = ok(
+        &dir,
+        &["kit", "install", &path.to_string_lossy(), "--force"],
+    );
+    assert!(!forced.contains("kit habits: kept"), "{forced}");
+}

@@ -626,6 +626,28 @@ fn install_toml(
             println!("  - {w}");
         }
     }
+    // What is stored now is the file's, unless an earlier install's was kept.
+    if let Some(stored) = db.load_kit_meta(&kit.kit.name)? {
+        let mut kept = Vec::new();
+        if stored.version != kit.kit.version {
+            let show = |v: &Option<String>| v.clone().unwrap_or_else(|| "unset".to_string());
+            kept.push(format!(
+                "version {} (the file's is {})",
+                show(&stored.version),
+                show(&kit.kit.version)
+            ));
+        }
+        if stored.description != kit.kit.description {
+            kept.push("the stored description (the file's differs)".to_string());
+        }
+        if !kept.is_empty() {
+            println!(
+                "kit {}: kept {}; --force takes the file's",
+                kit.kit.name,
+                kept.join(" and ")
+            );
+        }
+    }
     Ok(())
 }
 
