@@ -194,8 +194,10 @@ pub(super) fn infer_typed_value(
     }
 
     // Literal null pass-through: a JSON null, as in v2 (da-revva). The
-    // string is `'"null"'`, the JSON-quote escape.
-    if value.eq_ignore_ascii_case("null") {
+    // string is `'"null"'`, the JSON-quote escape, or `null` after `--`: a
+    // key of text reads it as any word there (da_q71xgetm).
+    let text = matches!(declared, Some(KeyType::String | KeyType::StringList));
+    if value.eq_ignore_ascii_case("null") && !(compat.verbatim && text) {
         return Ok(Some(Value::Null));
     }
     if compat.literal {

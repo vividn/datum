@@ -57,6 +57,55 @@ fn a_data_key_null_is_json_null_and_the_quoted_one_the_string() {
     assert_eq!(data, json!({"k": null, "s": "null"}));
 }
 
+/// da_q71xgetm: after `--` a bare `null` is that word, whatever takes it:
+/// a slot, a remainder or a state. A number key still reads it as null.
+#[test]
+fn a_null_after_double_dash_is_the_string() {
+    let db = fresh_db();
+    let run = |argv: &[&str]| run_cli(argv, &db).unwrap_or_else(|e| panic!("{argv:?}: {e}"));
+    let data = |field: &str| {
+        logged_all(&db)
+            .into_iter()
+            .find(|e| e.field == field)
+            .unwrap()
+            .data
+    };
+    run(&["alias", "set", "issue", "moment issue -k title"]);
+    run(&["issue", "--", "null"]);
+    assert_eq!(data("issue"), Some(json!({"title": "null"})), "untyped");
+
+    run(&[
+        "setup",
+        "typed",
+        "--as",
+        "moment",
+        "-k",
+        "title",
+        "--key-type",
+        "title=string",
+    ]);
+    run(&["moment", "typed", "--", "null"]);
+    assert_eq!(
+        data("typed").unwrap()["title"],
+        json!("null"),
+        "typed string"
+    );
+    run(&["update", "typed:_", "title=x"]);
+    run(&["update", "typed:_", "-k", "title", "--", "null"]);
+    assert_eq!(data("typed").unwrap()["title"], json!("null"), "update");
+
+    run(&["moment", "rest", "-R", "line", "--", "null"]);
+    assert_eq!(data("rest"), Some(json!({"line": "null"})), "-R");
+    run(&["moment", "joined", "-SR", "line", "--", "null"]);
+    assert_eq!(data("joined"), Some(json!({"line": "null"})), "-SR");
+
+    run(&["moment", "n", "-k", "n_number", "--", "null"]);
+    assert_eq!(data("n"), Some(json!({"n_number": null})), "number");
+
+    run(&["switch", "mood", "--", "null"]);
+    assert_eq!(last_state(&db, "mood"), Some(json!("null")));
+}
+
 #[test]
 fn a_null_switch_state_is_ignore() {
     let typed = fresh_db();

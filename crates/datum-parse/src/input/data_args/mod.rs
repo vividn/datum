@@ -319,6 +319,7 @@ pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String
     // value may end in a comma: there `a,b` would be a list, not a state.
     let mut prev_slot: Option<String> = None;
     let mut command: Option<String> = None;
+    let is_null = |w: &str| w.eq_ignore_ascii_case("null");
     let is_command = |w: &str| args.command_change && COMMAND_CHANGES.contains(&w);
 
     loop {
@@ -396,10 +397,12 @@ pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String
                     false,
                     is_required,
                     // A word after `--` is as typed, a state word too, and
-                    // no comma splits it (da_b8ct5cp6); `-- -5` is still -5.
+                    // no comma splits it (da_b8ct5cp6), and `null` is that word
+                    // (da_q71xgetm); `-- -5` is still -5.
                     Compat {
                         string_state: compat.string_state || as_typed,
-                        verbatim: compat.verbatim || (as_typed && data_value.contains(',')),
+                        verbatim: compat.verbatim
+                            || (as_typed && (data_value.contains(',') || is_null(data_value))),
                         ..compat
                     },
                 )?;
@@ -524,7 +527,12 @@ pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String
                 },
             )?;
         } else {
-            for rem in &remainder_data {
+            let typed_from = remainder_data.len() - verbatim_left;
+            for (i, rem) in remainder_data.iter().enumerate() {
+                let compat = Compat {
+                    verbatim: i >= typed_from && is_null(rem),
+                    ..compat
+                };
                 alter_datum_data(&mut datum_data, rkey, Some(rem), None, true, false, compat)?;
             }
         }
