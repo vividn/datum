@@ -68,10 +68,10 @@
 	somewhere else sets that number for itself.
 -->
 <script lang="ts">
-	import { fieldInk } from './ansi.js';
+	import { fieldInk, inkOn } from './ansi.js';
 	import { dropSection, entries, fieldPill, pills, removePill, sectionsOf, toggleLockPill, type Pill } from './bar.js';
 	import { hidsOf, isLength, saysKey } from './commands.js';
-	import { inkOver, stripes } from './fields.js';
+	import { stripes } from './fields.js';
 	import { holds } from './hold.js';
 	import { fields } from './layout/engine.js';
 	import LengthArrow from './LengthArrow.svelte';
@@ -118,11 +118,6 @@
 	const fill = $derived(docs.length === 1 ? entryFill(docs[0], stateColors) : null);
 	/** An entry's is its field's, and the ink's where they are several fields'. */
 	const entryColor = $derived(docs.length ? (docs.every((d) => d.field === docs[0].field) ? docs[0].field_color : 'var(--ink)') : undefined);
-	/** Read against what the words stand on: a change's state, or the field. */
-	const entryInk = $derived.by(() => {
-		const under = (fill ?? [entryColor]).filter((c) => c?.startsWith('#')) as string[];
-		return under.length ? inkOver(...under) : undefined;
-	});
 	/** A field's is its listing's now (da_vv2pt60n), read here: a write spends the very pill it took, so none is replaced to recolor it. */
 	const button = $derived($fields.find((b) => b.field === (pill.kind === 'field' ? pill.text : $fieldPill)));
 	/** A pointed state's name, and its states where it is several, each a listed one. */
@@ -135,6 +130,11 @@
 	const color = $derived(
 		(pill.kind === 'field' && button?.color) || parts?.[0].color || entryColor || pill.color || (said && (button?.stateColors[said] ?? button?.color)) || undefined
 	);
+	/** The ink for what the words stand on: a change's state, a multi-state's last, or the pill's color; context has no fill, and stands on the page. */
+	const ink = $derived.by(() => {
+		const under = (fill ?? [parts?.at(-1)?.color ?? color]).filter((c) => c?.startsWith('#')) as string[];
+		return under.length ? (context ? fieldInk(under[0]) : inkOn(...under)) : undefined;
+	});
 </script>
 
 {#snippet lock()}<svg class="glyph lock" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
@@ -157,7 +157,7 @@
 	style:--pill={color}
 	style:--fill={fill && stripes(fill)}
 	style:--rim={fill && color}
-	style:--over={entryInk}
+	style:--over={ink}
 	data-pill={pill.id}
 	title={context ? `narrowed to ${pill.text}` : undefined}
 	use:holds={{ run: closes || still ? undefined : () => toggleLockPill(pill.id), still: true }}
@@ -197,7 +197,8 @@
 	   their font size to be the same as the input bar." So the kind's
 	   colour — the colour the outline used to be — FILLS the pill and the
 	   page's own ground is the ink on it (`--page`'s contract), which is
-	   the one pairing the palette already names.
+	   the one pairing the palette already names. A stored color may be as
+	   dark as the page, so the ink on one is `--over` (da_iqee9uu7).
 
 	   `--pill` is that colour, and the only thing a kind sets: the fill,
 	   the ink and the locked ring are all derived from it here, so a new
@@ -213,7 +214,7 @@
 		border-radius: 999px;
 		/* So a button's hover wash is clipped to the pill's own edge. */
 		overflow: hidden;
-		color: var(--page);
+		color: var(--over, var(--page));
 		background: var(--pill);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: var(--input-font, 1rem);
@@ -283,7 +284,7 @@
 	   caller's to set (`--context-font`, `--context-max` on Prompt.svelte's
 	   `.line`) — vividn expects to try a few. */
 	.pill.context {
-		color: var(--pill);
+		color: var(--over, var(--pill));
 		background: none;
 		box-shadow: inset 0 0 0 1px var(--pill);
 		font-size: var(--context-font, 0.8rem);
@@ -405,7 +406,6 @@
 		align-items: stretch;
 		max-inline-size: 100%;
 		block-size: 48px;
-		color: var(--over, var(--page));
 		background: var(--fill, var(--pill));
 	}
 

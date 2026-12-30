@@ -10,6 +10,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedLines, sharedApp, startApp, stopApp } from './support/app.mjs';
+import { contrast } from './support/contrast.mjs';
 import { DESKTOP, ONE_PANE, PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
@@ -95,6 +96,44 @@ for (const [screen, { viewport, device }] of [
 				await page.locator(`${FIELD} button`).click();
 				await until(() => page.locator(`${BAR} .segments .pill`).count(), (n) => n === 0);
 				assert.deepEqual(await page.evaluate(() => window.datum.bar.pills()), []);
+			});
+		});
+
+		// da_iqee9uu7. The app has one theme, dark; its lightest ground is a database's own color at sat 0.4, shift 5 (`shiftMax`).
+		test('its name and lock read at 4.5:1 on a dark field, a light one and a middling one, and as context, on the default ground and the lightest', async (t) => {
+			await onBar(async (app, page) => {
+				const colors = { wine: '#5a1010', lemon: '#fff3a0', ash: '#808080' };
+				await seedLines(app, Object.entries(colors).map(([name, color]) => `setup ${name} --kind moment --color '${color}'`));
+				const color = (selector, property = 'color') => page.locator(selector).evaluate((el, p) => getComputedStyle(el)[p], property);
+				/** The ground behind it: the nearest ancestor's that is painted. */
+				const under = (selector) =>
+					page.locator(selector).evaluate((el) => {
+						const ground = () => getComputedStyle(el).backgroundColor;
+						while (ground() === 'rgba(0, 0, 0, 0)') el = el.parentElement;
+						return ground();
+					});
+				const reads = (ink, on, what) => {
+					t.diagnostic(`${what}: ${ink} on ${on} is ${contrast(ink, on).toFixed(1)}:1`);
+					assert.ok(contrast(ink, on) >= 4.5, `${what}: ${ink} on ${on} is ${contrast(ink, on)}:1`);
+				};
+				for (const [sat, shift] of [['1', '0%'], ['0.4', '5%']]) {
+					await page.evaluate(([sat, shift]) => {
+						document.documentElement.style.setProperty('--sat', sat);
+						document.documentElement.style.setProperty('--shift', shift);
+					}, [sat, shift]);
+					for (const name of Object.keys(colors)) {
+						await load(page);
+						await load(page, field(name, { locked: true }));
+						const fill = await color(`${FIELD} .tip`, 'fill');
+						reads(await color(`${FIELD} .label`), fill, `${name}'s name at shift ${shift}`);
+						reads(await color(`${FIELD} .lock`), fill, `${name}'s lock at shift ${shift}`);
+
+						// Beside an entry it is context, an outline with no fill.
+						await load(page, field(name), { id: 'hid', kind: 'hid', text: 'abcdefgh' });
+						const context = `${screen === 'phone' ? '.last-strip' : BAR} .pill.context`;
+						reads(await color(`${context} .label`), await under(context), `${name} as context at shift ${shift}`);
+					}
+				}
 			});
 		});
 

@@ -180,8 +180,11 @@ export const fieldInk = (color: string, least = 4.5): string => legible(channels
 /** `fieldInk`'s `least` for an icon: 3:1 on the square's tint of the same color too, which the worst color needs 3.7 on `--raised` for. */
 export const ICON = 3.7;
 
-/** The ink on a fill of `color`: black or white, whichever contrasts more, at least 4.5:1 on any. */
-export const inkOn = (color: string): string => (luminance(channels(color)) > 0.179 ? '#000000' : '#ffffff');
+/** The ink on a fill of `colors`: black or white, whichever contrasts more on its worst one; at least 4.5:1 on any one color. */
+export function inkOn(...colors: string[]): string {
+	const on = colors.map((c) => luminance(channels(c)));
+	return ratio(Math.min(...on), 0) > ratio(1, Math.max(...on)) ? '#000000' : '#ffffff';
+}
 
 /** `#rrggbb`, `rgb(r g b)` / `rgb(r, g, b)`, or `color(srgb r g b)` (a computed `color-mix`) as its three channels. */
 function channels(color: string): number[] {
