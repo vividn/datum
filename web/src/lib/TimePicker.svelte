@@ -551,7 +551,9 @@
 		padding: 0;
 		border: 1px solid var(--rule);
 		border-radius: 10px;
-		background: var(--ground);
+		/* Frosted: the hands show through, and the time still reads at 4.5:1 with one right behind it (time-picker.test.mjs). */
+		background: color-mix(in srgb, var(--ground) 62%, transparent);
+		backdrop-filter: blur(0.5px);
 		color: var(--ink-bright);
 		font: inherit;
 		text-align: center;

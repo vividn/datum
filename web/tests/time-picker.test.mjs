@@ -5,7 +5,12 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { HELD_AT, ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
+import { contrast } from './support/contrast.mjs';
+import { resolveLibAsSource } from './support/libhook.mjs';
 import { until } from './support/until.mjs';
+
+resolveLibAsSource();
+const { SAT_MIN, SHIFT_MIN, shiftMax } = await import('../src/lib/database.ts');
 
 before(startApp);
 after(stopApp);
@@ -176,6 +181,35 @@ for (const [name, how] of [['phone', PHONE], ['wide', WIDE]]) {
 			await page.keyboard.press('Enter');
 			await closed(page);
 			await says(page, [`-t ${await iso(page, 1)}T21:15`]);
+		}, how));
+
+	test(`${name}: the hands show through the box, and its time reads at 4.5:1 with one right behind it, in every database’s colors`, () =>
+		withApp(async ({ page }) => {
+			const menu = await open(page);
+			await setTime(page, 9, 15);
+			await says(page, ['-t 09:15']);
+			await shoot(page, `${name}-hands-behind`);
+			const colors = await menu.locator('[data-picker-typed]').evaluate((box, palettes) => {
+				const root = document.documentElement.style;
+				const knob = document.querySelector('[data-hand]');
+				return palettes.flatMap(([sat, shift]) => Array.from({ length: 24 }, (_, i) => {
+					root.setProperty('--hue', String(i * 15));
+					root.setProperty('--sat', String(sat));
+					root.setProperty('--shift', `${shift}%`);
+					const { color, backgroundColor } = getComputedStyle(box);
+					return { at: `hue ${i * 15} sat ${sat} shift ${shift}`, ink: color, ground: backgroundColor, hand: getComputedStyle(knob).fill };
+				}));
+			}, [SAT_MIN, 1].flatMap((sat) => [SHIFT_MIN, 0, shiftMax(sat)].map((shift) => [sat, shift])));
+			const parts = (color) => color.match(/[\d.]+/g).map(Number);
+			for (const { at, ink, ground, hand } of colors) {
+				const [r, g, b, alpha = 1] = parts(ground);
+				assert.ok(alpha < 1, `${at}: opaque, ${ground}`);
+				// The box over a hand filling it, the brightest thing it can have behind it: the blur, not counted, only dims that.
+				const under = parts(hand).map((v) => v / 255);
+				const mixed = [r, g, b].map((v, i) => v * alpha + under[i] * (1 - alpha));
+				const ratio = contrast(ink, `color(srgb ${mixed.join(' ')})`);
+				assert.ok(ratio >= 4.5, `${at}: ${ratio.toFixed(2)}`);
+			}
 		}, how));
 
 	test(`${name}: a press on the minute ring sets the minute alone, one on an hour ring the hour alone, in any order`, () =>
