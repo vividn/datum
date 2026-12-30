@@ -487,6 +487,51 @@ describe('the sync widget', () => {
 		}, DESKTOP);
 	});
 
+	for (const [what, fails, label, text] of [
+		['cannot be told', 'sync chain rename --user', 'Your username (optional)', 'bo'],
+		['cannot be told a rename', 'sync chain rename -- ', 'This device’s name', 'laptop browser'],
+		['cannot be read', 'sync chain list', 'Your username (optional)', 'bo'],
+		['has a status that cannot be read', 'sync status', 'Your username (optional)', 'bo']
+	])
+		test(`a chain that ${what} is named in the settings, which stay open with Save until it is told (da_zl4dhrg5)`, async () => {
+			await withWallClock(async (app) => {
+				const { page } = app;
+				for (const db of ['home', 'work']) await member(app, db, 'phone');
+				await app.goto('/sync?db=home');
+				const gear = page.locator(`${WIDGET} header button.settings`);
+				const edit = page.locator('dialog[data-sync-settings]');
+				const save = edit.getByRole('button', { name: 'Save' });
+				const said = async (db) => {
+					const { endpoint } = JSON.parse(await cli(app, ['--db', db, 'sync', 'status', '--json'])).this;
+					const me = JSON.parse(await cli(app, ['--db', db, 'sync', 'chain', 'list', '--json'])).members.find((m) => m.endpoint === endpoint);
+					return text === 'bo' ? me.user : me.label;
+				};
+				await page.evaluate((fails) => {
+					window.__fail = true;
+					const previous = window.datum.setRunner(async (argv, ...rest) =>
+						window.__fail && argv.includes('work') && argv.join(' ').includes(fails) ? { argv, code: 1, stdout: '', stderr: 'error: no such luck' } : previous(argv, ...rest)
+					);
+				}, fails);
+				await gear.click();
+				await edit.getByLabel(label).fill(text);
+				await save.click();
+				assert.match(await edit.getByRole('alert').innerText(), /work \(.*no such luck/);
+				assert.ok(await save.isEnabled());
+				// Closed and opened again, it is still to be told.
+				await edit.getByLabel(label).press('Escape');
+				await edit.waitFor({ state: 'detached' });
+				await gear.click();
+				assert.equal(await edit.getByLabel(label).inputValue(), text);
+				assert.ok(await save.isEnabled());
+				await page.evaluate(() => (window.__fail = false));
+				assert.equal(await said('home'), text);
+				assert.notEqual(await said('work'), text);
+				await save.click();
+				await edit.waitFor({ state: 'detached' });
+				assert.equal(await said('work'), text);
+			}, DESKTOP);
+		});
+
 	test('settings saved after a rename lands meanwhile keep that rename: only what the edit changed is written', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;

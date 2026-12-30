@@ -222,6 +222,8 @@
 	 * not read as this one, and `relay` this copy's iroh relay once typed, empty for n0's: untyped, it is never written.
 	 */
 	let edit = $state<{ name: string; user: string; was: string; relay?: string } | null>(null);
+	/** A save some chain was not told of, and whether it renamed: the settings open on it again, and Save stays, until every chain is told (da_zl4dhrg5). */
+	let owed = $state.raw<{ name: string; user: string; was: string; renamed: boolean } | null>(null);
 	/**
 	 * The last share (da-48kc3): its ticket (the code), join link, QR, until
 	 * when it works, its invite's id, whether it names this device's relay,
@@ -735,14 +737,14 @@
 	 */
 	/** Whether the settings differ from what is kept: Save writes nothing otherwise, so it waits. */
 	const unsaved = $derived(
-		!!edit && (edit.name.trim() !== edit.was.trim() || edit.user.trim() !== kept.user || (edit.relay ?? cur.relay ?? '').trim() !== (cur.relay ?? ''))
+		!!edit && (!!owed || edit.name.trim() !== edit.was.trim() || edit.user.trim() !== kept.user || (edit.relay ?? cur.relay ?? '').trim() !== (cur.relay ?? ''))
 	);
 	const saveSettings = (e: NonNullable<typeof edit>) =>
 		doing(async () => {
 			const [name, user, relay] = [e.name.trim(), e.user.trim(), e.relay?.trim()];
-			const [renamed, told] = [name !== e.was.trim(), user !== kept.user];
-			// Read here, before anything is kept: `dbs` is empty until the first read ends, and a read that fails leaves Save to press again (da_norae6nv).
-			const all = renamed || told ? await readSync(await databases()) : [];
+			const [renamed, told] = [!!owed?.renamed || name !== e.was.trim(), !!owed || user !== kept.user];
+			// Listed here, before anything is kept: `dbs` is empty until the first read ends (da_norae6nv).
+			const all = renamed || told ? await databases() : [];
 			if (relay !== undefined && relay !== (cur.relay ?? '')) {
 				ok(await syncAct(db, relayArgv(relay || null)));
 				// Held as written, so the sheet opened again before the next read shows it.
@@ -752,7 +754,18 @@
 			setUsername(user);
 			if (renamed) setDeviceName(name);
 			kept = { name: deviceName(), user: username() };
-			for (const d of all) if (d.this) ok(await syncAct(d.db, !renamed ? userArgv(user) : name ? renameArgv(name) : unsetRenameArgv()));
+			// Kept first, since the CLI is handed both from there; one chain's failure keeps no other from being told.
+			const untold: string[] = [];
+			for (const db of all)
+				try {
+					const [d] = await readSync([db]);
+					if (d.unread) throw new Error(d.unread);
+					if (d.this) ok(await syncAct(db, !renamed ? userArgv(user) : name ? renameArgv(name) : unsetRenameArgv()));
+				} catch (e) {
+					untold.push(`${db} (${(e as Error).message})`);
+				}
+			owed = untold.length ? { name, user, was: e.was, renamed } : null;
+			if (owed) throw new Error(`Not told yet, Save tries again: ${untold.join(', ')}`);
 			edit = null;
 		});
 
@@ -1320,7 +1333,7 @@
 				disabled={busy}
 				aria-label="sync settings"
 				title="sync settings"
-				onclick={() => (edit = { name: named, user: kept.user, was: named })}>⚙</button
+				onclick={() => (edit = owed ? { name: owed.name, user: owed.user, was: owed.was } : { name: named, user: kept.user, was: named })}>⚙</button
 			>
 			<!-- What the sync said (da_xjct6cm1), a red «!» while an error is under 15 minutes old; the guide is the Help place's. -->
 			<button type="button" class="info open-logs" use:act={'show'} onclick={() => ((logsOpen = true), (copied = ''))}

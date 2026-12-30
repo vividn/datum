@@ -204,6 +204,8 @@ export interface DbSync {
 	pending?: PendingJoin;
 	/** In no chain: what its chain will name this device, `ChainList`'s `label`. */
 	label?: string;
+	/** Why its chain could not be read: `chain` is then null, though it may be in one (da_zl4dhrg5). */
+	unread?: string;
 	/** Its entries no other member, nor the vault, is known to hold: what deleting this copy loses (da_2k5n0l1i). */
 	unheld?: number;
 	/** The sync vault, where one is kept or waits: what its last exchange here did (`sync status`). */
@@ -249,7 +251,7 @@ export function vaultCell(d: DbSync | undefined): { store: string; last?: number
  * pending join, which it names `pending_join` (da-4qpwf).
  * `this` is always there: only a `DbSync` made for a database in no chain lacks it.
  */
-export type SyncStatus = Omit<DbSync, 'db' | 'admins' | 'removed' | 'listed' | 'pending' | 'label'> & Required<Pick<DbSync, 'this'>> & { pending_join?: PendingJoin | null };
+export type SyncStatus = Omit<DbSync, 'db' | 'admins' | 'removed' | 'listed' | 'pending' | 'label' | 'unread'> & Required<Pick<DbSync, 'this'>> & { pending_join?: PendingJoin | null };
 
 /**
  * A link's `#` held in this tab's `sessionStorage` as well as in memory
@@ -425,13 +427,15 @@ export function readSync(dbs: string[]): Promise<DbSync[]> {
 	return Promise.all(
 		dbs.map(async (db): Promise<DbSync> => {
 			const members = await run(['--db', db, ...chainListArgv()]);
-			const list = members.code === 0 ? (JSON.parse(members.stdout) as ChainList) : undefined;
-			const pending = list?.pending_join ?? undefined;
-			if (!syncs(members)) return { db, chain: null, members: [], pending, label: list?.label };
+			const unread = (r: RunResult): DbSync => ({ db, chain: null, members: [], unread: cliError(r.stderr, `exit ${r.code}`).message });
+			if (members.code !== 0) return unread(members);
+			const list = JSON.parse(members.stdout) as ChainList;
+			const pending = list.pending_join ?? undefined;
+			if (!syncs(members)) return { db, chain: null, members: [], pending, label: list.label };
 			const status = await run(['--db', db, ...syncStatusArgv()]);
-			if (status.code !== 0) return { db, chain: null, members: [] };
+			if (status.code !== 0) return unread(status);
 			const s = JSON.parse(status.stdout) as SyncStatus;
-			const { admins, removed_admins: removed, members: listed } = JSON.parse(members.stdout) as ChainList;
+			const { admins, removed_admins: removed, members: listed } = list;
 			return { db, chain: s.chain, this: s.this, members: s.members, admins, removed, listed, paused: s.paused, relay: s.relay, notices: s.notices, clock: s.clock, pending, unheld: s.unheld, vault: s.vault };
 		})
 	);
