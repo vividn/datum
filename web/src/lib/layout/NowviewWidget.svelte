@@ -3227,7 +3227,8 @@
 		bound = returning ? null : to;
 		inFlight = true;
 		const frame = (t: number) => {
-			const k = Math.min(1, (t - from) / FLY_MS);
+			// Never a negative frame, as in `trail`: it would scale the band the wrong way first (da_jovfgid4).
+			const k = Math.max(0, Math.min(1, (t - from) / FLY_MS));
 			const e = 1 - (1 - k) ** 3;
 			zoom = { origin, scale: scale ** e, raw: scale ** e, shift: shift() * e };
 			if (k < 1) flying = requestAnimationFrame(frame);

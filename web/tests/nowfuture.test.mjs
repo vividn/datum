@@ -319,8 +319,17 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 						const k = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
 						return ((s.dataset.hi - s.dataset.lo) * k * 60_000) / (Date.parse(s.dataset.to) - Date.parse(s.dataset.from));
 					};
-					// Before the first notch: on a slow box the zoom may be over by the first frame.
+					// Before the first notch: on a slow box the zoom may be over by the first frame. At rest: the wait above ends within 1% of it.
 					const all = [read()];
+					for (let was; was !== all[0]; ) {
+						was = all[0];
+						await new Promise(requestAnimationFrame);
+						all[0] = read();
+					}
+					// The first notch's frame began before it, as one on a busy page may (da_jovfgid4).
+					const raf = window.requestAnimationFrame;
+					const early = performance.now() - 10;
+					window.requestAnimationFrame = (fn) => raf((t) => ((window.requestAnimationFrame = raf), fn(Math.min(t, early))));
 					for (let i = 0; i < 40; i++) {
 						if (i < 14) window.datum.cursor.point({ rel: 0, span: 27 + i, ahead: true });
 						await new Promise(requestAnimationFrame);
