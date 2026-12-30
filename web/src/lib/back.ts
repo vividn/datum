@@ -236,6 +236,18 @@ export const closePage = (unpill: () => void): Promise<void> =>
 		restore(entries[at].held);
 	});
 
+/**
+ * The CLI tab's ‹ (da_l58dtmsw): the browser's back, over what this tab pushed, to the tab in front before it, the
+ * bar staying as it is. `otherwise` where no entry of this load has one still `there` (a reload, a page of its own).
+ */
+export const backToTab = (there: (tab: string) => boolean, otherwise: () => void): Promise<void> =>
+	queue(async () => {
+		const to = entries.slice(0, at).findLastIndex((e) => !e.modal && e.tab !== undefined && e.tab !== entries[at].tab && there(e.tab));
+		if (to < 0) return otherwise();
+		await traverse(to, () => history.go(to - at));
+		land(to);
+	});
+
 /** On a modal `<dialog>` (`{@attach stepped}`): mounted open, it is a step; closed or unmounted, the step goes. */
 export function stepped(dialog: HTMLDialogElement): () => void {
 	const entry: Entry = { modal: true, close: () => dialog.close() };

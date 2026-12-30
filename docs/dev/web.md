@@ -128,7 +128,8 @@ laid out the same way.
   a terminal's do. The CLI widget (`cli`; the `repl` kind until da-mwp4m,
   which a stored layout still opens as it) is that history as a pane, and
   a root tab that is the CLI alone (`/cli`, `/repl`) draws no output
-  section at all: the widget is the output there.
+  section at all: the widget is the output there, under a ‹ Back to the tab
+  it was opened from (`goBack`, `layout/shell.ts`, da_l58dtmsw).
 
 ### The root tabs
 

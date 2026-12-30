@@ -73,6 +73,48 @@ test('tab A, then tab B, then back is A', async () => {
 	);
 });
 
+// vividn, 2026-12-30: «In the cli tab let's add a nice chevron back» (da_l58dtmsw).
+const chevron = (page) => page.locator('.tab-body:not(.behind)').getByRole('button', { name: 'Back', exact: true });
+
+test('the CLI tab’s Back is a thumb’s size and goes to the tab it was opened from, as a back does', async () => {
+	await withApp(
+		async ({ page, errors }) => {
+			await until(() => shown(page), (t) => t === 'main');
+			await tap(page, 'tail');
+			await tap(page, 'cli');
+			await page.setViewportSize({ width: 390, height: 844 });
+			const { width, height } = await chevron(page).boundingBox();
+			assert.ok(width >= 44 && height >= 44, `${width}×${height}`);
+			if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/cli-back.png` });
+			await chevron(page).click();
+			await until(() => shown(page), (t) => t === 'tail');
+			await settled(page);
+			// It took the CLI's entry with it: what is under `tail` is `main`.
+			await back(page, 'main');
+			await leaves(page);
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, ...opened('main', 'cli', 'tail') }
+	);
+});
+
+test('the CLI tab’s Back, with nothing to go back over or that tab closed, goes to the tab beside it', async () => {
+	await withApp(
+		async ({ page, errors }) => {
+			await until(() => shown(page), (t) => t === 'cli');
+			await chevron(page).click();
+			await until(() => shown(page), (t) => t === 'main');
+			await tap(page, 'tail');
+			await tap(page, 'cli');
+			await page.evaluate(() => window.datum.shell.close(2));
+			await chevron(page).click();
+			await until(() => shown(page), (t) => t === 'main');
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, ...opened('cli', 'main', 'tail') }
+	);
+});
+
 test('a modal opened, back closes it and stays on the tab', async () => {
 	await withApp(
 		async ({ page, errors }) => {

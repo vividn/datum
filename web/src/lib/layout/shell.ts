@@ -88,7 +88,7 @@ import { initDb } from '#lib/db.ts';
 import { installTutorialKit, loudly, settingUpQuietly, setUpTutorial } from '#lib/tutorial.ts';
 import { dbPurgeArgv } from '#lib/calls.ts';
 import { cliError } from '#lib/run.ts';
-import { showTabs, switched } from '#lib/back.ts';
+import { backToTab, showTabs, switched } from '#lib/back.ts';
 import { page } from '$app/state';
 import type { Layout, NodeId, Pane, Split, Tab, Widget } from './types.js';
 import { LAYOUT_VERSION, ROOT_KEYS, isSplit, isWidget } from './types.js';
@@ -1291,12 +1291,18 @@ layout.subscribe(($layout) => {
 	void switched(front, (left >= 0 || (was !== undefined && replaced.has(was))) && page.route.id === '/' ? 'step' : 'stand');
 });
 
+const onBar = (id: NodeId): boolean => get(layout).root.tabs.some((t) => t.id === id);
+/** The layout a back to the replaced temporary tab `id` opens again. */
+const reopens = (id: NodeId): string | undefined => {
+	const name = replaced.get(id);
+	return name === undefined || isPreview(name) ? undefined : name;
+};
 // A back brings its entry's tab forward, sliding as a swipe back does: after
 // a place still sliding in, if it is (da-hoqfg).
 showTabs((id) => {
-	if (!get(layout).root.tabs.some((t) => t.id === id)) {
-		const name = replaced.get(id);
-		if (name === undefined || isPreview(name)) return false;
+	if (!onBar(id)) {
+		const name = reopens(id);
+		if (name === undefined) return false;
 		void open(name);
 		return true;
 	}
@@ -1304,6 +1310,13 @@ showTabs((id) => {
 	sliding.set(id);
 	return true;
 });
+
+/** Back to the tab this one was opened from (da_l58dtmsw), else, with none known, to the one beside it. */
+export const goBack = (): Promise<void> =>
+	backToTab(
+		(id) => onBar(id) || reopens(id) !== undefined,
+		() => activate(Math.abs(get(layout).root.active - 1))
+	);
 
 /**
  * Leave the place in front (da-hbrfg):
