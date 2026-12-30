@@ -265,6 +265,20 @@ test('no tab’s word has its top cut (da_6hi3u1wj)', async () => {
 	}, { ...PHONE, device: { ...PHONE.device, deviceScaleFactor: 3 }, home: { names: SIX, active: 0, temp: null } });
 });
 
+for (const width of [375, 390, 430]) {
+	test(`at ${width}px the tutorial’s «Conclusion» is whole in its tab (da_nkwc5fw1)`, async () => {
+		await withApp(async ({ page }) => {
+			const words = page.locator(`${BAR} .tab .word`);
+			await words.filter({ hasText: 'Conclusion' }).waitFor();
+			// Until: a tab is narrower while it slides in.
+			await until(
+				() => words.evaluateAll((all) => all.filter((w) => w.scrollWidth > w.clientWidth || w.scrollHeight > w.clientHeight).map((w) => w.textContent)),
+				(cut) => cut.length === 0
+			);
+		}, { ...PHONE, viewport: { width, height: 812 }, query: '?db=tutorial' });
+	});
+}
+
 // vividn, 2026-12-22: «make the clock just a little bit bigger. to the left of the clock, show the iso date as
 // another similarly drawn bubble».
 for (const width of [320, 375, 390]) {

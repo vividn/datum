@@ -1264,6 +1264,8 @@
 		max-inline-size: 100%;
 		overflow: hidden;
 		white-space: normal;
+		/* A word wider than the tab goes on to the next line, never cut mid-letter (da_nkwc5fw1). */
+		overflow-wrap: anywhere;
 		text-align: center;
 		/* Under about 1.2 the clip cuts the tall letters' tops (da_6hi3u1wj). */
 		line-height: 1.25;
