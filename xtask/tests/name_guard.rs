@@ -96,24 +96,53 @@ impl Repo {
     }
 }
 
-fn fails_with(repo: &Repo, pr: Option<&str>, expect: &str) {
+/// The guard fails and its whole log is `places`, one a row, between the count
+/// of entries and the verdict: so no line, file, sha or entry's number is in it.
+fn fails_with(repo: &Repo, pr: Option<&str>, places: &[&str]) {
     let (ok, text) = repo.guard(GUARD, pr);
-    assert!(!ok, "passed, expected «{expect}»:\n{text}");
+    assert!(!ok, "passed, expected {places:?}:\n{text}");
+    let rows: Vec<&str> = text.lines().collect();
+    assert_eq!(rows[0], "name guard: read 2 entries");
+    assert_eq!(&rows[1..rows.len() - 1], places, "{text}");
+    let verdict = rows[rows.len() - 1];
     assert!(
-        text.contains(expect) && text.contains("read 2 entries"),
-        "expected «{expect}»:\n{text}"
+        verdict.starts_with("::error::") && !verdict.contains(|c: char| c.is_ascii_digit()),
+        "{text}"
     );
 }
 
 #[test]
-fn an_added_line_fails() {
+fn added_lines_fail_as_one_row() {
     let repo = Repo::new("added");
     repo.write(
         "new.txt",
-        &format!("a\nb\nsaid {} hi\n", WORD.to_uppercase()),
+        &format!("a\nb\nsaid {} hi\nquuxle\n{WORD}\n", WORD.to_uppercase()),
     );
     repo.commit("ann@example.com", "cy@example.com", "adds a file");
-    fails_with(&repo, None, "entry #2 at new.txt:3");
+    fails_with(&repo, None, &["a line of the diff"]);
+}
+
+/// A guess a file or a commit must teach no more than a guess a line.
+#[test]
+fn many_files_and_commits_fail_as_one_row_a_kind() {
+    let repo = Repo::new("many");
+    let mail = format!("{WORD}@example.com");
+    for n in 1..=3 {
+        repo.write(&format!("g{n}.txt"), &format!("{WORD}\n"));
+        repo.write(&format!("{WORD}{n}.txt"), "clean\n");
+        repo.commit(&mail, &mail, &format!("guess {n}: {WORD}"));
+    }
+    fails_with(
+        &repo,
+        None,
+        &[
+            "a commit author",
+            "a commit committer",
+            "a commit message",
+            "a line of the diff",
+            "the path of an added file",
+        ],
+    );
 }
 
 #[test]
@@ -124,21 +153,21 @@ fn a_commit_message_fails() {
         "cy@example.com",
         &format!("thanks to {WORD}"),
     );
-    fails_with(&repo, None, "message");
+    fails_with(&repo, None, &["a commit message"]);
 }
 
 #[test]
 fn an_author_email_fails() {
     let repo = Repo::new("author");
     repo.commit(&format!("{WORD}@example.com"), "cy@example.com", "plain");
-    fails_with(&repo, None, "author");
+    fails_with(&repo, None, &["a commit author"]);
 }
 
 #[test]
 fn a_committer_email_fails() {
     let repo = Repo::new("committer");
     repo.commit("ann@example.com", &format!("{WORD}@example.com"), "plain");
-    fails_with(&repo, None, "committer");
+    fails_with(&repo, None, &["a commit committer"]);
 }
 
 #[test]
@@ -147,12 +176,12 @@ fn a_pr_title_or_body_fails() {
     fails_with(
         &repo,
         Some(&format!(r#"{{"title":"for {WORD}","body":null}}"#)),
-        "entry #2 in the PR title",
+        &["the PR title"],
     );
     fails_with(
         &repo,
         Some(&format!(r#"{{"title":"t","body":"by {WORD}"}}"#)),
-        "entry #2 in the PR body",
+        &["the PR body"],
     );
 }
 
@@ -161,7 +190,11 @@ fn a_path_fails_without_printing_it() {
     let repo = Repo::new("path");
     repo.write(&format!("{WORD}.txt"), &format!("{WORD}\n"));
     repo.commit("ann@example.com", "cy@example.com", "plain");
-    fails_with(&repo, None, "entry #2 in the path of an added file");
+    fails_with(
+        &repo,
+        None,
+        &["a line of the diff", "the path of an added file"],
+    );
 }
 
 #[test]
@@ -194,7 +227,7 @@ fn an_entry_is_a_regex_so_a_word_can_be_whole() {
         let (ok, text) = repo.guard(guard, Some(&format!(r#"{{"title":"{title}","body":""}}"#)));
         assert_eq!(ok, !caught, "«{title}»:\n{text}");
         assert_eq!(
-            text.contains("entry #2 in the PR title"),
+            text.contains("\nthe PR title\n"),
             caught,
             "«{title}»:\n{text}"
         );
@@ -202,16 +235,13 @@ fn an_entry_is_a_regex_so_a_word_can_be_whole() {
 }
 
 #[test]
-fn an_entry_that_does_not_compile_fails_by_its_number() {
+fn an_entry_that_does_not_compile_fails_without_its_number() {
     let repo = Repo::new("badregex");
     let (ok, text) = repo.guard("quuxle\n(zorb\n", None);
-    assert!(
-        !ok && text.contains("entry #2 is not a valid regex"),
-        "{text}"
-    );
-    assert!(
-        !text.contains("zorb"),
-        "the guard printed its entry:\n{text}"
+    assert!(!ok, "{text}");
+    assert_eq!(
+        text,
+        "::error::NAME_GUARD holds an entry that is not a valid regex\n"
     );
 }
 
@@ -233,6 +263,6 @@ fn a_word_after_a_form_feed_or_a_carriage_return_fails() {
         let repo = Repo::new(case);
         repo.write("new.txt", &format!("a{end}said {WORD} hi\n"));
         repo.commit("ann@example.com", "cy@example.com", "adds a file");
-        fails_with(&repo, None, "entry #2 at new.txt:1");
+        fails_with(&repo, None, &["a line of the diff"]);
     }
 }

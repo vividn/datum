@@ -5,13 +5,14 @@ usage: name-guard.py BASE [PR_JSON]
 
 NAME_GUARD (env) holds one entry a line, a Python regex searched for
 case-insensitively, so a plain word matches as a substring and `\bword\b` as a
-whole word only. An entry that does not compile fails, named by its number. It
-is searched for in: every line the PR adds (`git diff BASE...HEAD`, a removed line
-is allowed) and the path it is in, the message, author and committer of every
-commit in BASE..HEAD, and the `title` and `body` of PR_JSON, the forge's PR
-object. It never prints a match: only the entry's number and where it is, since
-CI logs become public with the repo. An empty or unset NAME_GUARD fails, as a
-guard with nothing to look for examined nothing.
+whole word only. An entry that does not compile fails the run. It is searched
+for in: every line the PR adds (`git diff BASE...HEAD`, a removed line is allowed)
+and the path it is in, the message, author and committer of every commit in
+BASE..HEAD, and the `title` and `body` of PR_JSON, the forge's PR object. It
+prints no match, line, file, sha or entry's number, only the kind of place, once
+however often it is hit: a PR's author reads the log, and could otherwise learn
+the entries by guessing, a guess a line, a file or a commit. An empty or unset
+NAME_GUARD fails, as a guard with nothing to look for examined nothing.
 """
 import json
 import os
@@ -26,56 +27,51 @@ def git(*args):
 
 def main(argv, guard):
     entries = []
-    for n, e in enumerate((e.strip() for e in guard.splitlines() if e.strip()), 1):
+    for e in filter(None, map(str.strip, guard.splitlines())):
         try:
             entries.append(re.compile(e, re.IGNORECASE))
         except re.error:
-            print(f"::error::NAME_GUARD entry #{n} is not a valid regex")
+            print("::error::NAME_GUARD holds an entry that is not a valid regex")
             return 1
     if not entries:
         print("::error::NAME_GUARD secret missing")
         return 1
     print(f"name guard: read {len(entries)} entries")
-    found = []
+    found = set()
 
     def check(text, where):
-        hits = [f"entry #{n} {where}" for n, e in enumerate(entries, 1) if e.search(text)]
-        found.extend(hits)
-        return hits
+        if any(e.search(text) for e in entries):
+            found.add(where)
 
     base = argv[1]
-    path, line, header = "", 0, True
+    header = True
     for row in git("-c", "core.quotePath=false", "diff", "-U0", "--text", "--no-color", "--no-ext-diff",
                    "--no-renames", f"{base}...HEAD").split("\n"):
         if row.startswith("diff --git "):
             header = True
         elif header and row.startswith("+++ "):
-            path = row[6:] if row.startswith("+++ b/") else row[4:]
-            if check(path, "in the path of an added file"):
-                path = "<a path holding an entry>"
+            check(row[6:] if row.startswith("+++ b/") else row[4:], "the path of an added file")
         elif row.startswith("@@"):
             header = False
-            line = int(re.match(r"@@ -\S+ \+(\d+)", row).group(1))
         elif row.startswith("+"):
-            check(row[1:], f"at {path}:{line}")
-            line += 1
+            check(row[1:], "a line of the diff")
 
-    log = git("log", "--format=%H%x00%an <%ae>%x00%cn <%ce>%x00%B%x1e", f"{base}..HEAD")
+    log = git("log", "--format=%an <%ae>%x00%cn <%ce>%x00%B%x1e", f"{base}..HEAD")
     for commit in filter(str.strip, log.split("\x1e")):
-        sha, author, committer, message = commit.strip("\n").split("\x00", 3)
+        author, committer, message = commit.strip("\n").split("\x00", 2)
         for text, what in ((message, "message"), (author, "author"), (committer, "committer")):
-            check(text, f"in {sha[:12]} {what}")
+            check(text, f"a commit {what}")
 
     if len(argv) > 2:
         with open(argv[2], encoding="utf-8") as f:
             pr = json.load(f)
         for key in ("title", "body"):
-            check(pr.get(key) or "", f"in the PR {key}")
+            check(pr.get(key) or "", f"the PR {key}")
 
-    for line in found:
-        print(line)
+    for where in sorted(found):  # the order found would tell which came first
+        print(where)
     if found:
-        print(f"::error::name guard: {len(found)} finding(s) of a NAME_GUARD entry")
+        print("::error::name guard: each kind of place above holds a NAME_GUARD entry; if you can't find it, ask a maintainer")
         return 1
     print("name guard: no entry found")
     return 0

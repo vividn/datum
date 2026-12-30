@@ -348,9 +348,10 @@ jobs:
       # Words listed in the secret NAME_GUARD never reach a PR (da-r6o39): not
       # in a line it adds, a commit's message, author or committer, nor its
       # title or body, read from the API as it is now. The script prints only
-      # an entry's number and where, since CI logs become public with the
-      # repo, and fails on an unset secret, which examined nothing. Before the
-      # merge below, so HEAD is the PR's own head.
+      # the kind of place, since CI logs become public with the repo and a
+      # PR's author could learn the words by guessing, and fails on an unset
+      # secret, which examined nothing. Before the merge below, so HEAD is the
+      # PR's own head.
       - name: Name guard
         if: env.TRAIN != '1' && github.event_name == 'pull_request'
         env:
