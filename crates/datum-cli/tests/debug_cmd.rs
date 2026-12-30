@@ -167,6 +167,7 @@ fn a_database_holding_a_no_sync_kit_does_not_sync() {
     std::fs::write(&kit, include_str!("../../../kits/tutorial.toml")).unwrap();
     let (ok, out) = env.run(&["kit", "install", kit.to_str().unwrap()]);
     assert!(ok, "{out}");
+    assert!(!out.contains("is deprecated"), "{out}");
     let never = "kit «tutorial», which never syncs";
     for argv in [
         &["sync", "pipe", "ops"][..],

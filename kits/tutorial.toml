@@ -16,7 +16,7 @@ no_sync = true
 # Two lessons' lanes may share the band: one game is played at a time, so
 # their entries are apart in time (vividn, 2026-10-28: «prioritize
 # distinctness within a lesson rather than across lessons»). A moment's dot
-# is `glyph_scale` standard dots (0.08 of the band) tall, exactly its lane.
+# is `symbol_scale` standard dots (0.08 of the band) tall, exactly its lane.
 # A bar is drawn its lane's height rounded up to a whole pixel
 # (`compute_dayview`), so a gap of 0.04 is left under each bar.
 
@@ -28,46 +28,46 @@ no_sync = true
 name = "coffee"
 verb = "moment"
 color = "#8b5a2b"
-glyph = "☕"
+symbol = "☕"
 pos = 0.0
 size = 0.22
-glyph_scale = 2.75
+symbol_scale = 2.75
 
 [[field]]
 name = "tea"
 verb = "moment"
 color = "#12b886"
-glyph = "🍵"
+symbol = "🍵"
 pos = 0.235
 size = 0.16
-glyph_scale = 2.0
+symbol_scale = 2.0
 
 [[field]]
 name = "croissant"
 verb = "moment"
 color = "#fab005"
-glyph = "🥐"
+symbol = "🥐"
 pos = 0.41
 size = 0.2
-glyph_scale = 2.5
+symbol_scale = 2.5
 
 [[field]]
 name = "cake"
 verb = "moment"
 color = "#d6336c"
-glyph = "🍰"
+symbol = "🍰"
 pos = 0.625
 size = 0.18
-glyph_scale = 2.25
+symbol_scale = 2.25
 
 [[field]]
 name = "bagel"
 verb = "moment"
 color = "#d4a373"
-glyph = "🥯"
+symbol = "🥯"
 pos = 0.82
 size = 0.18
-glyph_scale = 2.25
+symbol_scale = 2.25
 
 # On and off (da-uzyih.4866): a book, a TV and a phone, several at once,
 # each in the color the scene draws it in (OnOffLesson.svelte). The TV, the
