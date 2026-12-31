@@ -32,7 +32,13 @@
 		unheld: number;
 		vault: boolean;
 	}
-	let plan = $state<{ mine: Mine[]; local: string[] } | null>(null);
+	interface Plan {
+		mine: Mine[];
+		local: string[];
+		/** Whose sync state could not be read, and why: the account's or not, nobody knows (da_a4w01ldx). */
+		unread: { db: string; why: string }[];
+	}
+	let plan = $state<Plan | null>(null);
 	let busy = $state(false);
 	let failure = $state('');
 	/** The databases whose leave reached no member, and whether the sign-out clears this device. */
@@ -43,7 +49,7 @@
 		if (key) void survey(key).then((p) => (plan = p), (e: Error) => (failure = e.message));
 	});
 
-	async function survey(key: string): Promise<{ mine: Mine[]; local: string[] }> {
+	async function survey(key: string): Promise<Plan> {
 		const all = await readSync((await listDatabases()).filter((db) => db !== INTERNAL_DB));
 		const of = (d: (typeof all)[number]) => !!d.chain && !!d.admins?.some((a) => a.key === key);
 		return {
@@ -53,12 +59,13 @@
 				unheld: d.unheld ?? 0,
 				vault: !!d.vault?.store
 			})),
-			local: all.filter((d) => !of(d)).map((d) => d.db)
+			local: all.filter((d) => !of(d) && !d.unread).map((d) => d.db),
+			unread: all.flatMap((d) => (d.unread ? [{ db: d.db, why: d.unread }] : []))
 		};
 	}
 
 	const many = (n: number) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
-	const alone = $derived(!!plan?.mine.length && plan.mine.every((m) => m.alone));
+	const alone = $derived(!!plan?.mine.length && !plan.unread.length && plan.mine.every((m) => m.alone));
 	/** Lost for good: what no vault keeps of a database no other device holds. */
 	const gone = $derived(plan?.mine.filter((m) => m.alone && !m.vault).reduce((n, m) => n + m.unheld, 0) ?? 0);
 	/** Not synced, said as a warning: all of it, but what the only device's words already said. */
@@ -126,8 +133,15 @@
 			{#if plan.local.length}
 				<p class="local">Not the account’s, left as they are: {plan.local.join(', ')}</p>
 			{/if}
+			{#each plan.unread as { db, why } (db)}
+				<p class="unread selectable" role="alert">
+					Couldn’t read {db}’s sync state: {why}. Signing out leaves it as it is, in any sync chain it is in, the account’s too.
+				</p>
+			{/each}
 			<p class="keep-words">
-				{#if !plan.mine.length}
+				{#if !plan.mine.length && plan.unread.length}
+					No database here whose sync state could be read syncs with this account.
+				{:else if !plan.mine.length}
 					No database here syncs with this account.
 				{:else if alone}
 					This is the only device syncing this account: your data stays here, on this device only.
@@ -172,6 +186,7 @@
 	}
 
 	.warning,
+	.unread,
 	.stuck,
 	.failure {
 		color: var(--error);

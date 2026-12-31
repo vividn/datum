@@ -569,7 +569,8 @@ mainline DHT (a new dependency, da-le3ee), and a record past the limit (da-c7cpm
 Signing out is `layout/SignOut.svelte`'s, unfolded by «Sign out» at the top of the Sync tab
 (da_2k5n0l1i, da_k4l1qvkr): signed out syncs nothing, so both ways out leave each chain the account is an admin of
 (`chain leave`), keeping the data or deleting those databases, never one in no such chain; what would be lost
-is `sync status --json`'s `unheld`, the entries no other live full member's last vector, nor the vault's, holds.
+is `sync status --json`'s `unheld`, the entries no other live full member's last vector, nor the vault's, holds. A database whose sync state can't be
+read is named as that, by the sign-out and the factory reset alike, never as local or not synced (da_a4w01ldx).
 
 `datum sync login` (da-mzqs4) signs a CLI in with no browser of its own: it binds an
 endpoint under the install's device key on ALPN `datum/login/1` (`bind_login` in the wire

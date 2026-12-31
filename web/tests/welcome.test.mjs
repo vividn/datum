@@ -32,7 +32,7 @@ import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
 import { DESKTOP, PHONE, manage, more, rootMenuButton, pane, rootTab, settled, titledPane, titles } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { BAR, fold, unfold } from './support/bar.mjs';
-import { relayed, startRelay, withWallClock } from './support/sync.mjs';
+import { relayed, startRelay, statusUnread, withWallClock } from './support/sync.mjs';
 
 before(startApp);
 after(stopApp);
@@ -660,6 +660,25 @@ describe('AI read-only code and AI read/write code', () => {
 			},
 			{ ...FRESH_DESKTOP, prepare: relayed(relay) }
 		);
+	});
+
+	test('on a database whose sync status cannot be read, it says so, and offers the code once it can be (da_a4w01ldx)', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			assert.equal((await app.run(['sync', 'new-invite'])).code, 0);
+			await statusUnread(page, 'datum');
+			await page.locator('.host.welcome').getByRole('button', { name: 'Integrate with AI', exact: true }).click();
+			const sheet = page.locator('dialog[data-ai]');
+			await sheet.getByRole('button', { name: 'AI helps with your data', exact: true }).click();
+			const button = sheet.getByRole('button', { name: 'AI read-only code', exact: true });
+			await button.click();
+			assert.match(await sheet.getByRole('alert').innerText(), /^Couldn’t read datum’s sync state: .*no such luck/);
+			assert.equal(await sheet.locator('form.card.agent').count(), 0);
+			await page.evaluate(() => (window.__unread = false));
+			await button.click();
+			await sheet.locator('form.card.agent').waitFor();
+			assert.doesNotMatch(await sheet.innerText(), /syncs with nothing yet|Couldn’t read/);
+		}, FRESH_DESKTOP);
 	});
 
 	test('on a chained database, it makes a read/write code in that chain and starts no other', async () => {

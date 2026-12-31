@@ -6,7 +6,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp } from './support/app.mjs';
-import { nativeCopy, pairWith, relayed, startRelay, withWallClock } from './support/sync.mjs';
+import { nativeCopy, pairWith, relayed, startRelay, statusUnread, withWallClock } from './support/sync.mjs';
 import { DESKTOP, cli } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
 import { settingsDoor } from './support/layout.mjs';
@@ -162,6 +162,36 @@ test('a reset with no chain asks once, deletes everything and opens on the welco
 			assert.ok(!(await files(page)).some((f) => f.startsWith('other.db')));
 			assert.doesNotMatch(await cli(app, ['tail']), /coffee/);
 			assert.deepEqual(await rootNames(page), ['welcome', 'fieldlist', 'collect', 'analyze', 'sync']);
+		},
+		{ viewport: DESKTOP, home: null }
+	);
+});
+
+test('a reset says of a database whose sync status cannot be read just that, never that it is not synced, and leaves its chain once it can be (da_a4w01ldx)', async () => {
+	await withWallClock(
+		async (app) => {
+			const { page } = app;
+			await cli(app, ['--db', 'work', 'occur', 'coffee']);
+			await cli(app, ['--db', 'work', 'sync', 'new-invite', '--expires', '1d']);
+			await cli(app, ['--db', 'other', 'occur', 'tea']);
+			await statusUnread(page, 'work');
+			let asked;
+			const dialog = page.locator(DIALOG);
+			await begin(page, async () => (asked = await dialog.innerText()));
+			assert.match(asked, /work: \d+ entr\w+, deleted; couldn’t read its sync state: .*no such luck/);
+			assert.match(asked, /WARNING: work may not be synced/);
+			// `other`'s alone.
+			assert.match(asked, /WARNING: 1 entry is not synced/);
+			await dialog.getByRole('button', { name: 'delete anyway' }).waitFor({ timeout: 60_000 });
+			assert.match(await dialog.innerText(), /work: could not leave any sync chain it is in, its sync state unread: .*no such luck/);
+			await dialog.getByRole('button', { name: 'keep the data' }).click();
+			await dialog.waitFor({ state: 'detached' });
+
+			// Unread as it is asked, and readable once it leaves.
+			await begin(page, () => page.evaluate(() => (window.__unread = false)));
+			await dialog.getByRole('button', { name: 'delete everything' }).waitFor({ timeout: 60_000 });
+			assert.match(await dialog.innerText(), /work: left its chain/);
+			await dialog.getByRole('button', { name: 'keep the data' }).click();
 		},
 		{ viewport: DESKTOP, home: null }
 	);

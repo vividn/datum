@@ -61,9 +61,14 @@
 	/** A code button pressed (da-f7orx, da-ozti7): whether the database is in a sync chain, and the kind of code. */
 	let agent = $state<{ chained: boolean; write: boolean } | null>(null);
 
+	/** Why no code can be made: the database's sync state could not be read, so whether it has a chain is not known (da_a4w01ldx). */
+	let failure = $state('');
+
 	const generate = async (write: boolean) => {
 		const [d] = await readSync([db]);
-		agent = { chained: !!d?.chain, write };
+		failure = d.unread ? `Couldn’t read ${db}’s sync state: ${d.unread}` : '';
+		if (failure) return;
+		agent = { chained: !!d.chain, write };
 	};
 
 	/**
@@ -88,7 +93,7 @@
 	}
 </script>
 
-<Sheet title="Integrate with AI" bind:open onclose={() => ((agent = null), (section = null))} data-ai>
+<Sheet title="Integrate with AI" bind:open onclose={() => ((agent = null), (section = null), (failure = ''))} data-ai>
 	{#if !section}
 		<div class="pick">
 			{#each Object.entries(SECTIONS) as [key, { title, icon }] (key)}
@@ -99,7 +104,7 @@
 			{/each}
 		</div>
 	{:else}
-		<button type="button" class="command back" use:act={'show'} onclick={() => ((agent = null), (section = null))}>‹ back</button>
+		<button type="button" class="command back" use:act={'show'} onclick={() => ((agent = null), (section = null), (failure = ''))}>‹ back</button>
 		<h2>{SECTIONS[section].title}</h2>
 	{/if}
 	{#if section === 'help'}
@@ -116,6 +121,7 @@
 				<button type="button" class="command" use:act={'show'} onclick={() => generate(false)}>AI read-only code</button>
 				<button type="button" class="command" use:act={'show'} onclick={() => generate(true)}>AI read/write code</button>
 			</p>
+			{#if failure}<p class="failure selectable" role="alert">{failure}</p>{/if}
 		{/if}
 	{:else if section === 'self'}
 		<p>AI agents love collecting data on themselves too!</p>
@@ -158,6 +164,9 @@
 		margin: 0 0 0.4rem;
 		color: var(--ink-bright);
 		font-size: 1em;
+	}
+	.failure {
+		color: var(--error);
 	}
 	.quiet {
 		color: var(--quiet);

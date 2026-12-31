@@ -12,7 +12,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
-import { nativeCopy, pairWith, relayed, startRelay, withWallClock } from './support/sync.mjs';
+import { nativeCopy, pairWith, relayed, startRelay, statusUnread, withWallClock } from './support/sync.mjs';
 import { DESKTOP, WIDGET, cli } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
 
@@ -132,6 +132,28 @@ test('clearing warns of what no member holds, says a leave that reaches nobody, 
 		assert.ok(left.some((f) => f === 'other.db'), left.join(' '));
 		assert.equal(await page.evaluate(() => localStorage.getItem('datum.account')), null);
 		assert.doesNotMatch(await cli(app, ['tail']), /coffee/);
+	}, FRESH);
+});
+
+test('a database whose sync status cannot be read is named as that, never as local, and signing out leaves it as it is (da_a4w01ldx)', async () => {
+	await withApp(async (app) => {
+		await cli(app, ['occur', 'coffee']);
+		for (const db of ['datum', 'work']) await cli(app, ['--db', db, 'sync', 'new-invite', '--expires', '1d']);
+		await cli(app, ['--db', 'other', 'occur', 'tea']);
+		await signedInAsAdmin(app);
+		const chain = await chainOf(app, 'work');
+		await statusUnread(app.page, 'work');
+
+		const sheet = await openSheet(app);
+		assert.match(await sheet.locator('.unread').innerText(), /^Couldn’t read work’s sync state: .*no such luck/);
+		assert.match(await sheet.locator('.local').innerText(), /other/);
+		assert.doesNotMatch(await sheet.locator('.local').innerText(), /work/);
+		// Whether another device syncs the account is not known.
+		assert.doesNotMatch(await sheet.innerText(), /only device/);
+		await sheet.locator('[data-out="keep"]').click();
+		await signedOut(app, 30_000);
+		assert.equal(await chainOf(app), null);
+		assert.equal(await chainOf(app, 'work'), chain);
 	}, FRESH);
 });
 

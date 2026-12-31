@@ -273,3 +273,12 @@ export function backup(n) {
 	}
 	return lines.join('\n') + '\n';
 }
+
+/** `db`'s `sync status` made unreadable on `page`, as a runner answering with an error, until `window.__unread` is false (da_a4w01ldx). */
+export const statusUnread = (page, db) =>
+	page.evaluate((db) => {
+		window.__unread = true;
+		const previous = window.datum.setRunner(async (argv, ...rest) =>
+			window.__unread && argv.includes(db) && argv.join(' ').includes('sync status') ? { argv, code: 1, stdout: '', stderr: 'error: no such luck' } : previous(argv, ...rest)
+		);
+	}, db);
