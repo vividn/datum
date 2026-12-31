@@ -16,6 +16,7 @@ suite, rather than `pnpm test` with `DATUM_TEST_CONCURRENCY` pinned, which that 
 never sees.
 Its last line, on a red run too, says what ran and what did not, «NOT run here: …, left to CI»: take your closing words from it (da_7zppy4gm).
 When the diff touches a crate in `datum-cli.wasm` and not every web file ran, it adds that `cd web && pnpm test` runs them all (da_miianu67).
+When a half had no selection (a manifest, a migration, too many web files), it ends by saying that only the PR's own tests ran, and why (da_zf647c6o).
 `node web/scripts/test.mjs` runs against the build already in `web/build`; `pnpm test` (and the gate) builds first, so
 after a `web/src/` edit run one of those, or `DATUM_TEST_LEVERS=1 pnpm run build`, before `test.mjs`, which refuses a
 build made without the levers (da_1tt0reyh).

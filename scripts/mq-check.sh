@@ -61,7 +61,7 @@ done
 sel="$(mktemp -d)"
 web_red= rust_red= rust_asked=
 summary() {
-  local all ran crates n rust rest verb=ran reads=
+  local all ran crates n rust rest verb=ran reads= broad= half
   all="$(cd web && find tests -name '*.test.mjs' | sort)"
   ran="$(sort -u "$sel/web.ran" 2>/dev/null | comm -12 - <(echo "$all") | grep -c . || true)"
   all="$(grep -c . <<<"$all" || true)"
@@ -83,6 +83,12 @@ summary() {
     grep -qP '^crates/datum-(cli|commands|core|layout|parse|sync|sync-wire)/(?!tests/)' <<<"${changed:-}"; then
     reads="; a changed command is read by web tests the selection doesn't reach: \`cd web && pnpm test\` runs them all"
   fi
+  # Too broad for a selection, its count is of the PR's own tests, and reads like a small change's (da_zf647c6o).
+  for half in rust web; do
+    [ ! -s "$sel/$half/FULL" ] ||
+      broad+="${broad:+, }$half ($(awk 'NR == 1 { r = $0 } END { print r (NR > 1 ? "; and " NR - 1 " more" : "") }' "$sel/$half/FULL"))"
+  done
+  [ -z "$broad" ] || broad="; NOT a small change's selection: only the PR's own tests run here, for $broad; CI runs the rest"
   [ "$ran" = "$all" ] || rest="$((all - ran)) web test files, $rest"
   if [ -n "$dry" ]; then
     verb="would run" ran="$ran web test files"
@@ -90,7 +96,7 @@ summary() {
     ran="$ran web test files$(verdict "$ran" "$web_red")" rust="$rust$(verdict "${n:-0}" "$rust_red")"
   fi
   [ "$1" = 0 ] || verb="FAILED (exit $1); $verb"
-  echo "mq-check: $verb $ran, $rust; NOT run here: $rest, left to CI$reads"
+  echo "mq-check: $verb $ran, $rust; NOT run here: $rest, left to CI$reads$broad"
 }
 verdict() { if [ -n "$2" ]; then echo " (NOT passed)"; elif [ "$1" != 0 ]; then echo " (passed)"; fi; }
 gate_start=

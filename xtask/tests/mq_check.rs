@@ -686,6 +686,31 @@ fn the_last_line_says_what_ran_and_what_did_not() {
     );
 }
 
+/// da_zf647c6o: a change to what counts as a member ended in «21 Rust tests (passed)», as a small one does.
+#[test]
+fn a_change_too_broad_to_select_says_so_in_the_last_line() {
+    let repo = Repo::new("last-line-broad", 0);
+    repo.write("crates/a/src/lib.rs", "pub fn a() -> u8 {\n    2\n}\n");
+    repo.commit("a narrow change");
+    let last = || repo.can_plan().lines().last().unwrap().to_string();
+    let narrow = "mq-check: would run 0 web test files, 1 Rust tests; NOT run here: 4 web test files, the other Rust tests of 2 crates, left to CI";
+    assert_eq!(last(), narrow);
+
+    repo.write("crates/a/Cargo.toml", "# changed\n");
+    repo.commit("a manifest");
+    let line = last();
+    let broad = "left to CI; NOT a small change's selection: only the PR's own tests run here, for rust (crates/a/Cargo.toml: ";
+    assert!(line.contains(broad), "{line}");
+    assert!(line.ends_with("); CI runs the rest"), "{line}");
+    assert!(!line.contains("web ("), "{line}");
+
+    repo.write("Cargo.lock", "# changed\n");
+    repo.write("web/static/x.txt", "changed\n");
+    repo.commit("another manifest, and what the web suite reads");
+    let line = last();
+    assert!(line.contains("; and 1 more), web (Cargo.lock: "), "{line}");
+}
+
 /// da_miianu67: a command's change went green on 14 web files and was reverted for two others.
 #[test]
 fn a_changed_commands_last_line_names_the_web_run_that_reads_it() {
