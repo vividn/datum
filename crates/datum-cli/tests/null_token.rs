@@ -106,6 +106,36 @@ fn a_null_after_double_dash_is_the_string() {
     assert_eq!(last_state(&db, "mood"), Some(json!("null")));
 }
 
+/// da_fg385cjg: so is a bare `undefined`. Before `--`, or for a number key,
+/// it is still no value.
+#[test]
+fn an_undefined_after_double_dash_is_the_string() {
+    let db = fresh_db();
+    let run = |argv: &[&str]| run_cli(argv, &db).unwrap_or_else(|e| panic!("{argv:?}: {e}"));
+    let data = |field: &str| {
+        logged_all(&db)
+            .into_iter()
+            .find(|e| e.field == field)
+            .unwrap()
+            .data
+    };
+    run(&["moment", "slot", "-k", "title", "--", "undefined"]);
+    assert_eq!(data("slot"), Some(json!({"title": "undefined"})), "slot");
+    run(&["setup", "typed", "--as", "moment", "-k", "t"]);
+    run(&["setup", "typed", "--key-type", "t=string"]);
+    run(&["moment", "typed", "--", "undefined"]);
+    assert_eq!(data("typed").unwrap()["t"], json!("undefined"), "typed");
+    run(&["moment", "rest", "-R", "line", "--", "undefined"]);
+    assert_eq!(data("rest"), Some(json!({"line": "undefined"})), "-R");
+    run(&["moment", "joined", "-SR", "line", "--", "undefined"]);
+    assert_eq!(data("joined"), Some(json!({"line": "undefined"})), "-SR");
+    run(&["switch", "mood", "--", "undefined"]);
+    assert_eq!(last_state(&db, "mood"), Some(json!("undefined")));
+
+    assert!(run_cli(&["moment", "x", "-k", "title", "undefined"], &db).is_err());
+    assert!(run_cli(&["moment", "n", "-k", "n_number", "--", "undefined"], &db).is_err());
+}
+
 #[test]
 fn a_null_switch_state_is_ignore() {
     let typed = fresh_db();

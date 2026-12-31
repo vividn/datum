@@ -162,9 +162,9 @@ pub fn typed_value(
 /// one, else by the generic [`infer_type`].
 ///
 /// Returns `Ok(None)` for values the TS code would turn into `undefined`
-/// (empty string, literal `"undefined"`). Returns `Err(MissingRequiredKey)`
-/// when the slot is required and nothing was supplied, and
-/// `Err(WrongType)` when a typed key's value does not parse as its type.
+/// (empty string, or literal `"undefined"` where it is not text after `--`).
+/// Returns `Err(MissingRequiredKey)` when the slot is required and nothing
+/// was supplied, and `Err(WrongType)` when a typed key's value does not parse as its type.
 pub(super) fn infer_typed_value(
     path: &str,
     value: &str,
@@ -182,14 +182,6 @@ pub(super) fn infer_typed_value(
             ..compat
         },
     };
-    // `undefined` / empty → undefined; error if required.
-    if value.is_empty() || value.eq_ignore_ascii_case("undefined") {
-        if is_required {
-            return Err(ParseError::MissingRequiredKey(path.to_string()));
-        }
-        return Ok(None);
-    }
-
     // `at` is the entry's time whatever a spec declares of a key by that name.
     let declared = compat
         .types
@@ -197,6 +189,18 @@ pub(super) fn infer_typed_value(
         .and_then(|t| t.get(path))
         .copied()
         .or_else(|| KeyType::of_suffix(path));
+    // After `--`, a key of text reads `null` and `undefined` as any word
+    // there (da_q71xgetm, da_fg385cjg).
+    let text = matches!(declared, None | Some(KeyType::String | KeyType::StringList));
+    let word = compat.verbatim && text;
+    // `undefined` / empty → undefined; error if required.
+    if value.is_empty() || (value.eq_ignore_ascii_case("undefined") && !word) {
+        if is_required {
+            return Err(ParseError::MissingRequiredKey(path.to_string()));
+        }
+        return Ok(None);
+    }
+
     // Free text after `--`, joined by `-S`/`-I`, is stored as typed: no comma
     // splits it, no word is a number or a literal (da_99ngjevn). A typed key
     // still reads as its type.
@@ -205,10 +209,8 @@ pub(super) fn infer_typed_value(
     }
 
     // Literal null pass-through: a JSON null, as in v2 (da-revva). The
-    // string is `'"null"'`, the JSON-quote escape, or `null` after `--`: a
-    // key of text reads it as any word there (da_q71xgetm).
-    let text = matches!(declared, Some(KeyType::String | KeyType::StringList));
-    if value.eq_ignore_ascii_case("null") && !(compat.verbatim && text) {
+    // string is `'"null"'`, the JSON-quote escape, or `null` after `--`.
+    if value.eq_ignore_ascii_case("null") && !word {
         return Ok(Some(Value::Null));
     }
     if compat.literal {

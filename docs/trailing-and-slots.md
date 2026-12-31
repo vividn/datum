@@ -81,7 +81,8 @@ implementation detail.
    region* is positional data, even when dash-prefixed, and is taken as
    typed: a `key=value` is a word, not a key, and no `.`, duration or
    command is read from it (da-gqy3b, vividn 2026-10-26), nor a null from
-   `null`, unless the key's type is not text (da_q71xgetm), so under `-C`
+   `null` or no value from `undefined`, unless the key's type is not text
+   (da_q71xgetm, da_fg385cjg), so under `-C`
    the words after it are the comment's. The effect ends at
    the next `,` or `,,`, and a `--` inside an alias body applies only
    within that body — it never leaks to the call site or outer scopes.
