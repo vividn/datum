@@ -219,3 +219,30 @@ fn redo_dry_run_answers_without_moving_anything() {
     let err = run_cli(&["redo", "--dry-run"], &db).expect_err("the redo was taken");
     assert!(err.to_string().contains("Nothing to redo"), "got: {err}");
 }
+
+/// da_6rz2h386: a flag or a meta note comes back under the word its log
+/// printed, a flag dated ahead too, which would else say FUTURE.
+#[test]
+fn a_redone_flag_or_meta_note_keeps_its_logs_word() {
+    let dir = tempfile::tempdir().unwrap();
+    let datum = |args: &[&str]| {
+        let mut command = common::datum();
+        command.args(args).env("NO_COLOR", "1");
+        let out = command.env("DATUM_DB", dir.path().join("d.db")).output();
+        let out = out.unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for (log, word, n) in [
+        (&["flag", "mood,coffee", "look"][..], "FLAG ", 2),
+        (&["flag", "mood", "look", "-t", "+180"], "FLAG ", 1),
+        (&["meta", "mood", "a note"], "META ", 1),
+    ] {
+        let logged = datum(log);
+        datum(&["undo"]);
+        let redone = datum(&["redo"]);
+        for said in [&logged, &redone] {
+            assert_eq!(said.matches(word).count(), n, "{log:?}: {said}");
+        }
+    }
+}

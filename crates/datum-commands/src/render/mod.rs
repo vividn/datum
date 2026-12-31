@@ -351,8 +351,11 @@ pub(crate) fn extract_with_context_at(
         None => action.map(|a| match a {
             // An entry after now is FUTURE, in reverse video, whatever its
             // shape (da-85b0d): a clock typed for last night lands tonight.
+            // A flag or a meta note keeps its own word.
             Outcome::Create
-                if !held() && entry.at.as_ref().is_some_and(|t| t.utc() > now.utc()) =>
+                if !held()
+                    && !entry.is_flag_or_meta()
+                    && entry.at.as_ref().is_some_and(|t| t.utc() > now.utc()) =>
             {
                 paint_future()
             }
@@ -630,9 +633,14 @@ pub fn shape(entry: &Entry) -> &'static str {
 /// The word a new entry's echo is headed with (da-p01v9): its [`shape`], and
 /// `REMARK` for a `note`'s, vividn, 2026-11-04: a note is «not really a kind of
 /// data … more a way of adding untimed data to an otherwise timed field».
+/// A flag or a meta note keeps its log's word when a `redo` re-creates it.
 pub fn created_word(entry: &Entry, remark: bool) -> &'static str {
     if remark {
         "REMARK"
+    } else if entry.is_marked("flag") {
+        "FLAG"
+    } else if entry.is_marked("meta") {
+        "META"
     } else {
         shape(entry)
     }

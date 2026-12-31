@@ -407,7 +407,7 @@ impl Entry {
     }
 
     /// `extra_metadata.<key>` is `true` (or `1`, as SQL reads it).
-    pub(crate) fn is_marked(&self, key: &str) -> bool {
+    pub fn is_marked(&self, key: &str) -> bool {
         let value = self.extra_metadata.as_ref().and_then(|m| m.get(key));
         value.is_some_and(|v| v.as_bool() == Some(true) || v.as_f64() == Some(1.0))
     }
