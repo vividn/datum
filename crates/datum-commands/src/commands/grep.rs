@@ -63,24 +63,21 @@ pub fn grep(args: GrepArgs, db: &Db) -> Result<()> {
     Ok(())
 }
 
-/// Collect live entries whose haystack matches every regex.
+/// Collect live entries whose haystack matches every regex, oldest first as
+/// `tail` lists them, however many fields are named (da_yk6xkmsg).
 ///
-/// Without `--field`, candidates come from `list_entries` with no time
-/// bounds, so entries arbitrarily far in the future (planning entries) are
-/// searchable — the old path capped the window at now + 1 year (da-lzrh).
+/// Candidates come from `list_entries` with no time bounds, so entries
+/// arbitrarily far in the future (planning entries) are searchable — the
+/// old path capped the window at now + 1 year (da-lzrh).
 /// `include_meta: true` is deliberate: meta/flagged rows (da-ghlx) are
 /// searchable here by design — a grep should search everything, even rows
 /// the live tail/dayview surfaces hide by default.
 fn grep_entries(db: &Db, regexes: &[Regex], fields: &[String]) -> Result<Vec<Entry>> {
-    let candidates = if let [field] = fields {
-        db.entries_for_field(field, None)?
-    } else {
-        db.list_entries(&ListParams {
-            fields: fields.to_vec(),
-            include_meta: true,
-            ..Default::default()
-        })?
-    };
+    let candidates = db.list_entries(&ListParams {
+        fields: fields.to_vec(),
+        include_meta: true,
+        ..Default::default()
+    })?;
 
     Ok(candidates
         .into_iter()
@@ -276,7 +273,7 @@ mod tests {
     }
 
     // Locks in: `grep --field <name>` must exclude tombstoned entries.
-    // The filter relies on `Db::entries_for_field`'s `deleted_at IS NULL`
+    // The filter relies on `Db::list_entries`' `deleted_at IS NULL`
     // clause — if a refactor reroutes grep through a path that returns
     // soft-deleted rows, this test catches the regression.
     #[test]
@@ -371,8 +368,52 @@ mod tests {
         meta.extra_metadata = Some(serde_json::json!({"meta": true}));
         db.insert_entry(&meta).unwrap();
 
-        let got = run_grep(&db, &["checkpoint"], None);
-        assert_eq!(got.len(), 1, "meta rows are searchable by design");
-        assert_eq!(got[0].slug, meta.slug);
+        for field in [None, Some("journal")] {
+            let got = run_grep(&db, &["checkpoint"], field);
+            assert_eq!(got.len(), 1, "meta rows are searchable by design");
+            assert_eq!(got[0].slug, meta.slug);
+        }
+    }
+
+    // da_yk6xkmsg: one `-f` listed newest first, every other grep oldest first.
+    #[test]
+    fn grep_lists_oldest_first_however_many_fields() {
+        use datum_core::db::Db;
+        let db = Db::open_in_memory().unwrap();
+        // Logged out of time order, and one untimed row, which sorts by when
+        // it was logged: after these.
+        for (secs, state) in [(200, "b"), (300, "c"), (100, "a")] {
+            db.insert_entry(&make_grep_entry(
+                "mood",
+                secs,
+                serde_json::json!(state),
+                None,
+            ))
+            .unwrap();
+        }
+        let untimed = serde_json::json!("untimed");
+        db.insert_entry(&Entry::new_legacy(
+            "mood",
+            Verb::Point,
+            Some(untimed),
+            None,
+            None,
+            None,
+            "d1",
+        ))
+        .unwrap();
+        db.insert_entry(&make_grep_entry("coffee", 150, serde_json::json!(2), None))
+            .unwrap();
+
+        let mood = [Regex::new("mood").unwrap()];
+        for fields in [&["mood"][..], &["mood", "coffee"], &[]] {
+            let fields: Vec<String> = fields.iter().map(|f| f.to_string()).collect();
+            let states: Vec<_> = grep_entries(&db, &mood, &fields)
+                .unwrap()
+                .into_iter()
+                .map(|e| e.state.unwrap())
+                .collect();
+            assert_eq!(states, ["a", "b", "c", "untimed"], "-f {fields:?}");
+        }
     }
 }
