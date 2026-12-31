@@ -8,16 +8,18 @@
 //! them in one nextest call per test target (da_o8rhw2lp) and writes `DIR/says`.
 //! A test in an integration test file or a whole-file test module takes the PR's
 //! file; one in a source file's `#[cfg(test)]` module takes the parent's code
-//! before that module and the PR's module, and anything else is named and not
-//! run. So is a test whose body changed and whose assertions did not, counted.
+//! and the PR's such modules, and anything else is named and not run. So is a
+//! test whose body changed and whose assertions did not, counted.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 use quote::ToTokens;
+use syn::spanned::Spanned;
 use syn::visit::Visit;
 
 use crate::testmap::{changed_lines, declared_test_module, git, tests_touched, Side};
@@ -331,34 +333,34 @@ fn target(root: &str, file: &str) -> Option<String> {
     })
 }
 
-/// `parent`'s code up to its `#[cfg(test)] mod … {`, then `head`'s from its
-/// own: when every one of `names` is in that module of `head`.
+/// `parent`'s code without its `#[cfg(test)] mod … { … }`s, then `head`'s: when
+/// every one of `names` is in one of `head`'s. A file can have code between two
+/// of them (`nowview.rs`), and that stays the parent's (da_h7x9l8f3).
 fn splice(parent: &str, head: &str, names: &[String]) -> Option<String> {
-    let at = |text: &str| {
-        let lines: Vec<&str> = text.lines().collect();
-        let i = (0..lines.len()).find(|&i| {
-            lines[i].trim() == "#[cfg(test)]"
-                && lines[i + 1..]
-                    .iter()
-                    .map(|l| l.trim())
-                    .find(|l| !l.is_empty() && !l.starts_with("#[") && !l.starts_with("//"))
-                    .is_some_and(|l| l.starts_with("mod ") && l.ends_with('{'))
-        })?;
-        Some(lines[..i].iter().map(|l| l.len() + 1).sum::<usize>())
+    let modules = |text: &str| -> Option<Vec<Range<usize>>> {
+        let items = syn::parse_file(text).ok()?.items;
+        let test = |a: &syn::Attribute| a.to_token_stream().to_string() == "# [cfg (test)]";
+        let inline = |i: &syn::Item| matches!(i, syn::Item::Mod(m) if m.content.is_some() && m.attrs.iter().any(test));
+        Some(
+            items
+                .iter()
+                .filter(|i| inline(i))
+                .map(|i| i.span().byte_range())
+                .collect(),
+        )
     };
-    let tests = &head[at(head)?..];
+    let tests: String = modules(head)?
+        .into_iter()
+        .map(|m| format!("\n{}\n", &head[m]))
+        .collect();
     if !names.iter().all(|n| tests.contains(&format!("fn {n}("))) {
         return None;
     }
-    let code = &parent[..at(parent).unwrap_or(parent.len())];
-    Some(format!(
-        "{code}{}{tests}",
-        if code.ends_with('\n') || code.is_empty() {
-            ""
-        } else {
-            "\n"
-        }
-    ))
+    let mut code = parent.to_string();
+    for m in modules(parent)?.into_iter().rev() {
+        code.replace_range(m, "");
+    }
+    Some(code + &tests)
 }
 
 #[cfg(test)]
@@ -367,23 +369,41 @@ mod tests {
 
     #[test]
     fn a_source_file_takes_the_parents_code_and_the_prs_test_module() {
-        let parent =
-            "fn f() -> u8 { 1 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn old() {}\n}\n";
-        let head = "fn f() -> u8 { 2 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn old() {}\n    #[test]\n    fn two() {}\n}\n";
+        let parent = "fn f() -> u8 { 1 }\n\n#[cfg(test)]\nmod tests {\n    fn old() {}\n}\n";
+        let head = "fn f() -> u8 { 2 }\n\n#[cfg(test)]\nmod tests {\n    fn two() {}\n}\n";
         let names = ["two".to_string()];
+        let tests = "\n#[cfg(test)]\nmod tests {\n    fn two() {}\n}\n";
         assert_eq!(
             splice(parent, head, &names).unwrap(),
-            "fn f() -> u8 { 1 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn old() {}\n    #[test]\n    fn two() {}\n}\n"
+            format!("fn f() -> u8 {{ 1 }}\n\n\n{tests}")
         );
         // The parent had no test module: the PR's goes after its code.
         assert_eq!(
             splice("fn f() {}", head, &names).unwrap(),
-            format!("fn f() {{}}\n{}", &head[20..])
+            format!("fn f() {{}}{tests}")
         );
         // A test outside the module is not separable from the fix.
         assert_eq!(splice(parent, "#[test]\nfn two() {}\n", &names), None);
         let cfg_use = "#[cfg(test)]\nuse x;\nfn two() {}\n";
         assert_eq!(splice(parent, cfg_use, &names), None);
+    }
+
+    /// #3016's shape: nowview.rs has a test module, the code the PR fixed, then
+    /// the module with its test, which was reported as passing on the parent.
+    #[test]
+    fn code_between_two_test_modules_is_the_parents() {
+        let file = |band: &str, test: &str| {
+            format!("//! «é»\n#[cfg(test)]\nmod tests {{\n    const S: &str = \"\n}}\n\";\n}}\n\nfn band() -> f64 {{ {band} }}\n\n#[cfg(test)]\nmod config_tests {{\n    {test}\n}}\n")
+        };
+        let (old, new) = (file("50.0", ""), file("1.0", "fn short() {}"));
+        let laid = splice(&old, &new, &["short".to_string()]).unwrap();
+        assert!(
+            laid.contains("{ 50.0 }") && !laid.contains("{ 1.0 }"),
+            "{laid}"
+        );
+        assert_eq!(laid.matches("mod tests {").count(), 1, "{laid}");
+        assert_eq!(laid.matches("mod config_tests {").count(), 1, "{laid}");
+        assert!(syn::parse_file(&laid).is_ok(), "{laid}");
     }
 
     #[test]
