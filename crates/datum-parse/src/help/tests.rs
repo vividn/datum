@@ -989,7 +989,7 @@ USAGE:
 
 OPTIONS:
       --group-by <KEY>  state|verb|field|client
-      --since <TIME>    Duration ago (1d, 30m, 1:30), YYYY-MM-DD, or any -t time
+      --since <TIME>    Duration ago (1d, 30m; H:MM[:SS] too: 9:00 is 9 h ago), YYYY-MM-DD, or any other -t time (9am)
 
 OUTPUT:
       --show <MODE>     default|none|json
@@ -999,6 +999,14 @@ OUTPUT:
 #[test]
 fn snapshot_count_help() {
     assert_eq!(command_help("count"), EXPECTED_COUNT);
+}
+
+#[test]
+fn since_help_says_a_bare_clock_time_is_a_duration() {
+    for command in ["count", "stats"] {
+        let help = command_help(command);
+        assert!(help.contains("H:MM[:SS] too: 9:00 is 9 h ago"), "{help}");
+    }
 }
 
 const EXPECTED_IDS: &str = "\
