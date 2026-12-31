@@ -66,16 +66,18 @@ pub fn watch_loop<F>(db: &Db, periodic_refresh: Option<Duration>, mut render: F)
 where
     F: FnMut(&Db) -> Result<()>,
 {
+    // The version is read before each render, so a write that lands during
+    // one is newer than the baseline and drawn at the next poll.
+    let mut last_version = data_version(db)?;
     render(db)?;
     let mut watched = Watched::new(db);
-    let mut last_version = data_version(db)?;
     let mut last_render = Instant::now();
     loop {
         std::thread::sleep(POLL_INTERVAL);
         match watched.poll()? {
             Poll::Reopened => {
-                render(watched.db())?;
                 last_version = data_version(watched.db())?;
+                render(watched.db())?;
                 last_render = Instant::now();
                 continue;
             }
@@ -241,5 +243,39 @@ mod tests {
         let db = Db::open(path.to_str().unwrap()).unwrap();
         let res: Result<()> = watch_loop(&db, None, |_| anyhow::bail!("render exploded"));
         assert!(res.is_err());
+    }
+
+    /// A write that lands during the first render is drawn at the next poll,
+    /// not left for the periodic tick.
+    #[test]
+    fn watch_loop_redraws_for_a_write_during_the_first_render() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("watch_during.db");
+        let path = path.to_str().unwrap();
+        let db = Db::open(path).unwrap();
+        let writer = Db::open(path).unwrap();
+        // The tick ends the test when the write is missed.
+        let tick = Duration::from_secs(20);
+        let start = Instant::now();
+        let mut draws = 0;
+        let res = watch_loop(&db, Some(tick), |_| {
+            draws += 1;
+            if draws == 2 {
+                anyhow::bail!("drawn again");
+            }
+            let at = DatumTime::from_utc_and_tz(now_timestamp(), "UTC")?;
+            writer.insert_entry(&Entry::new(
+                "watch_field",
+                Verb::Point,
+                None,
+                None,
+                Some(at),
+                None,
+                "test",
+            ))?;
+            Ok(())
+        });
+        assert_eq!(res.unwrap_err().to_string(), "drawn again");
+        assert!(start.elapsed() < tick, "only the tick drew the write");
     }
 }
