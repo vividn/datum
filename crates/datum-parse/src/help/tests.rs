@@ -222,6 +222,7 @@ datum remark — untimed words on a field, by its create time (alias: note)
 USAGE:
   datum remark <FIELD> [WORD | KEY=VALUE]...
       the WORDs join into data.comment \u{2014} no quotes, no -C
+      a time (-t, -d, -q, -y) makes it a timed entry, at that time
 
 OPTIONS:
   common logging options: `datum help logging`

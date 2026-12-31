@@ -1410,8 +1410,9 @@ The command says what kind of thing happened:
 A field's kind is moment, on/off, change, record or allday: `setup --kind`
 takes those.
 
-An entry is at now unless -t, -d, -q or -y say otherwise. Words after
-the field need a key (`size=large`) unless the field's spec gives them
+An entry is at now unless -t, -d, -q or -y say otherwise; a record or a
+remark has no time unless one of them gives it one. Words after the
+field need a key (`size=large`) unless the field's spec gives them
 one; a remark takes them as its text. After a bare `--` every word is
 taken as typed, no flag and no key: `datum moment jot -C -- see
 https://example.com/?a=b -t now` stores that sentence as the comment.
@@ -2387,11 +2388,12 @@ pub const COMMANDS: &[CommandSpec] = &[
         summary: "untimed words on a field, by its create time (alias: note)",
         intro: "",
         long_description: Some(
-            "Untimed data identified by *when* — it ids itself on its create_time (slug field:<create_time>c), so many remarks per field coexist. \"Write this down, won't look it up.\" Sibling of `record`, which instead requires an explicit id for a keyed entry.\n\nBare words are the remark: every un-keyed word after the field joins `data.comment`, in order and single-spaced, so `datum remark coffee too strong today` needs no quotes and no `-C` (`remark` always behaves as if `-C` were given). `KEY=VALUE` anywhere in the line is still data, a leading `-` is still a flag, and an explicit `-R <bucket>` still names where the words go instead.\n\n`key+=x` and `key-=x` add to a key's list and take out of it, on this line as on every log line: `datum help logging`.",
+            "Untimed data identified by *when* — it ids itself on its create_time (slug field:<create_time>c), so many remarks per field coexist. \"Write this down, won't look it up.\" Sibling of `record`, which instead requires an explicit id for a keyed entry.\n\nA time (`-t`, `-d`, `-q`, `-y`, `-D` or `at=`) makes it a timed entry: it is stored and listed at that time, which its id carries in place of the create_time.\n\nBare words are the remark: every un-keyed word after the field joins `data.comment`, in order and single-spaced, so `datum remark coffee too strong today` needs no quotes and no `-C` (`remark` always behaves as if `-C` were given). `KEY=VALUE` anywhere in the line is still data, a leading `-` is still a flag, and an explicit `-R <bucket>` still names where the words go instead.\n\n`key+=x` and `key-=x` add to a key's list and take out of it, on this line as on every log line: `datum help logging`.",
         ),
         usage: &[
             "datum remark <FIELD> [WORD | KEY=VALUE]...",
             "    the WORDs join into data.comment — no quotes, no -C",
+            "    a time (-t, -d, -q, -y) makes it a timed entry, at that time",
         ],
         args: NO_ARGS,
         flags: NOTE_FLAGS,
