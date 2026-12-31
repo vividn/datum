@@ -230,3 +230,17 @@ fn undo_to_version_at_latest_is_in_range() {
     let restored = db.get_entry(&v1.slug).unwrap();
     assert_eq!(restored.state, Some(serde_json::json!("happy")));
 }
+
+/// da_33xqc03f: an unknown id is named once, with no «Caused by» repeating it.
+#[test]
+fn an_unknown_id_is_named_once() {
+    let db = fresh_db();
+    for argv in [
+        &["why", "zzzzz"][..],
+        &["history", "zzzzz"],
+        &["debug", "ops", "zzzzz"],
+    ] {
+        let err = run_cli(argv, &db).unwrap_err();
+        assert_eq!(format!("{err:#}"), "Entry not found: zzzzz", "{argv:?}");
+    }
+}

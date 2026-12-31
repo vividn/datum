@@ -1,7 +1,7 @@
 //! `datum why <id_or_slug>` — show provenance (raw_input + alias_chain
 //! + the reconstructed spec v2.1 wrapped expansion, da-g5su).
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use datum_core::db::Db;
 use datum_core::visible::visible;
 
@@ -18,8 +18,7 @@ pub fn why(args: WhyArgs, db: &Db) -> Result<()> {
 }
 
 fn why_of(args: &WhyArgs, id: &str, db: &Db) -> Result<()> {
-    let current =
-        resolve_prefix_or_tombstone(db, id).with_context(|| format!("entry not found: {id}"))?;
+    let current = resolve_prefix_or_tombstone(db, id)?;
 
     println!("hid: {}  slug: {}", current.hid, current.slug);
     let raw = current.raw_input.as_deref().filter(|s| !s.is_empty());

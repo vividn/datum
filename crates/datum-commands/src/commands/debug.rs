@@ -1,7 +1,7 @@
 //! `datum debug` — test situations made in the current database
 //! (da-4dvk7). The work is datum-core's (`db/sync/debug.rs`); this prints it.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use datum_core::db::Db;
 use serde_json::Value;
 
@@ -35,8 +35,7 @@ fn conflicts(n: usize, db: &Db) -> Result<()> {
 }
 
 fn ops(id: &str, db: &Db) -> Result<()> {
-    let entry =
-        resolve_prefix_or_tombstone(db, id).with_context(|| format!("entry not found: {id}"))?;
+    let entry = resolve_prefix_or_tombstone(db, id)?;
     let ops = db.debug_ops(entry.hid.as_str())?;
     if ops.is_empty() {
         println!(

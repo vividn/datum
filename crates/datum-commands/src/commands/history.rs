@@ -2,7 +2,7 @@
 //! (da-s4erq): read from its ops, so every copy that holds them prints the
 //! same trail, forks and joins included. `entry_history` is the undo journal.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use datum_core::{db::Db, entry::Entry, visible::visible};
 use serde_json::Value as JsonValue;
 
@@ -43,8 +43,7 @@ fn history_of(
     trails: Option<&mut Vec<JsonValue>>,
 ) -> Result<()> {
     let json = args.show == ShowFlag::Json;
-    let current =
-        resolve_prefix_or_tombstone(db, id).with_context(|| format!("entry not found: {id}"))?;
+    let current = resolve_prefix_or_tombstone(db, id)?;
     let hid = current.hid.clone();
 
     if args.show == ShowFlag::None {
