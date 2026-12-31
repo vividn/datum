@@ -143,8 +143,8 @@ fn an_error_shows_in_place_and_the_watch_goes_on() {
     watch.wait_for(NOTHING, Duration::from_secs(10));
     env.ok(&["kit", "uninstall", "chores"]);
     watch.wait_for("references missing view", Duration::from_secs(10));
-    env.install(CHORES, &[]);
     let before = watch.seen().matches(NOTHING).count();
+    env.install(CHORES, &[]);
     let start = Instant::now();
     while watch.seen().matches(NOTHING).count() == before {
         assert!(
