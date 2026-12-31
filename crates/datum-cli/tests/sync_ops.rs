@@ -1961,6 +1961,27 @@ fn a_copy_at_another_path_on_one_device_mints_its_own_endpoint() {
     converged(&a, &copy);
 }
 
+/// The first runs on an install, at once, are one client and one endpoint
+/// (da_08x74fem): a join whose key a `status` beside it replaced stopped.
+/// Ten rounds, as a round showed it about two times in five.
+#[test]
+fn first_runs_at_once_agree_on_the_client_and_the_endpoint() {
+    for _ in 0..10 {
+        let a = Copy::new();
+        a.ok(&["occur", "coffee"]);
+        a.sql("DELETE FROM sync_local;");
+        std::fs::remove_file(a.tmp.path().join("home/client_id")).unwrap();
+        let said =
+            || -> Value { serde_json::from_str(&a.ok(&["sync", "status", "--json"])).unwrap() };
+        let ids: std::collections::BTreeSet<String> = std::thread::scope(|s| {
+            let runs: Vec<_> = (0..6).map(|_| s.spawn(said)).collect();
+            let this = |v: Value| format!("{} {}", v["this"]["client"], v["this"]["endpoint"]);
+            runs.into_iter().map(|r| this(r.join().unwrap())).collect()
+        });
+        assert_eq!(ids.len(), 1, "{ids:?}");
+    }
+}
+
 #[test]
 fn a_moved_file_keeps_its_endpoint() {
     let a = Copy::new();

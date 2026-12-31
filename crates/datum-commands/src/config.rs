@@ -342,14 +342,12 @@ fn file_client_id() -> Result<String> {
     if !path.exists() && old.exists() {
         std::fs::rename(&old, &path).with_context(|| format!("Moving {old:?} to {path:?}"))?;
     }
-    if path.exists() {
-        let id = std::fs::read_to_string(&path)
-            .with_context(|| format!("Reading client_id from {path:?}"))?;
-        return Ok(id.trim().to_string());
+    if !path.exists() {
+        keep_first(&path, &datum_core::ids::new_ulid())?;
     }
-    let id = datum_core::ids::new_ulid();
-    std::fs::write(&path, &id).with_context(|| format!("Writing client_id to {path:?}"))?;
-    Ok(id)
+    let id = std::fs::read_to_string(&path)
+        .with_context(|| format!("Reading client_id from {path:?}"))?;
+    Ok(id.trim().to_string())
 }
 
 /// This install's device key (da-n0uj1.2), hex: `DATUM_DEVICE_KEY` (a
@@ -367,7 +365,7 @@ pub fn device_key() -> Result<String> {
     }
     let path = data_dir()?.join("device_key");
     if !path.exists() {
-        keep_device_key(&path, &datum_core::db::chain::new_admin_secret())?;
+        keep_first(&path, &datum_core::db::chain::new_admin_secret())?;
     }
     let key = std::fs::read_to_string(&path)
         .with_context(|| format!("Reading the device key from {path:?}"))?;
@@ -380,25 +378,25 @@ pub fn device_key() -> Result<String> {
     Ok(key.into())
 }
 
-/// Write `secret` as the device key at `path` unless one is there: aside
-/// and linked in, so two first needs at once agree on one key and none reads
-/// it half written. Named by the key, as a process id panics under WASI.
-fn keep_device_key(path: &Path, secret: &str) -> Result<()> {
-    let aside = path.with_extension(&secret[..16]);
+/// Write `text`, a client id or a device key, at `path` unless one is there:
+/// aside and linked in, so two first needs at once agree on one and none reads
+/// it half written. Named by the text, as a process id panics under WASI.
+/// Where a file system has no hard links, it is renamed in: never half
+/// written, but of two at once the last stands, and the first may have read its own.
+fn keep_first(path: &Path, text: &str) -> Result<()> {
+    let aside = path.with_extension(&text[..16]);
     let mut f = std::fs::OpenOptions::new();
     f.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut f, 0o600);
-    std::io::Write::write_all(&mut f.open(&aside)?, secret.as_bytes())
-        .with_context(|| format!("Writing the device key to {aside:?}"))?;
-    let linked = std::fs::hard_link(&aside, path);
-    let _ = std::fs::remove_file(&aside);
-    match linked {
-        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
-            Err(e).with_context(|| format!("Writing the device key to {path:?}"))
-        }
+    std::io::Write::write_all(&mut f.open(&aside)?, text.as_bytes())
+        .with_context(|| format!("Writing {aside:?}"))?;
+    let kept = match std::fs::hard_link(&aside, path) {
+        Err(_) if !path.exists() => std::fs::rename(&aside, path),
         _ => Ok(()),
-    }
+    };
+    let _ = std::fs::remove_file(&aside);
+    kept.with_context(|| format!("Writing {path:?}"))
 }
 
 /// Make `secret` (hex) this install's device key, as an agent's restore
@@ -407,7 +405,7 @@ fn keep_device_key(path: &Path, secret: &str) -> Result<()> {
 pub fn set_device_key(secret: &str) -> Result<()> {
     let path = data_dir()?.join("device_key");
     if read_env("DATUM_DEVICE_KEY").is_none() && !path.exists() {
-        keep_device_key(&path, secret)?;
+        keep_first(&path, secret)?;
     }
     anyhow::ensure!(
         device_key()?.eq_ignore_ascii_case(secret),

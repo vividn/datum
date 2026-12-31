@@ -355,6 +355,15 @@ fn endpoint(conn: &Connection) -> Result<Endpoint> {
         }
         return still(ep);
     }
+    // Another process may mint here at the same moment: the first key stored
+    // is the copy's, and this takes it (da_08x74fem). Asking again ends: the
+    // row stored, under this client and path, is one `held` returns.
+    let old: Option<String> = conn
+        .query_row("SELECT endpoint_secret FROM sync_local", [], |r| r.get(0))
+        .optional()?;
+    if held(conn)?.is_some() {
+        return endpoint(conn);
+    }
     let key = SigningKey::from_bytes(&rand::random());
     let id = hex(key.verifying_key().as_bytes());
     // A session's file holding no key was purged or rekeyed under it: the
@@ -364,10 +373,11 @@ fn endpoint(conn: &Connection) -> Result<Endpoint> {
         "INSERT INTO sync_local (id, endpoint_secret, endpoint_id, client_id, path)
          VALUES (1, ?1, ?2, ?3, ?4)
          ON CONFLICT (id) DO UPDATE SET endpoint_secret = excluded.endpoint_secret,
-           endpoint_id = excluded.endpoint_id, client_id = excluded.client_id, path = excluded.path",
-        params![hex(&ep.key.to_bytes()), ep.id, client, path],
+           endpoint_id = excluded.endpoint_id, client_id = excluded.client_id, path = excluded.path
+         WHERE endpoint_secret = ?5",
+        params![hex(&ep.key.to_bytes()), ep.id, client, path, old],
     )?;
-    Ok(ep)
+    endpoint(conn)
 }
 
 /// The key [`endpoint`] signs with where this copy holds one, and the path
