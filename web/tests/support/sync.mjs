@@ -153,6 +153,8 @@ export async function nativeCopy(relay) {
 		DATUM_HOME: home,
 		DATUM_DB: join(home, 'datum.db'),
 		DATUM_SYNC_RELAY: relay.url,
+		// Loopback alone, not every address (da_i4fug3am); with no relay, unset: a bind alone reaches none.
+		DATUM_SYNC_BIND: relay.url && '127.0.0.1:0',
 		DATUM_SYNC_NO_DAEMON: '1',
 		DATUM_SYNC_TIMEOUT_S: '20',
 		TZ: 'UTC',

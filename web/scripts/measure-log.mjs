@@ -140,6 +140,7 @@ const envOf = (home, relay) => ({
 	DATUM_HOME: home,
 	DATUM_DB: join(home, 'datum.db'),
 	DATUM_SYNC_RELAY: relay,
+	DATUM_SYNC_BIND: '127.0.0.1:0',
 	DATUM_SYNC_NO_DAEMON: '1',
 	TZ: ZONE,
 	NO_COLOR: '1'

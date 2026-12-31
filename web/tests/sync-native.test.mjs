@@ -9,6 +9,7 @@
 
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { startApp, stopApp } from './support/app.mjs';
 import { countOf, leadsOf, nativeCopy, pairWith, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
@@ -99,7 +100,45 @@ describe('a relay with a token, as relay.datum.day is', () => {
 		});
 });
 
+/** The local addresses process `pid` holds UDP on, as `/proc/net/udp` spells them: hex, by 32-bit word. */
+function udpOf(pid) {
+	const held = new Set(
+		readdirSync(`/proc/${pid}/fd`).map((fd) => {
+			try {
+				return readlinkSync(`/proc/${pid}/fd/${fd}`);
+			} catch {
+				return null; // closed since it was listed
+			}
+		})
+	);
+	return ['udp', 'udp6'].flatMap((f) =>
+		readFileSync(`/proc/net/${f}`, 'utf8')
+			.trim()
+			.split('\n')
+			.slice(1)
+			.map((line) => line.trim().split(/\s+/))
+			.filter((c) => held.has(`socket:[${c[9]}]`))
+			.map((c) => c[1].split(':')[0])
+	);
+}
+
 describe('datum.day and a native copy', () => {
+	// Every address is reachable from outside on a machine with no firewall (da_i4fug3am).
+	test('a native copy on the relay listens on loopback alone', { skip: process.platform !== 'linux' && 'reads /proc' }, async () => {
+		const native = await nativeCopy(relay);
+		try {
+			const serving = native.spawn(['sync', 'chain', 'invite']);
+			// Read all the while it starts: iroh's search for a router held a socket for its first second alone.
+			const seen = new Set();
+			const joinable = () => (udpOf(serving.child.pid).forEach((a) => seen.add(a)), serving.stdout.includes('chain join'));
+			await until(joinable, Boolean);
+			for (let i = 0; i < 20; i++, await new Promise((r) => setTimeout(r, 50))) joinable();
+			assert.deepEqual([...seen], ['0100007F']);
+		} finally {
+			await native.close();
+		}
+	});
+
 	test('pair through the relay and converge', async () => {
 		const native = await nativeCopy(relay);
 		try {

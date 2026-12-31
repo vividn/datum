@@ -7,7 +7,7 @@
 //! - **Net.** n0's relays and discovery; `DATUM_SYNC_RELAY=<url>` one relay
 //!   and nothing else (a private relay, the tests' local one);
 //!   `DATUM_SYNC_BIND=<ip:port>` that one address with no relay and no
-//!   discovery (a LAN, the tests).
+//!   discovery (a LAN, the tests); both, that relay bound at that address.
 //! - **Peers.** A peer is a member of this copy's sync chain (da-odwc7,
 //!   da-6177s), and `sync_peers` only remembers where members were last
 //!   seen: any member admits the redeemer of the chain's invite, and only
@@ -761,7 +761,14 @@ pub fn relay_of(db: Option<&Db>) -> Result<Option<String>> {
 /// environment alone.
 fn net(db: Option<&Db>) -> Result<Net> {
     Ok(match std::env::var("DATUM_SYNC_BIND") {
-        Ok(addr) => Net::Local(addr.parse::<SocketAddr>().context("DATUM_SYNC_BIND")?),
+        Ok(at) => {
+            let at = at.parse::<SocketAddr>().context("DATUM_SYNC_BIND")?;
+            // The variable's relay alone: one `sync relay` set is not used here.
+            match std::env::var("DATUM_SYNC_RELAY") {
+                Ok(url) => Net::RelayAt(url, at),
+                Err(_) => Net::Local(at),
+            }
+        }
         Err(_) => relay_of(db)?.map_or(Net::N0, Net::Relay),
     })
 }
@@ -896,10 +903,12 @@ fn link(db: &Db, me: EndpointAddr, secret: &str, expires: Duration) -> Result<St
 /// is online, with the one address or relay it is pinned to, if any.
 pub fn grant_link(db: &Db, secret: &str, expires: Duration) -> Result<String> {
     let mut me = EndpointAddr::new(SecretKey::from_bytes(&db.sync_endpoint_secret()?).public());
-    if let Ok(at) = std::env::var("DATUM_SYNC_BIND") {
-        me = me.with_ip_addr(at.parse().context("DATUM_SYNC_BIND")?);
-    } else if let Some(url) = relay_of(Some(db))? {
-        me = me.with_relay_url(url.parse().context("not a relay URL")?);
+    match net(Some(db))? {
+        Net::N0 => {}
+        Net::Local(at) => me = me.with_ip_addr(at),
+        Net::Relay(url) | Net::RelayAt(url, _) => {
+            me = me.with_relay_url(url.parse().context("not a relay URL")?)
+        }
     }
     link(db, me, secret, expires)
 }

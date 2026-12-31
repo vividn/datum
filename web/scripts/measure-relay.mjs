@@ -66,7 +66,8 @@ for (const way of ways) {
 	const copies = [await nativeCopy(at), await nativeCopy(at)];
 	const [a, b] = copies;
 	try {
-		const env = { DATUM_SYNC_TEST_ROUND: values.round, DATUM_SYNC_TIMEOUT_S: '60' };
+		// No bind: the patched build has no UDP, and one would give it a direct path.
+		const env = { DATUM_SYNC_BIND: undefined, DATUM_SYNC_TEST_ROUND: values.round, DATUM_SYNC_TIMEOUT_S: '60' };
 		const file = join(a.home, 'backup.jsonl');
 		await writeFile(file, backup(Number(values.entries)));
 		const restored = await a.run(['db', 'restore', file, '--yes']);

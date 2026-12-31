@@ -60,4 +60,4 @@ diff --git a/crates/datum-sync-wire/src/lib.rs b/crates/datum-sync-wire/src/lib.
 +            Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom([url])).clear_ip_transports()
          }
          #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-         Net::Local(addr) => Endpoint::builder(presets::Minimal)
+         Net::Local(addr) => bound_at(RelayMode::Disabled, *addr)?,

@@ -357,6 +357,24 @@ async fn another_protocol_is_said_in_words() {
     );
 }
 
+/// A relay's endpoint given an address binds that one alone, and with none
+/// every address, which real sync's direct paths need (da_i4fug3am).
+#[cfg(not(target_family = "wasm"))]
+#[tokio::test]
+async fn a_relays_endpoint_binds_the_address_it_is_given() {
+    let relay = || "http://127.0.0.1:9".to_string();
+    let at = Net::RelayAt(relay(), "127.0.0.1:0".parse().unwrap());
+    let ep = bind_dialer([5; 32], &at).await.unwrap();
+    let socks = ep.bound_sockets();
+    assert!(!socks.is_empty());
+    assert!(socks.iter().all(|s| s.ip().is_loopback()), "{socks:?}");
+
+    // It serves nothing, for the moment it is open to the network.
+    let ep = bind_dialer([6; 32], &Net::Relay(relay())).await.unwrap();
+    let socks = ep.bound_sockets();
+    assert!(socks.iter().any(|s| s.ip().is_unspecified()), "{socks:?}");
+}
+
 /// A login answers every message, refusing what its check refuses, and
 /// waits on until one is taken (da-mzqs4); its link reads back.
 #[cfg(not(target_family = "wasm"))]
@@ -663,11 +681,13 @@ fn the_browser_names_n0_relays_without_the_dot() {
 /// itself, its relay dotted: the browser dials it undotted (da_darmwrph).
 #[tokio::test]
 async fn a_relay_found_by_discovery_is_undotted() {
+    use iroh::address_lookup::AddressLookup as _;
+    use n0_future::StreamExt as _;
     let id = SecretKey::from_bytes(&[1; 32]).public();
     let dotted = "https://euc1-1.relay.n0.iroh.link./".parse().unwrap();
     let published = iroh::address_lookup::MemoryLookup::new();
     published.add_endpoint_info(EndpointAddr::new(id).with_relay_url(dotted));
-    let mut found = Undotted(published).resolve(id).unwrap();
+    let mut found = undotted::Undotted(published).resolve(id).unwrap();
     let addr = found.next().await.unwrap().unwrap().into_endpoint_addr();
     let relays: Vec<_> = addr.relay_urls().map(|u| u.to_string()).collect();
     assert_eq!(

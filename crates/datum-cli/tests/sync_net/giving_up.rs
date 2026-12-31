@@ -148,7 +148,7 @@ fn a_sync_waits_for_no_relay_and_its_member_keeps_the_one_it_held() {
     let start = Instant::now();
     let out = a
         .cmd(&["sync"])
-        .env_remove("DATUM_SYNC_BIND")
+        .env("DATUM_SYNC_BIND", "127.0.0.1:0")
         .env("DATUM_SYNC_RELAY", "http://127.0.0.1:9")
         .env("DATUM_SYNC_DIAL_TIMEOUT_S", "60")
         .output()
@@ -199,7 +199,7 @@ fn offline_under_relay(url: &str) -> String {
     let (_a, b) = paired();
     let out = b
         .cmd(&["sync", "-v"])
-        .env_remove("DATUM_SYNC_BIND")
+        .env("DATUM_SYNC_BIND", "127.0.0.1:0")
         .env("DATUM_SYNC_RELAY", url)
         .env("DATUM_SYNC_DIAL_TIMEOUT_S", "7")
         .output()
@@ -247,7 +247,7 @@ fn a_copy_that_reached_no_relay_says_it_may_be_the_one_offline() {
     for relay in ["http://127.0.0.1:9".to_string(), silent_relay()] {
         let out = b
             .cmd(&["sync", "-v"])
-            .env_remove("DATUM_SYNC_BIND")
+            .env("DATUM_SYNC_BIND", "127.0.0.1:0")
             .env("DATUM_SYNC_RELAY", &relay)
             .env("DATUM_SYNC_DIAL_TIMEOUT_S", "2")
             .output()

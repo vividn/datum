@@ -98,7 +98,8 @@ steps as `{"step": …}` lines, only to one that wrote `steps` to its socket: a 
 before it reads each line as a session's answer.
 
 `DATUM_SYNC_BIND=<ip:port>` binds one address with no relay or discovery (the
-tests), `DATUM_SYNC_RELAY=<url>` one relay and nothing else.
+tests), `DATUM_SYNC_RELAY=<url>` one relay and nothing else. With both, that relay's
+endpoint binds that address alone, as a test must: a relay's binds every address otherwise.
 `sync relay <URL>` sets that relay for one copy, under the variable: kept in its
 `_meta`, never synced, and read by datum.day's endpoint from `sync status --json`'s
 `relay`, which its settings sheet sets (da-yts41).

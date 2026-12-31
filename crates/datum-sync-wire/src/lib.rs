@@ -8,7 +8,7 @@
 //!   iroh endpoint id is the `endpoint` every op of this copy carries. ALPN
 //!   `datum/sync/2`, and a [`Net`]: n0's relays and discovery, one relay of
 //!   the caller's (`DATUM_SYNC_RELAY`, the tests' local one), or natively
-//!   one bound address with neither (`DATUM_SYNC_BIND`).
+//!   one bound address (`DATUM_SYNC_BIND`), with neither or that one relay.
 //! - **Wire.** One bidirectional stream of frames, each a big-endian u32
 //!   length and its bytes. The dialer sends a [`Hello`], the acceptor a
 //!   [`Reply`], each after the store's [`Store::handshake`] has admitted the
@@ -116,27 +116,24 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use data_encoding::BASE32_NOPAD;
 use futures_util::future::{select, Either};
-use iroh::address_lookup::{
-    AddressLookup, AddressLookupBuilder, AddressLookupBuilderError, Error as LookupError, Item,
-    PkarrPublisher, PkarrResolver,
-};
+use iroh::address_lookup::PkarrPublisher;
 use iroh::endpoint::{
     presets, Connection, ConnectionError, Incoming, ReadError, ReadExactError, RecvStream,
     SendStream, TransportErrorCode, VarInt, WriteError,
 };
 pub use iroh::{Endpoint, EndpointAddr};
-use iroh::{EndpointId, RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher};
-use n0_future::boxed::BoxStream;
+use iroh::{RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher};
 use n0_future::time::{sleep, timeout, Instant};
-use n0_future::StreamExt as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub mod split;
+mod undotted;
 #[cfg(all(target_family = "wasm", target_os = "unknown"))]
 pub mod web;
 
 use split::{Next, Part, Split};
+use undotted::{n0_relays, undotted, undotted_addr, UndottedN0};
 
 pub const ALPN: &[u8] = b"datum/sync/2";
 /// `datum sync diff`: what two copies hold differently, read-only.
@@ -3340,6 +3337,9 @@ pub enum Net {
     /// This one address, with no relay and no discovery (a LAN, the tests).
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     Local(std::net::SocketAddr),
+    /// This one relay, bound at this one address (the tests, on loopback).
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    RelayAt(String, std::net::SocketAddr),
 }
 
 /// Whether an endpoint on `net` has relays to reach.
@@ -3372,66 +3372,19 @@ pub async fn bind_now(secret: [u8; 32], net: &Net) -> Result<Endpoint> {
 /// Native keeps iroh's fully qualified spelling, as iroh advises for DNS.
 const BROWSER: bool = cfg!(all(target_family = "wasm", target_os = "unknown"));
 
-/// `url` with no trailing dot on its host: the same relay.
-fn undotted(url: &RelayUrl) -> RelayUrl {
-    let mut u = (**url).clone();
-    match u
-        .host_str()
-        .and_then(|h| h.strip_suffix('.'))
-        .map(str::to_owned)
-    {
-        Some(host) if u.set_host(Some(&host)).is_ok() => u.into(),
-        _ => url.clone(),
-    }
-}
-
-/// n0's relays, as the browser names them: iroh's default map, undotted.
-fn n0_relays() -> Vec<RelayUrl> {
-    let map = iroh::defaults::prod::default_relay_map();
-    map.urls::<Vec<_>>().iter().map(undotted).collect()
-}
-
-/// `addr` with each relay undotted, so the browser reaches a peer that
-/// names its relay as iroh spells it (a native copy's) by the relay's
-/// other spelling.
-fn undotted_addr(addr: EndpointAddr) -> EndpointAddr {
-    let addrs = addr.addrs.into_iter().map(|a| match a {
-        TransportAddr::Relay(url) => TransportAddr::Relay(undotted(&url)),
-        other => other,
-    });
-    EndpointAddr::from_parts(addr.id, addrs)
-}
-
-/// A lookup whose every relay is undotted: a native copy publishes its own as
-/// iroh spells it, so a member known by its id alone, as the account record
-/// lists them, was never reached from WebKit (da_darmwrph).
-#[derive(Debug)]
-struct Undotted<T>(T);
-
-impl<T: AddressLookup> AddressLookup for Undotted<T> {
-    fn resolve(&self, id: EndpointId) -> Option<BoxStream<Result<Item, LookupError>>> {
-        let found = self.0.resolve(id)?.map(|item| {
-            item.map(|i| {
-                let (from, at) = (i.provenance(), i.last_updated());
-                Item::new(undotted_addr(i.into_endpoint_addr()).into(), from, at)
-            })
-        });
-        Some(Box::pin(found))
-    }
-}
-
-/// n0's resolver, [`Undotted`].
-#[derive(Debug)]
-struct UndottedN0;
-
-impl AddressLookupBuilder for UndottedN0 {
-    fn into_address_lookup(
-        self,
-        ep: &Endpoint,
-    ) -> Result<impl AddressLookup, AddressLookupBuilderError> {
-        let n0 = PkarrResolver::n0_dns().into_address_lookup(ep)?;
-        Ok(Undotted(n0))
-    }
+/// An endpoint bound at `addr` alone.
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+fn bound_at(relays: RelayMode, addr: std::net::SocketAddr) -> Result<iroh::endpoint::Builder> {
+    let builder = Endpoint::builder(presets::Minimal)
+        .relay_mode(relays)
+        .clear_ip_transports()
+        .bind_addr(addr)?;
+    // Asking the router for a port opens a socket on every address, and no
+    // router reaches loopback (da_i4fug3am).
+    Ok(match addr.ip().is_loopback() {
+        true => builder.portmapper_config(iroh::endpoint::PortmapperConfig::Disabled),
+        false => builder,
+    })
 }
 
 /// The endpoint whose key is `secret`, serving `alpns`.
@@ -3449,10 +3402,12 @@ async fn bind_for(secret: [u8; 32], net: &Net, alpns: Vec<Vec<u8>>) -> Result<En
             Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom([url]))
         }
         #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-        Net::Local(addr) => Endpoint::builder(presets::Minimal)
-            .relay_mode(RelayMode::Disabled)
-            .clear_ip_transports()
-            .bind_addr(*addr)?,
+        Net::Local(addr) => bound_at(RelayMode::Disabled, *addr)?,
+        #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+        Net::RelayAt(url, addr) => {
+            let url: RelayUrl = url.parse().context("not a relay URL")?;
+            bound_at(RelayMode::custom([url]), *addr)?
+        }
     };
     let ep = builder
         .secret_key(SecretKey::from_bytes(&secret))
