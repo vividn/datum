@@ -10,6 +10,29 @@ pub(super) const BACKUP_BODY: &str = "USAGE:
   datum backup connect s3 --endpoint <URL> --bucket <B> [--prefix <P>] [--region <R>] [--access-key-id <ID>]
   datum backup disconnect (dropbox | s3)
 
+OPTIONS:
+  --overwrite           Replace the file at PATH if there is one, else refused
+  --current             Only the live entries, with no history
+  --auto                Back up into DIR on a schedule, every 30m
+  --every DUR           Back up into DIR every DUR, not every 30m
+  --no-auto             Stop the schedule into DIR, or with no --to every one
+  --to DIR              The rotation's folder, or `dropbox:` or `s3:`
+                        (default: backups/ in datum's data directory)
+  --slots N             Keep at most N rotating slots beside the first backup
+                        (default: they grow with time)
+  --all                 Every database datum knows, not only this one
+  --dry-run             Say what --auto would set up, and write nothing
+  --span DUR            With --dry-run: the slots held after DUR
+  --list DIR            The backups in DIR, newest first
+  --app-key <KEY>       The Dropbox app's key
+                        (default: $DATUM_DROPBOX_BACKUP_APP_KEY)
+  --endpoint <URL>      The S3 store's address, https only
+  --bucket <B>          The bucket the backups go in
+  --prefix <P>          Keep them under this path of the bucket
+  --region <R>          The bucket's region (default: the one an AWS endpoint
+                        names, else auto)
+  --access-key-id <ID>  The S3 key's id (default: $AWS_ACCESS_KEY_ID)
+
 A backup to PATH is one file of the database's entries and their history:
 the live entries, one line each, then every op it holds, one line each as
 `datum db ops export` prints them, so each entry's earlier versions and

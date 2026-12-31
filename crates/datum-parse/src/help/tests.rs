@@ -2078,3 +2078,32 @@ fn json_lists_what_the_top_level_page_lists() {
         .collect();
     assert_eq!(rows, listed);
 }
+
+/// Every flag a usage line names is said on its page and in the palette
+/// (da_epnc4u2t), in a row or in a sentence of its prose: `datum sync`'s and
+/// `db`'s pages say most of theirs so. Not on the page itself: a log command's,
+/// which are in `datum help logging`, and `[-y / -q / -d / -t / -z]`, which are
+/// in `datum help time`.
+#[test]
+fn every_usage_flag_is_said() {
+    let mut bare = Vec::new();
+    let table: serde_json::Value = serde_json::from_str(&render_json()).unwrap();
+    for c in table.as_array().unwrap() {
+        for p in std::iter::once(c).chain(c["subcommands"].as_array().unwrap()) {
+            for o in p["options"].as_array().unwrap() {
+                if o["help"] == "" {
+                    bare.push(format!("palette, {} {}: {o}", c["name"], p["name"]));
+                }
+            }
+        }
+    }
+    for c in super::COMMANDS.iter().filter(|c| c.shared_flags.is_none()) {
+        for o in super::options(&[], &command_help(c.name), c.usage, "") {
+            let time = o.long.is_empty() && matches!(o.short, Some('y' | 'q' | 'd' | 't' | 'z'));
+            if o.help.is_empty() && !time {
+                bare.push(format!("datum help {}: {o:?}", c.name));
+            }
+        }
+    }
+    assert!(bare.is_empty(), "no word of:\n{}", bare.join("\n"));
+}

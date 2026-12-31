@@ -311,7 +311,12 @@ fn command_options(c: &CommandSpec) -> Vec<OptionRow> {
         [] => c.body_override.unwrap_or(""),
         _ => "",
     };
-    options(c.flags, &format!("{body}\n{}", output_text(c)), &own, "")
+    options(
+        c.flags,
+        &format!("{body}\n{}", output_text(c)),
+        &own,
+        c.body_override.unwrap_or(""),
+    )
 }
 
 /// The OUTPUT rows as page text.

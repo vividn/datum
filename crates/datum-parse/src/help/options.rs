@@ -219,10 +219,12 @@ pub fn usage_value<'a>(usage: &[&'a str], flag: &str) -> Option<&'a str> {
     })
 }
 
-/// The flags usage lines name: `--leave`, `-y` in `[--yes | -y]`.
+/// The flags usage lines name: `--leave`, `-y` in `[--yes | -y]`. An indented
+/// line is a word on the one above it.
 pub fn usage_flags<'a>(usage: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
     usage
         .iter()
+        .filter(|l| !l.starts_with(' '))
         .flat_map(|l| l.split([' ', '|', '[', ']', '(', ')']))
         .filter(|w| w.starts_with("-") && spells_flag(w))
 }
