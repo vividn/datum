@@ -1023,9 +1023,9 @@ pub(crate) const FINISHES_SQL: &str = "deleted_at IS NULL AND superseded_by IS N
 
 /// A FINISHED field takes no new entry dated after it (da-udkd3); one with
 /// no `at`, or dated before, is written, as is a meta note, whose `at`
-/// only names it (da-i4dq9). Only a write made here asks: a
-/// sync, a restore or an import lands as it comes, and `datum check` names
-/// what came after.
+/// only names it (da-i4dq9). Only a write made here asks, a new entry or a
+/// move ([`refuse_moved_after_finish`]): an undo, a sync, a restore or an
+/// import lands as it comes, and `datum check` names what came after.
 fn refuse_after_finish(conn: &Connection, entry: &Entry) -> Result<()> {
     let (Some(at), false) = (&entry.at, entry.is_marked("meta")) else {
         return Ok(());
@@ -1062,6 +1062,30 @@ fn refuse_after_finish(conn: &Connection, entry: &Entry) -> Result<()> {
         }
         _ => Ok(()),
     }
+}
+
+/// [`refuse_after_finish`] for an entry changed here (da_fuwr1us4): one the
+/// change moves, in time or field, or brings back from a delete. One already
+/// there, as a sync leaves it, takes any other change, and a FINISHED moves
+/// freely.
+pub(super) fn refuse_moved_after_finish(
+    conn: &Connection,
+    before: &Entry,
+    after: &Entry,
+) -> Result<()> {
+    let place = |e: &Entry| {
+        let at = e.at.as_ref().map(|t| t.utc());
+        (e.field.clone(), at, e.deleted_at.is_some())
+    };
+    let finish = (after.state.as_ref()).is_some_and(crate::shape::is_finished_state);
+    if finish
+        || after.deleted_at.is_some()
+        || after.superseded_by.is_some()
+        || place(before) == place(after)
+    {
+        return Ok(());
+    }
+    refuse_after_finish(conn, after)
 }
 
 /// Whether `field` has states of its own: allowed states in its spec, or a

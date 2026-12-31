@@ -142,6 +142,10 @@ impl Db {
             }
             steps.sort_by_key(|(nth, _)| *nth);
             let steps: Steps = steps.into_iter().map(|(_, step)| step).collect();
+            for (before, after) in &steps {
+                super::insert::refuse_moved_after_finish(tx, before, after)
+                    .map_err(|e| naming(several, &before.slug, e))?;
+            }
             let dead = steps
                 .iter()
                 .filter(|(before, after)| before.deleted_at.is_none() && after.deleted_at.is_some())

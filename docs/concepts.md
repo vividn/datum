@@ -88,7 +88,8 @@ One-line summaries of the model:
   carrying it is ever required.
 - **FINISHED** — the third status, which `datum finish` writes: the field
   is done for good, an experiment ended, an issue closed. It is terminal.
-  A new entry dated after it is refused, naming the FINISH entry; one
+  A new entry dated after it is refused, naming the FINISH entry, as is
+  moving one there (`retime`, `update`, `edit`, `revert`); one
   dated before it, one with no time (a remark, a meta note) and the
   field's spec are written as usual. The way back from a finish made by
   mistake is to change that entry's state to `false` or `IGNORED`. A

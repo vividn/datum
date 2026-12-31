@@ -19,7 +19,10 @@ use crate::field_spec::DEFAULT_ID_DELIMITER;
 use crate::ids::Slug;
 use crate::time::TimestampExt;
 
+use super::insert::refuse_moved_after_finish;
+use super::lookup::fetch_entry_any;
 use super::row_mapper::row_to_entry;
+use super::tombstone::naming;
 use super::types::{RetimeFilter, Retimed};
 use super::Db;
 
@@ -164,16 +167,37 @@ impl Db {
     /// transaction. The rows are found and changed before the lock, and
     /// saved on the database they were read from (da-8i7f0), each through
     /// [`Db::save_existing_entry_with_auto_reinterp_kind_in_tx`], so a
-    /// templated slug is re-derived. Returns the saved rows and what else
+    /// templated slug is re-derived. One they leave moved past its field's
+    /// FINISHED refuses them all, asked once every row is saved, since the
+    /// FINISHED may move with them. Returns the saved rows and what else
     /// `compute` gave.
     pub fn save_edits<P, E: From<DatumError>>(
         &self,
-        compute: impl FnMut(&super::View) -> std::result::Result<(Vec<(Slug, Entry)>, P), E>,
+        mut compute: impl FnMut(&super::View) -> std::result::Result<(Vec<(Slug, Entry)>, P), E>,
         slug_delimiter: &str,
         kind: crate::history::ChangeKind,
     ) -> std::result::Result<(Vec<Entry>, P), E> {
-        let none = |_: &_, _: &_| Ok(());
-        self.save_edits_around(true, compute, slug_delimiter, kind, none, none)
+        let (saved, (_, more)) = self.save_edits_around(
+            true,
+            |view| {
+                let (rows, more) = compute(view)?;
+                let befores = (rows.iter())
+                    .map(|(_, e)| fetch_entry_any(&self.conn, &e.hid))
+                    .collect::<Result<Vec<_>>>()?;
+                Ok::<_, E>((rows, (befores, more)))
+            },
+            slug_delimiter,
+            kind,
+            |_, _| Ok(()),
+            |tx, (befores, _)| {
+                befores.iter().try_for_each(|before| {
+                    let after = fetch_entry_any(tx, &before.hid)?;
+                    refuse_moved_after_finish(tx, before, &after)
+                        .map_err(|e| naming(befores.len() > 1, &before.slug, e))
+                })
+            },
+        )?;
+        Ok((saved, more))
     }
 
     /// [`Db::save_edits`] rolled back unless `commit`, with `before` and
@@ -252,7 +276,6 @@ fn select_retime_targets(db: &Db, filter: &RetimeFilter) -> Result<Vec<Entry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::lookup::fetch_entry_any;
     use crate::entry::Verb;
     use crate::ids::Slug;
     use crate::time::DatumTime;

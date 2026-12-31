@@ -284,3 +284,81 @@ fn a_finish_through_an_alias_takes_a_double_dash() {
         }
     }
 }
+
+/// da_fuwr1us4: an entry moved past its field's finish is refused as a new
+/// one there is, and left as it was; one that stays before it is moved.
+#[test]
+fn a_move_past_the_finish_is_refused() {
+    let db = fresh_db();
+    run_cli(&["start", "exp", "-yy", "-t", "8:00"], &db).unwrap();
+    run_cli(&["finish", "exp", "-yy", "-t", "10:00"], &db).unwrap();
+    let finish = finish_hid(&db, "exp");
+    let rows = db.entries_for_field("exp", None).unwrap();
+    let hid = rows.iter().find(|e| e.hid != finish).unwrap().hid.clone();
+    let at = || db.get_entry(&hid).unwrap().at.unwrap().utc();
+    let refused = |argv: &[&str]| {
+        let was = at();
+        let said = format!("{:#}", run_cli(argv, &db).unwrap_err());
+        assert!(
+            said.contains(&format!("datum update {finish} state=false")),
+            "{argv:?}: {said}"
+        );
+        assert_eq!(at(), was, "{argv:?}");
+    };
+    let moved = |argv: &[&str]| {
+        let was = at();
+        run_cli(argv, &db).unwrap();
+        assert_ne!(at(), was, "{argv:?}");
+    };
+    refused(&["retime", &hid, "11:00"]);
+    refused(&["retime", &hid, "--offset", "PT3H"]);
+    moved(&["retime", &hid, "9:00"]);
+    let day = rows[0].at.as_ref().unwrap().civil().date();
+    refused(&["update", &hid, &format!("at={day}T11:00")]);
+    moved(&["update", &hid, &format!("at={day}T09:30")]);
+
+    // The finish moves freely, alone or with its field.
+    run_cli(&["retime", &finish, "12:00"], &db).unwrap();
+    moved(&["retime", &hid, "11:30"]);
+    moved(&["retime", "--field", "exp", "--offset", "PT1H"]);
+
+    // A revert to a time past where the finish is now is a move too.
+    run_cli(&["retime", &hid, "9:00"], &db).unwrap();
+    run_cli(&["retime", &finish, "10:00"], &db).unwrap();
+    refused(&["revert", &hid]);
+}
+
+/// An entry already past the finish, as a sync brings one, takes a change
+/// that moves nothing, and a move to before it.
+#[test]
+fn an_entry_already_past_the_finish_is_edited_and_moved_back() {
+    let db = fresh_db();
+    run_cli(&["start", "exp", "-yy", "-t", "11:00"], &db).unwrap();
+    let hid = db.entries_for_field("exp", None).unwrap()[0].hid.clone();
+    run_cli(&["finish", "exp", "-yy", "-t", "10:00"], &db).unwrap();
+    run_cli(&["update", &hid, "why=late"], &db).unwrap();
+    run_cli(&["retime", &hid, "11:30"], &db).unwrap_err();
+    run_cli(&["retime", &hid, "9:00"], &db).unwrap();
+    assert_eq!(db.after_finished(None).unwrap().1, []);
+}
+
+/// da_fuwr1us4: an entry of another field, or a deleted one, is refused a
+/// place past the finish too, and stays as it was.
+#[test]
+fn an_entry_renamed_or_undeleted_past_the_finish_is_refused() {
+    let db = fresh_db();
+    for (field, time) in [("exp", "11:00"), ("other", "12:00")] {
+        run_cli(&["start", field, "-yy", "-t", time], &db).unwrap();
+    }
+    let hid = |f: &str| db.entries_for_field(f, None).unwrap()[0].hid.clone();
+    let (gone, other) = (hid("exp"), hid("other"));
+    run_cli(&["start", "exp", "-yy", "-t", "8:00"], &db).unwrap();
+    run_cli(&["del", &gone], &db).unwrap();
+    run_cli(&["finish", "exp", "-yy", "-t", "10:00"], &db).unwrap();
+    for argv in [&["update", &other, "field=exp"][..], &["revert", &gone]] {
+        let said = format!("{:#}", run_cli(argv, &db).unwrap_err());
+        assert!(said.contains("'exp' is FINISHED"), "{argv:?}: {said}");
+    }
+    assert_eq!(hid("other"), other);
+    assert_eq!(db.entries_for_field("exp", None).unwrap().len(), 2);
+}

@@ -19,12 +19,11 @@
 // `commands::grep` reuses that projection.
 use anyhow::{Context, Result};
 #[cfg(feature = "native")]
-use datum_core::db::Db;
+use datum_core::{db::Db, error::DatumError, history::ChangeKind};
 use datum_core::{
     entry::{Entry, Verb},
     time::DatumTime,
 };
-#[cfg(feature = "native")]
 #[cfg(feature = "native")]
 use datum_parse::time::now_timestamp;
 use serde::{Deserialize, Serialize};
@@ -256,8 +255,13 @@ pub fn edit(args: EditArgs, db: &Db) -> Result<()> {
         anyhow::bail!(datum_core::entry::AT_RESERVED);
     }
     let delim = crate::config::resolve_id_delimiter(None);
-    let (entry, old_slug) =
-        db.save_existing_entry_with_auto_reinterp(&existing.slug, updated, &delim)?;
+    let (mut saved, ()) = db.save_edits(
+        |_| Ok::<_, DatumError>((vec![(existing.slug.clone(), updated.clone())], ())),
+        &delim,
+        ChangeKind::UserEdit,
+    )?;
+    let entry = saved.remove(0);
+    let old_slug = (entry.slug != existing.slug).then(|| existing.slug.clone());
 
     render_outcome(
         &UpdateOutcome {

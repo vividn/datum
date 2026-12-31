@@ -51,6 +51,10 @@ fn seed(dir: &Path) {
 
 /// `datum edit tea` with an editor that runs `sed` on the file.
 fn edit_tea(dir: &Path, sed: &str) -> Output {
+    edit_with(dir, "tea", sed)
+}
+
+fn edit_with(dir: &Path, id: &str, sed: &str) -> Output {
     let editor = dir.join("sed.sh");
     std::fs::write(&editor, format!("#!/bin/sh\nsed -i '{sed}' \"$1\"\n")).unwrap();
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -59,7 +63,7 @@ fn edit_tea(dir: &Path, sed: &str) -> Output {
         .env("DATUM_HOME", dir.join("home"))
         .env("DATUM_CONFIG_HOME", dir.join("home"))
         .env("DATUM_EDITOR", &editor)
-        .args(["edit", "tea"])
+        .args(["edit", id])
         .stdin(Stdio::null())
         .output()
         .expect("spawn datum")
@@ -518,4 +522,39 @@ fn a_dur_starting_past_the_calendar_is_refused_and_nothing_changes() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("outside the calendar"), "{stderr}");
     assert_eq!(dur(), was);
+}
+
+/// da_fuwr1us4: a time edited to past the field's finish is refused as a
+/// new entry there is, and the entry stays as it was.
+#[test]
+fn a_time_past_the_finish_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let utc = seed_tea(tmp.path());
+    let finish = ["finish", "tea", "-t", "2026-06-02T12:00", "-z"];
+    let out = run_bin(tmp.path(), &[&finish[..], &["Europe/Berlin"]].concat(), "");
+    assert!(out.status.success(), "{out:?}");
+    let tea = || {
+        let db = Db::open(tmp.path().join("e.db").to_str().unwrap()).unwrap();
+        let sql = "SELECT at FROM entries WHERE field = 'tea' AND state IS NULL";
+        let at: String = db.conn().query_row(sql, [], |r| r.get(0)).unwrap();
+        at
+    };
+    let hid = {
+        let db = Db::open(tmp.path().join("e.db").to_str().unwrap()).unwrap();
+        let rows = db.entries_for_field("tea", None).unwrap();
+        rows.iter().find(|e| e.state.is_none()).unwrap().hid.clone()
+    };
+    let edit = |hour: &str| {
+        let sed = format!("s|2026-06-02T08:00|2026-06-02T{hour}:00|");
+        edit_with(tmp.path(), &hid, &sed)
+    };
+    let out = edit("11");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && said.contains("FINISHED"),
+        "{out:?}"
+    );
+    assert_eq!(tea(), utc);
+    assert!(edit("09").status.success());
+    assert_ne!(tea(), utc);
 }
