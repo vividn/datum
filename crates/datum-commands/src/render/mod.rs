@@ -1117,29 +1117,11 @@ fn build_rows(
     } else {
         let mut votes: HashMap<i32, (usize, Timestamp, usize)> = HashMap::new();
         for (i, e) in entries.iter().enumerate() {
-            // P1D rows render a bare date (no clock, no offset) and
-            // entries without the metric's stamp render nothing — neither
-            // votes for the reference.
-            let at_vote =
-                e.at.as_ref()
-                    .filter(|_| e.at_uncertainty() != Some("P1D"))
-                    .map(|t| (t.offset_minutes(), t.timestamp()));
-            let host_vote = |at: Timestamp| {
-                let t = self::action::synthesize_local_datumtime(at);
-                (t.offset_minutes(), at)
-            };
-            let vote = match args.metric {
-                TimeMetricCol::At => at_vote,
-                TimeMetricCol::Hybrid => {
-                    if e.at.is_some() {
-                        at_vote
-                    } else {
-                        Some(host_vote(e.create_time))
-                    }
-                }
-                TimeMetricCol::Create => Some(host_vote(e.create_time)),
-                TimeMetricCol::Modify => Some(host_vote(e.modify_time)),
-                TimeMetricCol::None => None,
+            // A row that shows no clock (a bare date, or no stamp) doesn't
+            // vote for the reference.
+            let vote = match shown_stamp(e, args.metric) {
+                (Some(t), false) => Some((t.offset_minutes(), t.timestamp())),
+                _ => None,
             };
             if let Some((off, ts)) = vote {
                 let slot = votes.entry(off).or_insert((0, ts, i));
@@ -1192,7 +1174,8 @@ fn build_rows(
         let time = match shown {
             Some(t) if day_only => dates::table_date(t.civil().date(), today),
             Some(t) if dates::iso_times() => dates::iso_instant(&t),
-            _ => time,
+            Some(_) => time,
+            None => String::new(),
         };
         let extras = args
             .columns
@@ -1229,7 +1212,12 @@ fn build_rows(
 }
 
 /// The stamp the time column shows for `e`, and whether it shows its date alone.
+/// None for a meta row's placeholder `at` (da_zlzznajy).
 fn shown_stamp(e: &Entry, metric: TimeMetricCol) -> (Option<DatumTime>, bool) {
+    if matches!(metric, TimeMetricCol::At | TimeMetricCol::Hybrid) && datum_core::db::has_meta_at(e)
+    {
+        return (None, false);
+    }
     let local = self::action::synthesize_local_datumtime;
     let shown = match metric {
         TimeMetricCol::At => e.at.clone(),

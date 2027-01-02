@@ -269,7 +269,8 @@ fn ignored_when_absent(state: Option<JsonValue>) -> Option<JsonValue> {
 
 /// The `(time, time_metric)` pair for one row under the active `-m` metric.
 /// Mirrors the table's time column, including hybrid's fall back to the
-/// create stamp when a row has no occur time.
+/// create stamp when a row has no occur time; but a meta row's placeholder
+/// `at`, blank in the table, is given as stored.
 fn row_time(e: &Entry, metric: TimeMetricCol) -> (Option<String>, Option<&'static str>) {
     let occur = || {
         e.at.as_ref()

@@ -122,6 +122,16 @@ pub(crate) fn meta_at() -> DatumTime {
     DatumTime::from_stored(jiff::Timestamp::UNIX_EPOCH, 0, None)
 }
 
+/// Whether `entry`'s `at` is [`meta_at`]: it names the doc, and is no
+/// moment to show. A layout is a meta entry with a real time.
+pub fn has_meta_at(entry: &Entry) -> bool {
+    is_meta_field(&entry.field)
+        && entry
+            .at
+            .as_ref()
+            .is_some_and(|t| t.timestamp() == jiff::Timestamp::UNIX_EPOCH)
+}
+
 /// A new spec entry for `data` (the spec's JSON, with its kit mark).
 pub(crate) fn new_spec_entry(field: &str, data: JsonValue, client_id: &str) -> Entry {
     let mut row = Entry::new(

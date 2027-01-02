@@ -1,5 +1,6 @@
 //! `datum grep -A` shows each hit's whole document, as `datum get -A` does,
 //! where the default prints a table (da-j8m7s).
+//! That table shows no time for a spec's row (da_zlzznajy).
 
 use std::path::Path;
 
@@ -40,4 +41,23 @@ fn grep_show_all_prints_each_hit_whole() {
         "{whole}"
     );
     assert_eq!(whole.matches("── Identity").count(), 1, "{whole}");
+}
+
+#[test]
+fn a_spec_row_shows_no_epoch() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("t.db");
+    ok(&db, &["moment", "walk", "-y", "-t", "10:00"]);
+
+    let table = ok(&db, &["grep", "walk"]);
+    let rows: Vec<&str> = table.lines().collect();
+    // The header, the spec's row (still first), then the entry's.
+    assert_eq!(rows.len(), 3, "{table}");
+    let spec: Vec<&str> = rows[1].split_whitespace().collect();
+    assert_eq!(spec[1], "spec", "no time or zone before the field: {table}");
+    assert!(!table.contains("1970"), "{table}");
+    assert!(
+        rows[2].contains("10:00:00") && rows[2].contains("walk"),
+        "{table}"
+    );
 }

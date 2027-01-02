@@ -145,7 +145,7 @@ pub use record::{key_before, members, KeyDrift};
 pub use rename::FieldRenamed;
 pub use rename_state::StateRenamed;
 pub use row_mapper::row_to_entry_public;
-pub use spec::{is_meta_field, Closer, META_FIELDS, SPEC_FIELD};
+pub use spec::{has_meta_at, is_meta_field, Closer, META_FIELDS, SPEC_FIELD};
 pub use spool::{busy, Drained, Spool};
 pub use stats_cache::{CachedDay, CachedState, CachedSum, Dirty, Refill};
 pub(crate) use sync::derive_all_conflicts;
