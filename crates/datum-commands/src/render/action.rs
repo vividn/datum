@@ -126,7 +126,7 @@ pub struct RenderContext {
     /// Only the listing surfaces fill this (see `build_table_contexts`).
     pub has_supersedees: bool,
     /// The row a `note` wrote: its echo is headed `REMARK` rather than its
-    /// shape ([`super::created_word`], da-p01v9). Only the log echo sets it.
+    /// shape ([`super::created_word`], da-p01v9). Only the log echo sets it, and a redo's.
     pub remark: bool,
 }
 

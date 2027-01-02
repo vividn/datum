@@ -220,10 +220,11 @@ fn redo_dry_run_answers_without_moving_anything() {
     assert!(err.to_string().contains("Nothing to redo"), "got: {err}");
 }
 
-/// da_6rz2h386: a flag or a meta note comes back under the word its log
-/// printed, a flag dated ahead too, which would else say FUTURE.
+/// da_6rz2h386, da_0ct34z8r: a flag, a meta note or a remark comes back under
+/// the word its log printed: a flag dated ahead, which would else say FUTURE,
+/// a remark with a time or an id of its own, and no untimed moment.
 #[test]
-fn a_redone_flag_or_meta_note_keeps_its_logs_word() {
+fn a_redone_flag_meta_note_or_remark_keeps_its_logs_word() {
     let dir = tempfile::tempdir().unwrap();
     let datum = |args: &[&str]| {
         let mut command = common::datum();
@@ -233,10 +234,28 @@ fn a_redone_flag_or_meta_note_keeps_its_logs_word() {
         assert!(out.status.success(), "{args:?}: {out:?}");
         String::from_utf8(out.stdout).unwrap()
     };
+    datum(&["alias", "set", "jot", "remark mood"]);
     for (log, word, n) in [
         (&["flag", "mood,coffee", "look"][..], "FLAG ", 2),
         (&["flag", "mood", "look", "-t", "+180"], "FLAG ", 1),
         (&["meta", "mood", "a note"], "META ", 1),
+        (&["remark", "mood", "quiet"], "REMARK ", 1),
+        (&["note", "mood", "quiet"], "REMARK ", 1),
+        (&["jot", "quiet"], "REMARK ", 1),
+        (&["remark", "mood", "-y", "-t", "10:00", "hm"], "REMARK ", 1),
+        (&["remark", "mood", "-y", "hm"], "REMARK ", 1),
+        (&["remark", "mood", "--id", "foo", "hm"], "REMARK ", 1),
+        (
+            &["moment", "tea", ",", "remark", "mood", "hm"],
+            "REMARK ",
+            1,
+        ),
+        (&["moment", "mood", "-T"], "RECORD ", 1),
+        (
+            &["moment", "tea", "-T", ",", "remark", "tea", "hm"],
+            "RECORD ",
+            1,
+        ),
     ] {
         let logged = datum(log);
         datum(&["undo"]);

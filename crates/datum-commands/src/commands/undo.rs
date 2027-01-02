@@ -35,11 +35,17 @@ use jiff::Timestamp;
 
 use crate::{
     args::{OutputFlagsExt, RedoArgs, RevertArgs, UndoArgs},
-    commands::helpers::{
-        id_field_named, id_list, is_id_list, load_registry_opt, refuse_starting_hids,
-        refuse_unresolved, resolve_prefix_or_tombstone, unchanged, warn_if_stale,
+    commands::{
+        helpers::{
+            id_field_named, id_list, is_id_list, load_registry_opt, refuse_starting_hids,
+            refuse_unresolved, resolve_prefix_or_tombstone, unchanged, warn_if_stale,
+        },
+        reparse::logged_as_remark,
     },
-    render::{show_create, show_delete, show_undone, show_update_from, OutputArgs},
+    render::{
+        action::RenderContext, show_create_with_context, show_delete, show_undone,
+        show_update_from, OutputArgs,
+    },
 };
 
 pub fn undo(args: UndoArgs, db: &Db) -> Result<()> {
@@ -541,7 +547,13 @@ fn show_step(
     }
     match (before.deleted_at.is_some(), after.deleted_at.is_some()) {
         (_, true) => show_delete(after, registry, output),
-        (true, false) => show_create(after, registry, output),
+        (true, false) => {
+            let ctx = RenderContext {
+                remark: logged_as_remark(after),
+                ..RenderContext::default()
+            };
+            show_create_with_context(after, registry, &ctx, output);
+        }
         (false, false) => show_update_from(before, after, registry, output),
     }
 }

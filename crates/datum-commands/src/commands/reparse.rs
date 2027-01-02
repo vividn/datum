@@ -80,6 +80,8 @@ struct ReparsedShape {
     /// The time the side's own line states (`None` within: timeless), which
     /// it keeps; `None` where it states none and takes the line's first.
     own_at: Option<Option<DatumTime>>,
+    /// Whether every side that made the row is a remark, as its log's echo asks.
+    remark: bool,
 }
 
 /// Replay one entry's `raw_input` through the current parser and project
@@ -107,6 +109,7 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
     let bound = entry.alias_chain.as_ref().and_then(JsonValue::as_array);
     let wrote = bound.and_then(|steps| steps.iter().find_map(|s| s.get("side")?.as_u64()));
     let mut rows: Vec<Entry> = Vec::new();
+    let mut remarks: Vec<bool> = Vec::new();
     let mut made = None;
     for (i, side) in expanded.sides.into_iter().enumerate() {
         let side: Vec<String> = std::iter::once("datum".to_string()).chain(side).collect();
@@ -180,7 +183,11 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
             made = Some(merge_group_key(&row));
         }
         rows.push(row);
+        remarks.push(shape.remark);
     }
+    let remark = (rows.iter().zip(&remarks))
+        .filter(|(row, _)| made.as_ref() == Some(&merge_group_key(row)))
+        .all(|(_, remark)| *remark);
 
     // The group of the side that wrote the row.
     Ok(datum_core::db::merge_same_field_groups(rows)
@@ -193,7 +200,14 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
             following_state: row.following_state,
             data: row.data,
             own_at: None,
+            remark,
         }))
+}
+
+/// Whether the line that logged `entry` was a remark, which its row does not
+/// say: an untimed moment (`-T`) has the same id, and a remark may have a time.
+pub(crate) fn logged_as_remark(entry: &Entry) -> bool {
+    matches!(replay_shape(entry), Ok(Some(shape)) if shape.remark)
 }
 
 /// One side of a line, as `log_entry` reads it. `first` is the first side of
@@ -424,6 +438,7 @@ fn replay_side(
         }),
         data: extra_data,
         own_at,
+        remark: action == Action::Note,
     })
 }
 
