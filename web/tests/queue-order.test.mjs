@@ -334,9 +334,12 @@ test('a session that has waited goes after what was typed, and ahead of the tail
 				await new Promise((resolve) => setTimeout(resolve, 1500));
 				void runQuiet(['count', 'typed']);
 			});
-			const reqs = await until(async () => requests(await ear.heard()), (reqs) => reqs.length >= 5 && reqs.every((r) => r.out !== undefined));
-			const order = reqs.sort((a, b) => a.out - b.out).map((r) => r.argv);
-			assert.deepEqual(order, ['count held', 'count typed', '--version', 'tail --json -n 7', 'fields --json'], show(reqs));
+			// Only what was sent here: the page may read for itself meanwhile, as its saved layouts (`tail layout`).
+			const expected = ['count held', 'count typed', '--version', 'tail --json -n 7', 'fields --json'];
+			const sent = (log) => requests(log).filter((r) => expected.includes(r.argv));
+			const log = await until(ear.heard, (log) => sent(log).filter((r) => r.out !== undefined).length >= expected.length);
+			const order = sent(log).sort((a, b) => a.out - b.out).map((r) => r.argv);
+			assert.deepEqual(order, expected, show(requests(log)));
 		},
 		{ ...DESKTOP, prepare: inWorker(queue({}) + SESSION) }
 	);
