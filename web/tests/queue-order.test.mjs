@@ -122,8 +122,8 @@ function requests(log) {
 const show = (reqs) => reqs.map((r) => `${r.in}→${r.out ?? '?'} ${r.argv}`).join('\n');
 const dump = (log) => log.map((e, i) => `${i} ${JSON.stringify(e)}`).join('\n');
 
-/** The default layout's panes: the day strip's bands, nowview and the tail. */
-const PANE = /^(dayview|nowview|tail) /;
+/** The default layout's panes: the day strip's bands, nowview and the tail's listing (not the chooser's `tail layout`, which may come at any time). */
+const PANE = /^(dayview|nowview|tail --json) /;
 
 const waitFor = (page, ok) => until(() => page.evaluate(() => window.__queue), ok);
 
