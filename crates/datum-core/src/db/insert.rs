@@ -1323,9 +1323,11 @@ fn write_entry_in_tx(
 /// makes of the two, v2's combineData over their keys, the state among
 /// them, written in place — or nothing, where that row is the one held. A
 /// data key in `keys` takes its own strategy (da-c2nwv). The duration and
-/// the following state, no keys, are the new entry's where it has one, so a
-/// re-log keeps the edge that declared its field. Refuse (`Ignore`) errs on
-/// any value the two hold differently, one only one holds included.
+/// the following state, no keys, are the new entry's where it has one, and
+/// under Replace where it has none too, so a start replaces a moment; but a
+/// re-log of the same length keeps the off that declared its field. Refuse
+/// (`Ignore`) errs on any value the two hold differently, one only one
+/// holds included.
 fn resolve_collision(
     conn: &Connection,
     slug: Slug,
@@ -1375,11 +1377,16 @@ fn resolve_collision(
     if strategy == ConflictStrategy::Ignore && edge_differs {
         return Err(refused("its time"));
     }
-    next.following_state = entry
-        .following_state
+    let replace = strategy == ConflictStrategy::Replace;
+    next.following_state = entry.following_state.clone().or_else(|| {
+        let kept =
+            |s: &JsonValue| !replace || (entry.dur == pre.dur && crate::shape::is_off_state(s));
+        pre.following_state.clone().filter(kept)
+    });
+    next.dur = entry
+        .dur
         .clone()
-        .or(pre.following_state.clone());
-    next.dur = entry.dur.clone().or(pre.dur.clone());
+        .or_else(|| pre.dur.clone().filter(|_| !replace));
     next.data = match (&pre.data, &entry.data) {
         (None | Some(JsonValue::Object(_)), None | Some(JsonValue::Object(_))) => {
             let obj = |v: &Option<JsonValue>| match v {

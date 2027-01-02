@@ -115,7 +115,8 @@ One-line summaries of the model:
   slug, or the same instant) changes that entry by the field's conflict
   strategy, `datum setup <field> --conflict S` (vividn, 2026-11-05):
   `update`, the default, keeps both entries' keys and takes the new value
-  where they differ; `replace` keeps the new entry's keys alone; `merge`
+  where they differ; `replace` keeps the new entry's keys alone,
+  and its length or lack of one, so a start replaces a moment; `merge`
   makes a key both hold differently, the state too, a list of both; and
   `refuse` writes nothing and exits 11. These are v2's `preferNew`,
   `useNew`, `merge` and `fail`. A data key may take its own, over the

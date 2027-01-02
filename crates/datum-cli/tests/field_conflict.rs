@@ -235,3 +235,50 @@ fn each_side_of_a_line_resolves_its_own_collision() {
     assert_eq!(out.status.code(), Some(11), "{out:?}");
     assert_eq!(field("word").len(), 1);
 }
+
+/// da_8foqmyzo: replace reaches the entry's length and its following off too,
+/// so a start over a moment at its instant leaves a plain start.
+#[test]
+fn replace_turns_a_moment_into_a_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = ["-d", "2026-11-01", "-t", "10:00", "--show", "json"];
+    let log = |words: &[&str]| -> Value {
+        let out: Value = serde_json::from_str(&ok(&dir, &[words, &at].concat())).unwrap();
+        out["docs"][0]["action"].clone()
+    };
+    let held = || -> Value {
+        let out: Value = serde_json::from_str(&ok(&dir, &["tail", "guest", "--json"])).unwrap();
+        assert_eq!(out["rows"].as_array().unwrap().len(), 1, "{out}");
+        out["rows"][0].clone()
+    };
+    let replace = ["--conflict", "replace"];
+
+    log(&["on", "guest", "-m"]);
+    let moment = held();
+    assert!(!moment["dur"].is_null(), "{moment}");
+    assert_eq!(moment["following_state"], json!(false), "{moment}");
+
+    // The default keeps the moment.
+    assert_eq!(log(&["start", "guest"]), "NODIFF");
+    assert_eq!(held(), moment);
+
+    assert_eq!(log(&[&["start", "guest"], &replace[..]].concat()), "UPDATE");
+    let start = held();
+    assert_eq!(start["hid"], moment["hid"]);
+    assert_eq!(start["state"], json!(true), "{start}");
+    assert!(start["dur"].is_null(), "{start}");
+    // A start's verb; a following off would make it a compound one.
+    assert_eq!(start["verb"], "switch", "{start}");
+    assert_eq!(log(&[&["start", "guest"], &replace[..]].concat()), "NODIFF");
+}
+
+/// The off a field's first log carries declares the field: a re-log under
+/// replace is the same entry, and keeps it.
+#[test]
+fn replace_keeps_the_off_that_declared_the_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let argv = ["moment", "tea", "-d", "2026-11-01", "-t", "10:00"];
+    ok(&dir, &argv);
+    let again = ok(&dir, &[&argv[..], &["--conflict", "replace"]].concat());
+    assert!(again.starts_with("NODIFF"), "{again}");
+}
