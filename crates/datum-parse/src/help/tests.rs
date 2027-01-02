@@ -1003,8 +1003,8 @@ fn snapshot_count_help() {
 }
 
 #[test]
-fn since_help_says_a_bare_clock_time_is_a_duration() {
-    for command in ["count", "stats"] {
+fn bound_help_says_a_bare_clock_time_is_a_duration() {
+    for command in ["count", "stats", "retime"] {
         let help = command_help(command);
         assert!(help.contains("H:MM[:SS] too: 9:00 is 9 h ago"), "{help}");
     }
