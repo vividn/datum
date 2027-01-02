@@ -42,6 +42,11 @@ test('the words follow the database chosen: a new one, one of this browser’s, 
 	assert.equal(taken.other, true);
 	assert.match(taken.words.at(-1), /«work» is in another sync chain.*join with a new database instead/);
 	assert.doesNotMatch(taken.words.join(' '), /\?db=/);
+
+	// One whose chain could not be read may be in another (da_z1eh3lgn): the same offer, saying so.
+	const unread = joinWords(about, 'work', { db: 'work', chain: null, members: [], unread: 'no such luck' }, NOW);
+	assert.equal(unread.other, true);
+	assert.match(unread.words.at(-1), /Couldn’t read «?work»?’s sync state: no such luck.*join with a new database instead/);
 });
 
 test('a reader’s invite says read only, a filtered one which fields; a member’s says neither (da-wm9wb)', () => {

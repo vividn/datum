@@ -127,6 +127,7 @@
 		newInvite,
 		ownKeys,
 		unjoinWords,
+		unreadWords,
 		ago,
 		barred,
 		cellActs,
@@ -251,7 +252,7 @@
 	 * the passkey is offered: which database (none held: the code), and what
 	 * approving it does, in words.
 	 */
-	let card = $state<{ link: string; db?: string; words: string[] } | null>(null);
+	let card = $state<{ link: string; db?: string; words: string[]; unread: boolean } | null>(null);
 
 	/**
 	 * The join card (da-l9kdr): the ticket of the link the page was opened
@@ -309,7 +310,7 @@
 		const asked = $inviting;
 		if (browser && asked)
 			untrack(() => {
-				void readSync([asked]).then(([d]) => addDevice(asked, d?.chain ? undefined : startName(asked)));
+				void addDevice(asked);
 				inviting.set(null);
 			});
 	});
@@ -601,8 +602,12 @@
 		const records = link && approveRecords(link);
 		if (!link || !records) return;
 		// A batch approves at once (da-7bjai): every record's words. One starting a chain is held by no copy here.
-		const d = (await readSync(await databases())).find((d) => d.chain && d.chain === records[0].chain && records[0].type !== 'genesis');
-		if (link === $approving) card = { link, db: d?.db, words: records.flatMap((r) => approvalWords(r, d, ownKeys())) };
+		const all = records[0].type === 'genesis' ? [] : await readSync(await databases());
+		const d = all.find((d) => d.chain && d.chain === records[0].chain);
+		// None found, and one unread may be that chain's: said, never taken for none held (da_z1eh3lgn).
+		const unread = d ? [] : all.filter((d) => d.unread);
+		const words = [...records.flatMap((r) => approvalWords(r, d, ownKeys(), !!unread.length)), ...unread.map((d) => `${unreadWords(d)}. It may be in this chain.`)];
+		if (link === $approving) card = { link, db: d?.db, words, unread: !!unread.length };
 	}
 
 	async function resolveJoin(ticket: string | null): Promise<void> {
@@ -613,7 +618,8 @@
 		const dbs = await Promise.all((await readSync(names)).map(async (d) => ({ db: d.db, d, alone: !!d.chain && (await canLeave(d.db)) })));
 		// Joining a database that holds entries mixes them with the chain's: a new one is chosen then (da-bedyz),
 		// as it is for one in another chain, which a database cannot leave for this one (da-48kc3), and for a
-		// reader's invite: its copy is theirs to watch, not to mix into your own (da-wm9wb).
+		// reader's invite: its copy is theirs to watch, not to mix into your own (da-wm9wb). One unread stays chosen,
+		// for the card to say so and offer a new one (`joinWords`, da_z1eh3lgn).
 		const page = dbs.find((c) => c.db === db);
 		const elsewhere = !!page?.d.chain && page.d.chain !== about?.chain && !page.alone;
 		const target = about?.role === 'reader' || elsewhere || (await holdsEntries(db)) ? null : db;
@@ -676,10 +682,11 @@
 	}
 
 	// A declaration, hoisted: the effect above runs as it is created, before this line.
-	function addDevice(db: string, named?: string, reader = false): Promise<void> {
+	function addDevice(db: string, reader = false): Promise<void> {
 		return doing(async () => {
 			adding = true;
 			copied = '';
+			const named = await startName(db);
 			if (named) ok(await syncAct(db, labelCheckArgv(named)));
 			// The ticket waits for this device to reach its relay, up to 30 s (da-kfhty).
 			waiting = 'Making the invite…';
@@ -698,13 +705,17 @@
 		});
 	}
 
-	/** The name a first invite starts `db`'s chain with: the one kept here, unless it is the suggestion. */
-	const startName = (db: string): string | undefined => (kept.name && kept.name !== suggestedLabel(db) ? kept.name : undefined);
+	/** The name a first invite starts `db`'s chain with: the one kept here, unless it is the suggestion; none in a chain. Throws where that can't be read (da_z1eh3lgn). */
+	async function startName(db: string): Promise<string | undefined> {
+		const [d] = await readSync([db]);
+		if (d.unread) throw new Error(unreadWords(d));
+		return !d.chain && kept.name && kept.name !== suggestedLabel(db) ? kept.name : undefined;
+	}
 
 	const share = (link: string) => navigator.share({ title: 'Join a datum sync chain', url: link }).catch(() => {});
 
 	/** A share of the page's database: a database in no chain starts one as it is first shared, with the name kept in the settings (da-5wlnr, da-yts41). */
-	const shareDb = (reader: boolean) => addDevice(db, cur.chain ? undefined : startName(db), reader);
+	const shareDb = (reader: boolean) => addDevice(db, reader);
 
 	/** The share panel's copy of `what`, said once it is on the clipboard. */
 	const copy = (what: string, text: string) =>
@@ -817,11 +828,13 @@
 		});
 
 	/** Sync all: an invite sealed to the device for each database here it is not in, a database in none starting its chain. */
-	const syncAll = (device: string, to: { db: string; chain: string | null }[]) =>
+	const syncAll = (device: string, to: { db: string }[]) =>
 		doing(async () => {
 			const lines: string[] = [];
-			for (const t of to) {
-				const named = t.chain ? undefined : startName(t.db);
+			// Every name before the first grant: one unread stops them all, none granted unsaid.
+			const names = await Promise.all(to.map((t) => startName(t.db)));
+			for (const [i, t] of to.entries()) {
+				const named = names[i];
 				if (named) ok(await syncAct(t.db, labelCheckArgv(named)));
 				const invite = await newInvite(t.db);
 				if (named) ok(await syncAct(t.db, renameArgv(named)));
@@ -1198,7 +1211,7 @@
 				{#if approval.done}
 					<p class="done selectable">{approval.done}</p>
 				{:else if approval.code}
-					<p>This browser holds no copy of that chain’s database. Paste this at the prompt that asked:</p>
+					<p>{card?.unread ? 'No database this browser could read is in that chain.' : 'This browser holds no copy of that chain’s database.'} Paste this at the prompt that asked:</p>
 					<code class="code selectable">{approval.code}</code>
 				{/if}
 				<div class="actions">
@@ -1677,9 +1690,9 @@
 						{/if}
 						<div class="actions">
 							{#if joined || expired}
-								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Add another device</button>
+								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, offer.reader)}>Add another device</button>
 							{:else if !offer.relay}
-								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Try again</button>
+								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, offer.reader)}>Try again</button>
 							{:else}
 								<!-- vividn: «the share links should let you copy code, copy url, copy cli command, and show qr code». -->
 								<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('code', offer.ticket)}>Copy code</button>

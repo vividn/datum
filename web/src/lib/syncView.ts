@@ -323,7 +323,7 @@ export const joinedInto = heldInTab('datum-sync-joined');
  * replaces its chain (da-h7pnc). One in the link's own chain joins it
  * again: a revoked device rejoins so (da-j8c4l). One in another chain it
  * cannot leave is `other`: no refusal, the card offering a new database to
- * join with instead (da-48kc3).
+ * join with instead (da-48kc3), and so is one whose chain could not be read (da_z1eh3lgn).
  */
 export function joinWords(
 	a: TicketAbout,
@@ -342,6 +342,7 @@ export function joinWords(
 	];
 	const until = a.expires && new Date(a.expires * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 	if (a.expires && a.expires * 1000 <= now) return { words, refused: `This link expired at ${until}: ask ${from} for a new one.` };
+	if (d?.unread) return { words: [...words, `${unreadWords(d)}. It may be in another sync chain, and a database belongs to one: join with a new database instead.`], other: true };
 	if (d?.chain && d.chain === a.chain)
 		words.push(
 			d.this?.revoked
@@ -421,6 +422,9 @@ export function redeemer(d: DbSync | undefined, id: string): { label: string; at
 export async function canLeave(db: string): Promise<boolean> {
 	return (await run(['--db', db, ...canLeaveArgv()])).code === 0;
 }
+
+/** That an unread `d`'s chain could not be read, and why. */
+export const unreadWords = (d: DbSync): string => `Couldn’t read ${d.db}’s sync state: ${d.unread}`;
 
 /** Every database's chain, read through the CLI. */
 export function readSync(dbs: string[]): Promise<DbSync[]> {
@@ -912,9 +916,10 @@ export const markOwn = (keys: string[]): void => keys.forEach((k) => own.add(k))
  * What approving `r` does, in words, resolved against `d`, the held copy
  * of its chain, if any (da-bjxts): a link is anyone's to send, so the card
  * names the device, the database and the key before the passkey signs.
+ * `unread`: a database here could not be read, so none found is not none held.
  */
-export function approvalWords(r: Record<string, unknown>, d: DbSync | undefined, own: ReadonlySet<string>): string[] {
-	const where = d ? `in ${d.db}` : 'in a chain this browser holds no copy of';
+export function approvalWords(r: Record<string, unknown>, d: DbSync | undefined, own: ReadonlySet<string>, unread = false): string[] {
+	const where = d ? `in ${d.db}` : unread ? 'in a chain this browser found no copy of' : 'in a chain this browser holds no copy of';
 	const short = (id: unknown) => String(id ?? '').slice(0, 10);
 	const who = (ep: unknown) => {
 		const self = d?.this;

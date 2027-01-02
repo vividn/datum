@@ -133,6 +133,7 @@ export const SYNC_TESTS = [
 	'tests/syncpause.test.mjs',
 	'tests/syncreload.test.mjs',
 	'tests/syncshare.test.mjs',
+	'tests/syncunread.test.mjs',
 	'tests/syncunsynced.test.mjs',
 	'tests/upgradesync.test.mjs',
 	'tests/welcome.test.mjs'
