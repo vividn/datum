@@ -517,7 +517,12 @@ test('the date drags left a day a notch and right again, no further than today, 
 		await at(-1.3, 3, '-3d', '-yyy');
 		await at(-2, 5, '-5d', `-d ${await day(5)}`);
 		await at(-2, 7, '-7d', `-d ${await day(7)}`);
-		const eighth = await page.evaluate(() => new Date(Date.now() - 8 * 86_400_000).toLocaleDateString('en', { month: 'short', day: 'numeric' }).toLowerCase().replace(' ', ''));
+		// `dec25`, and the ISO date while the eighth day back is last year's, until January 9.
+		const eighth = await page.evaluate(() => {
+			const d = new Date(Date.now() - 8 * 86_400_000);
+			if (d.getFullYear() !== new Date().getFullYear()) return d.toISOString().slice(0, 10);
+			return d.toLocaleDateString('en', { month: 'short', day: 'numeric' }).toLowerCase().replace(' ', '');
+		});
 		await at(-1, 8, eighth, `-d ${await day(8)}`);
 		await at(2, 6, '-6d', `-d ${await day(6)}`);
 		await at(9, 0, 'full day', '-D');
